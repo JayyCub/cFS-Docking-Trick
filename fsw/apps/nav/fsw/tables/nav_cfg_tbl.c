@@ -30,6 +30,7 @@ NAV_CfgTbl_t NAV_CfgTbl = {
     /* ISS proximity link / relative GPS */
     .IssLinkMaxAge_s = 30.0f, /* broadcast is 1 Hz; ride through a short dropout   */
     .RelGpsSigma_m   = 1.0f,  /* common-mode GPS errors mostly cancel               */
+    .IssAttNoise_rad = 5.0e-5f, /* ~0.003 deg broadcast-to-broadcast                */
 
     /* Measurement noise (1-sigma) */
     .RpsRangeSigma_m   = 0.005f,  /* 5 mm ...                     */

@@ -47,6 +47,8 @@ typedef struct
                            ** older than this, LVLH is unknown and nav goes invalid  */
     float RelGpsSigma_m;   /* chaser GPS minus ISS GPS, position noise per axis (m):
                            ** used only on cycles without a LIDAR fix                */
+    float IssAttNoise_rad; /* broadcast ISS attitude jitter, per axis (rad): swings the
+                           ** port position (lever arm |TargetPortPos_T|) in each fix */
 
     /* Measurement noise model, 1-sigma */
     float RpsRangeSigma_m;   /* LIDAR range noise floor (m)                              */
