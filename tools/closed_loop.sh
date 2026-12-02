@@ -36,7 +36,7 @@ EXE="$(ls "$SIM_DIR"/S_main_*.exe 2>/dev/null | head -1)"
 
 docker info >/dev/null 2>&1 || { echo "closed_loop: Docker is not running"; exit 3; }
 # A sim left over from an earlier run would hold the SimLink / variable-server ports.
-pkill -f "SIM_rpod/S_main_" 2>/dev/null && sleep 1
+pkill -f "[S]_main_.*[.]exe" 2>/dev/null && sleep 1
 docker rm -f cfs-dev >/dev/null 2>&1
 rm -f "$ROOT"/cFS/build-native_std/exe/cpu1/cf/fdr_*.dat
 "$ROOT/cfs-dev.sh" bash -c 'cd build-native_std/exe/cpu1 && exec ./core-cpu1' </dev/null >"$CFS_LOG" 2>&1 &

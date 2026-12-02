@@ -12,58 +12,8 @@
 
 import math
 
-RING_NAME = "dragon_ring"
-RING_MASS = 80.0
-RING_CM = [0.0, 0.0, -0.03]                   # ring structural (face centre origin)
-RING_INERTIA = [14.4, 14.4, 28.8]             # kg m^2, ~0.6 m radius ring
-
-RIM_RADIUS = 0.60
-RIM_TUBE = 0.03                                # capsule radius
-RIM_SEGMENTS = 12
-PETAL_BASE_R = 0.50
-PETAL_BASE_HALF_SPAN = math.radians(22.0)
-PETAL_TIP_R = 0.33
-PETAL_HEIGHT = 0.22
-PETAL_TUBE = 0.02
-CHASER_PETALS_DEG = [90.0, 210.0, 330.0]       # Dragon port frame
-TARGET_PETALS_DEG = [30.0, 150.0, 270.0]       # ISS port frame
-LATCH_RADIUS = 0.55
-CHASER_LATCH_DEG = [30.0, 150.0, 270.0]        # Dragon port frame
-# Docked: Dragon port angle a sits at ISS port angle 180 - a.
-TARGET_STRIKER_DEG = [(180.0 - a) % 360.0 for a in CHASER_LATCH_DEG]
-
-SCS_K = 1.0e5                                  # N/m  petal / rim contact stiffness
-SCS_C = 2.5e3                                  # N s/m
-SCS_MU = 0.10
-HULL_K = 2.0e5
-HULL_C = 1.0e4
-HULL_MU = 0.30
-
-
-def _unit(v):
-    m = math.sqrt(sum(x * x for x in v))
-    return [x / m for x in v]
-
-
-def interface_segments(petal_angles_deg):
-    """Capsule segments (p0, p1, tube radius) of one IDSS-style interface in its
-    port frame (+Z toward the other vehicle, origin at the mating face)."""
-    segs = []
-    z_rim = -RIM_TUBE        # rim tube centre sits behind the face, so faces meet when rims touch
-    for i in range(RIM_SEGMENTS):
-        a0 = 2.0 * math.pi * i / RIM_SEGMENTS
-        a1 = 2.0 * math.pi * (i + 1) / RIM_SEGMENTS
-        segs.append(([RIM_RADIUS * math.cos(a0), RIM_RADIUS * math.sin(a0), z_rim],
-                     [RIM_RADIUS * math.cos(a1), RIM_RADIUS * math.sin(a1), z_rim], RIM_TUBE))
-    for ad in petal_angles_deg:
-        a = math.radians(ad)
-        tip = [PETAL_TIP_R * math.cos(a), PETAL_TIP_R * math.sin(a), PETAL_HEIGHT]
-        for s in (-1.0, 1.0):
-            b = a + s * PETAL_BASE_HALF_SPAN
-            base = [PETAL_BASE_R * math.cos(b), PETAL_BASE_R * math.sin(b), 0.0]
-            segs.append((base, tip, PETAL_TUBE))
-    return segs
-
+# Interface geometry constants and interface_segments() live in geometry.py
+# (shared with the 3D viewer).
 
 def add_capsule(model, name, body, param, p0, p1, radius):
     fp = trick.Cylinder()
@@ -90,11 +40,6 @@ def add_sphere(model, name, body, param, center, radius):
     model.add_facet(fp)
 
 
-def port_to_struct(port_pos, port_T, p):
-    q = mat_vec(port_T, p)
-    return [port_pos[i] + q[i] for i in range(3)]
-
-
 # ---- ring body ---------------------------------------------------------------------
 ring.dyn_body.set_name(RING_NAME)
 ring.mass_init.set_subject_body(ring.dyn_body.mass)
@@ -111,7 +56,6 @@ dynamics.dyn_manager.add_body_action(ring.mass_init)
 # Start at the extended rest pose on Dragon, moving with it.
 _dragon_cm = [(DRAGON_DRY_MASS * DRAGON_DRY_CM[i] + DRAGON_PROP_MASS * DRAGON_PROP_CM[i]) /
               (DRAGON_DRY_MASS + DRAGON_PROP_MASS) for i in range(3)]
-RING_EXTEND = 0.30
 _ring_rest = port_to_struct(DRAGON_PORT_POS, DRAGON_PORT_T, [0.0, 0.0, RING_EXTEND])
 ring.trans_init.set_subject_body(ring.dyn_body)
 ring.trans_init.action_name = "ring_trans_init"
@@ -183,15 +127,6 @@ for _i, (_a, _b, _r) in enumerate(interface_segments(TARGET_PETALS_DEG)):
     add_capsule(contact.iss_model, "ida2_scs_%02d" % _i, "iss", "scs_passive",
                 port_to_struct(ISS_PORT_POS, ISS_PORT_T, _a), port_to_struct(ISS_PORT_POS, ISS_PORT_T, _b), _r)
 
-# (name, centre, axis, segment length, radius) in ISS structural. Approximate.
-ISS_HULL = [
-    ("node2",    [8.6, 0.0, 4.5],  [1, 0, 0], 2.6, 2.2),
-    ("pma2",     [12.7, 0.0, 4.5], [1, 0, 0], 0.4, 0.95),
-    ("lab",      [0.0, 0.0, 4.5],  [1, 0, 0], 4.1, 2.2),
-    ("columbus", [8.6, 5.6, 4.5],  [0, 1, 0], 2.4, 2.2),
-    ("kibo",     [8.6, -7.0, 4.5], [0, 1, 0], 6.8, 2.2),
-    ("truss",    [0.0, 0.0, 0.0],  [0, 1, 0], 40.0, 1.2),
-]
 for _n, _c, _ax, _len, _r in ISS_HULL:
     _h = [0.5 * _len * a for a in _ax]
     add_capsule(contact.iss_model, "iss_hull_" + _n, "iss", "hull_iss",
@@ -199,12 +134,6 @@ for _n, _c, _ax, _len, _r in ISS_HULL:
 
 # ---- Dragon hull, Dragon structural (kept clear of the docking mechanism) ----------
 contact.dragon_model.struct_body_name = "dragon"
-DRAGON_HULL = [
-    ("nose",    [0.0, 0.0, -1.30], 0.95),
-    ("capsule", [0.0, 0.0, -2.80], 1.60),
-    ("shield",  [0.0, 0.0, -4.40], 1.85),
-    ("trunk",   [0.0, 0.0, -6.60], 1.85),
-]
 for _n, _c, _r in DRAGON_HULL:
     add_sphere(contact.dragon_model, "dragon_hull_" + _n, "dragon", "hull_dragon", _c, _r)
 

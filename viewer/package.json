@@ -1,0 +1,14 @@
+{
+  "name": "rpod-viewer",
+  "private": true,
+  "description": "Model-conversion tooling for the three.js viewer (the viewer itself has no build step).",
+  "scripts": {
+    "models": "tools/convert_models.sh",
+    "vendor": "tools/vendor_three.sh"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.1.0",
+    "fbx2gltf": "^0.9.7-p1",
+    "three": "^0.172.0"
+  }
+}

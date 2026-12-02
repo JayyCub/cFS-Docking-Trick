@@ -222,7 +222,7 @@ public:
         ("initialization") sensors.initialize();
         ("initialization") simlink.initialize();
         ("initialization") update_environment();
-        ("initialization") truth.update(chaser, iss_body);
+        ("initialization") truth.update(chaser, iss_body, sun_pos_I);
 
         P1 (DYNAMICS, "scheduled") sensors.accumulate(chaser, DYNAMICS);
         P2 (GNC_CYCLE, "scheduled") update_environment();
@@ -231,7 +231,7 @@ public:
         P2 (GNC_CYCLE, "scheduled") drain_propellant();
         P3 (DYNAMICS, "scheduled") rcs.update(exec_get_sim_time(), DYNAMICS, chaser.mass.composite_properties.position);
         P3 (DYNAMICS, "scheduled") iss_acs.update(iss_body, DYNAMICS);
-        (TRUTH_RATE, "scheduled") truth.update(chaser, iss_body);
+        (TRUTH_RATE, "scheduled") truth.update(chaser, iss_body, sun_pos_I);
 
         ("shutdown") simlink.shutdown();
     }

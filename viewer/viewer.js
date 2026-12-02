@@ -1,0 +1,422 @@
+// Dragon / ISS 3D view. Draws what the Trick/JEOD simulation says is true
+// (via the ground console's /viewer/stream) next to what the cFS flight
+// software believes (the console's /events telemetry). No physics here.
+//
+// World frame = the ISS LVLH frame, NASA convention: +X V-bar, +Y negative
+// orbit normal, +Z nadir, origin the ISS centre of mass. "Up" on screen is
+// zenith (-Z). Vehicle poses arrive as structural-origin positions and
+// Hamilton quaternions q_L_body, which three.js uses directly.
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { ALIGN } from './model_align.js';
+
+const params = new URLSearchParams(location.search);
+const EARTH_R = 6371000;
+const ZENITH = new THREE.Vector3(0, 0, -1);
+const PHASES = ['IDLE', 'LAT_CORR', 'APPROACH', 'DOCKED', 'HOLD', 'MANUAL', 'DEPART'];
+const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED'];
+
+// ---------------------------------------------------------------------------
+// Renderer, scene, lights
+// ---------------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x020306);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 5e7);
+camera.up.copy(ZENITH);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+const sun = new THREE.DirectionalLight(0xfff4e6, 3.2);
+scene.add(sun, sun.target);
+const earthshine = new THREE.HemisphereLight(0x0a1020, 0x3a5f8f, 0.35); // sky colour, ground (Earth) colour
+earthshine.position.copy(ZENITH);
+scene.add(earthshine);
+scene.add(new THREE.AmbientLight(0xffffff, 0.04));
+
+// Stars: fixed directions far away (they don't move with LVLH here; fine for a view).
+{
+  const n = 3000, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(4e7);
+    pos.set([v.x, v.y, v.z], i * 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false })));
+}
+
+// Earth below (nadir = +Z), with a thin atmosphere rim.
+const earth = new THREE.Group();
+{
+  const geo = new THREE.SphereGeometry(EARTH_R, 128, 64);
+  earth.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1d4f8a, roughness: 0.9, metalness: 0 })));
+  const atm = new THREE.Mesh(new THREE.SphereGeometry(EARTH_R * 1.012, 128, 64),
+    new THREE.MeshBasicMaterial({ color: 0x5aa0ff, transparent: true, opacity: 0.12, side: THREE.BackSide,
+      blending: THREE.AdditiveBlending, depthWrite: false }));
+  earth.add(atm);
+}
+scene.add(earth);
+
+// ---------------------------------------------------------------------------
+// Vehicles
+// ---------------------------------------------------------------------------
+const dragon = new THREE.Group();   // Dragon structural frame
+const iss = new THREE.Group();      // ISS structural frame
+scene.add(dragon, iss);
+const ring = new THREE.Group();     // soft-capture ring, moved by the sim's ring displacement
+ring.matrixAutoUpdate = false;
+dragon.add(ring);
+const debugGroup = new THREE.Group();
+debugGroup.visible = params.has('debug');
+scene.add(debugGroup);
+
+let G = null;               // vehicle geometry from the sim (/viewer/geometry.json)
+const plumes = [];          // one per Draco thruster
+let corridor = null;
+
+function m4FromRT(R, t, s = 1) {
+  return new THREE.Matrix4().set(
+    s * R[0][0], s * R[0][1], s * R[0][2], t[0],
+    s * R[1][0], s * R[1][1], s * R[1][2], t[1],
+    s * R[2][0], s * R[2][1], s * R[2][2], t[2],
+    0, 0, 0, 1);
+}
+const v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+// A capsule (segment p0-p1, radius r) as a wireframe, for the debug view.
+function capsule(p0, p1, r, color) {
+  const a = v3(p0), b = v3(p1), len = a.distanceTo(b);
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, Math.max(len, 1e-4), 4, 10),
+    new THREE.MeshBasicMaterial({ color, wireframe: true, transparent: true, opacity: 0.6 }));
+  m.position.copy(a).add(b).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  return m;
+}
+
+function buildFromGeometry(g) {
+  G = g;
+  const portT = g.DRAGON_PORT_T;
+
+  // Plumes: a soft additive cone from each nozzle, opposite to its force.
+  const plumeGeo = new THREE.ConeGeometry(0.18, 1, 16, 1, true);
+  plumeGeo.translate(0, -0.5, 0);   // apex at the nozzle, opening along -Y
+  g.DRACO.forEach(([pos, dir]) => {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(plumeGeo, mat);
+    m.position.copy(v3(pos));
+    // cone opens along -Y; point -Y along the exhaust (= -force direction)
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), v3(dir).normalize().negate());
+    m.scale.set(1, 0.001, 1);
+    dragon.add(m);
+    plumes.push(m);
+  });
+
+  // Approach corridor: 15 deg cone out of the ISS port, 30 m long.
+  {
+    const len = 30, half = THREE.MathUtils.degToRad(15);
+    const geo = new THREE.ConeGeometry(len * Math.tan(half), len, 48, 1, true);
+    geo.translate(0, -len / 2, 0);      // apex at the port, opening along -Y
+    corridor = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x6ee7a0, wireframe: true,
+      transparent: true, opacity: 0.08 }));
+    const T = g.ISS_PORT_T, zOut = new THREE.Vector3(T[0][2], T[1][2], T[2][2]);
+    corridor.position.copy(v3(g.ISS_PORT_POS));
+    corridor.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), zOut);
+    iss.add(corridor);
+  }
+
+  // Debug: the contact geometry the sim actually uses.
+  const toStruct = (pos, T, p) => [0, 1, 2].map(i => pos[i] + T[i][0] * p[0] + T[i][1] * p[1] + T[i][2] * p[2]);
+  const ringDbg = new THREE.Group();
+  g.chaser_interface.forEach(([a, b, r]) => ringDbg.add(capsule(a, b, r, 0x7fd3ff)));
+  ringDbg.userData.debug = true;
+  ring.add(ringDbg);
+  ring.userData.rest = toStruct(g.DRAGON_PORT_POS, portT, [0, 0, g.RING_EXTEND]);
+  ringDbg.position.copy(v3(ring.userData.rest));
+  const dragonDbg = new THREE.Group();
+  g.DRAGON_HULL.forEach(([, c, r]) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffd27f, wireframe: true, transparent: true, opacity: 0.25 }));
+    m.position.copy(v3(c));
+    dragonDbg.add(m);
+  });
+  dragon.add(dragonDbg);
+  const issDbg = new THREE.Group();
+  g.target_interface.forEach(([a, b, r]) =>
+    issDbg.add(capsule(toStruct(g.ISS_PORT_POS, g.ISS_PORT_T, a), toStruct(g.ISS_PORT_POS, g.ISS_PORT_T, b), r, 0xffd27f)));
+  g.ISS_HULL.forEach(([, c, ax, len, r]) => {
+    const h = ax.map(x => x * len / 2);
+    issDbg.add(capsule(c.map((x, i) => x - h[i]), c.map((x, i) => x + h[i]), r, 0x8899aa));
+  });
+  issDbg.add(new THREE.AxesHelper(5));
+  iss.add(issDbg);
+  dragon.add(new THREE.AxesHelper(2));
+  for (const grp of [ringDbg, dragonDbg, issDbg]) grp.userData.debug = true;
+  setDebug(debugGroup.visible);
+}
+
+function setDebug(on) {
+  debugGroup.visible = on;
+  scene.traverse(o => { if (o.userData.debug || o.isAxesHelper) o.visible = on; });
+}
+
+// Models
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+function loadModel(cfg, parent, onReady) {
+  loader.load(cfg.url, (gltf) => {
+    const holder = new THREE.Group();
+    holder.matrixAutoUpdate = false;
+    holder.matrix.copy(m4FromRT(cfg.R, cfg.t, cfg.scale));
+    holder.add(gltf.scene);
+    parent.add(holder);
+    gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    onReady && onReady(gltf.scene, holder);
+  }, undefined, (e) => console.error('model load failed', cfg.url, e));
+}
+
+fetch('geometry.json').then(r => r.json()).then(g => {
+  if (g.error) throw new Error(g.error);
+  buildFromGeometry(g);
+  loadModel(ALIGN.dragon, dragon, (model) => {
+    // Hand the model's ring to the ring group so it moves with the simulated ring.
+    model.updateMatrixWorld(true);
+    dragon.updateMatrixWorld(true);
+    const node = model.getObjectByName(ALIGN.dragon.ringNode);
+    if (node) ring.attach(node);
+  });
+  loadModel(ALIGN.iss, iss);
+}).catch(e => banner('Could not load vehicle geometry: ' + e.message));
+
+// ---------------------------------------------------------------------------
+// Data
+// ---------------------------------------------------------------------------
+let truth = null, fsw = {}, lastTruthWall = 0;
+
+const truthSrc = new EventSource('stream');
+truthSrc.addEventListener('truth', (e) => {
+  const d = JSON.parse(e.data);
+  if (d.connected === false) { truth = null; return; }
+  truth = d;
+  lastTruthWall = performance.now();
+});
+const fswSrc = new EventSource('../events');
+fswSrc.addEventListener('gnc', (e) => Object.assign(fsw, JSON.parse(e.data)));
+
+// ---------------------------------------------------------------------------
+// Pose updates
+// ---------------------------------------------------------------------------
+const tmpQ = new THREE.Quaternion();
+function applyPose(obj, p, q) {
+  if (!p || !q || p.includes(null) || q.includes(null)) return;
+  obj.position.set(p[0], p[1], p[2]);
+  obj.quaternion.copy(tmpQ.set(q[0], q[1], q[2], q[3]));
+}
+
+function updateRing(d) {
+  if (!ring.userData.rest || !d.ring_disp) return;
+  const r0 = v3(ring.userData.rest);
+  // retraction moves the rest point back along the port axis
+  const T = G.DRAGON_PORT_T, zAx = new THREE.Vector3(T[0][2], T[1][2], T[2][2]);
+  const disp = v3(d.ring_disp).applyMatrix3(new THREE.Matrix3().set(...T.flat()));
+  disp.addScaledVector(zAx, (d.extend ?? G.RING_EXTEND) - G.RING_EXTEND);
+  const tilt = v3(d.ring_tilt || [0, 0, 0]), ang = tilt.length();
+  const R = new THREE.Matrix4();
+  if (ang > 1e-9) R.makeRotationAxis(tilt.clone().normalize(), ang);
+  // T(r0 + disp) * R * T(-r0)
+  ring.matrix.copy(new THREE.Matrix4().makeTranslation(r0.x + disp.x, r0.y + disp.y, r0.z + disp.z)
+    .multiply(R).multiply(new THREE.Matrix4().makeTranslation(-r0.x, -r0.y, -r0.z)));
+}
+
+function updateScene() {
+  if (!truth) return;
+  applyPose(dragon, truth.dragon_p, truth.dragon_q);
+  applyPose(iss, truth.iss_p, truth.iss_q);
+  updateRing(truth);
+  (truth.rcs || []).forEach((lvl, i) => {
+    const p = plumes[i];
+    if (!p) return;
+    const l = Math.max(0, Math.min(1, lvl || 0));
+    p.scale.set(0.6 + 0.6 * l, 0.001 + 2.2 * l, 0.6 + 0.6 * l);
+    p.material.opacity = 0.55 * l;
+  });
+  // Earth: centre straight down (nadir) by radius + altitude.
+  const alt = truth.alt ?? 418000;
+  earth.position.set(0, 0, EARTH_R + alt);
+  // Sun, and whether the station is in Earth's shadow.
+  if (truth.sun && !truth.sun.includes(null)) {
+    const s = v3(truth.sun).normalize();
+    sun.position.copy(s).multiplyScalar(1000);
+    sun.target.position.set(0, 0, 0);
+    const toEarth = new THREE.Vector3(0, 0, 1);
+    const eclipsed = s.dot(toEarth) > Math.cos(Math.asin(EARTH_R / (EARTH_R + alt)));
+    sun.intensity = eclipsed ? 0.0 : 3.2;
+    setText('sunlit', eclipsed ? 'eclipse' : 'sunlit', eclipsed ? 'warn' : 'ok');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Cameras
+// ---------------------------------------------------------------------------
+let camMode = params.get('cam') || 'chase';
+const reticle = document.getElementById('reticle');
+function setCam(mode) {
+  camMode = mode;
+  document.querySelectorAll('#cams button').forEach(b => b.classList.toggle('on', b.dataset.cam === mode));
+  controls.enabled = mode === 'free';
+  reticle.style.display = mode === 'dock' ? 'block' : 'none';
+  camera.fov = mode === 'dock' ? 35 : mode === 'iss' ? 40 : 50;
+  camera.updateProjectionMatrix();
+  if (mode === 'free') {
+    controls.target.copy(dragon.position);
+    camera.position.copy(dragon.position).add(new THREE.Vector3(12, -6, -10));
+    camera.up.copy(ZENITH);
+  }
+}
+document.querySelectorAll('#cams button').forEach(b => b.addEventListener('click', () => setCam(b.dataset.cam)));
+
+const local = (obj, p) => v3(p).applyMatrix4(obj.matrixWorld);
+const localDir = (obj, d) => v3(d).transformDirection(obj.matrixWorld);
+function updateCamera() {
+  dragon.updateMatrixWorld(); iss.updateMatrixWorld();
+  if (!G) return;
+  const port = G.DRAGON_PORT_POS;
+  if (camMode === 'chase') {
+    camera.position.copy(local(dragon, [0, 3.2, port[2] - 17]));
+    camera.up.copy(localDir(dragon, [0, 1, 0]));
+    camera.lookAt(local(dragon, [0, 0, port[2] + 6]));
+  } else if (camMode === 'dock') {
+    camera.position.copy(local(dragon, [0, 0.9, port[2] + 0.2]));
+    camera.up.copy(localDir(dragon, [0, 1, 0]));
+    camera.lookAt(local(dragon, [0, 0.9, port[2] + 50]));
+  } else if (camMode === 'iss') {
+    const T = G.ISS_PORT_T, P = G.ISS_PORT_POS;
+    const at = (k) => [0, 1, 2].map(i => P[i] + T[i][0] * k[0] + T[i][1] * k[1] + T[i][2] * k[2]);
+    camera.position.copy(local(iss, at([0, 1.6, 0.6])));
+    camera.up.copy(localDir(iss, [T[0][1], T[1][1], T[2][1]]));
+    camera.lookAt(local(iss, at([0, 1.6, 40])));
+  } else if (camMode === 'wide') {
+    const mid = dragon.position.clone().lerp(local(iss, G.ISS_PORT_POS), 0.5);
+    camera.position.copy(mid).add(new THREE.Vector3(10, 45, -18));
+    camera.up.copy(ZENITH);
+    camera.lookAt(mid);
+  } else {
+    controls.update();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// HUD
+// ---------------------------------------------------------------------------
+function setText(id, text, cls) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  el.className = (el.className.includes('pill') ? 'pill ' : '') + (cls || '');
+}
+const f = (v, d = 2, u = '') => (v === null || v === undefined || Number.isNaN(v)) ? '—' : v.toFixed(d) + u;
+const deg = (r) => r * 57.29578;
+function banner(msg) {
+  const b = document.getElementById('banner');
+  b.textContent = msg || '';
+  b.style.display = msg ? 'block' : 'none';
+}
+
+function updateHud() {
+  const stale = !truth || performance.now() - lastTruthWall > 3000;
+  if (stale) {
+    banner('Waiting for the simulation (Trick variable server on port 7777)…');
+    setText('link', 'no sim', 'bad');
+    return;
+  }
+  banner('');
+  const d = truth;
+  setText('simt', f(d.t, 1, ' s'));
+  setText('phase', PHASES[d.phase] ?? '?', d.phase === 6 ? 'bad' : d.phase === 3 ? 'ok' : '');
+  setText('mech', MECH[d.mech] ?? '?', d.mech >= 2 ? 'ok' : d.mech === 1 ? 'warn' : '');
+  setText('link', d.engaged ? `lock-step ${f(d.rtt, 1)} ms` : 'free-running', d.engaged ? 'ok' : 'warn');
+  setText('t_axial', f(d.axial, 3, ' m'));
+  setText('t_lat', f(d.lateral, 3, ' m'));
+  setText('t_close', f(d.closing, 4, ' m/s'));
+  setText('t_att', f(deg(d.att_err || 0), 2, '°'));
+  const rr = d.rate_cp ? Math.hypot(...d.rate_cp) : null;
+  setText('t_rate', rr === null ? '—' : f(deg(rr), 3, '°/s'));
+  setText('t_prop', f(d.prop, 2, ' kg'));
+  setText('t_load', `${f(d.ring_load, 0)} (${f(d.peak_load, 0)}) N`);
+  setText('t_latch', (d.latched || []).map(x => x ? '●' : '○').join(' '));
+  const ia = d.iss_att_err ? Math.max(...d.iss_att_err.map(Math.abs)) : null;
+  setText('t_issatt', ia === null ? '—' : f(deg(ia), 3, '°'));
+  const h = d.cmg_h ? Math.hypot(...d.cmg_h) : null;
+  setText('t_cmg', h === null ? '—' : `${f(h, 0)} N·m·s${d.iss_desat ? ' (desat)' : ''}`, d.iss_sat ? 'bad' : '');
+  setText('t_alt', f((d.alt || 0) / 1000, 2, ' km'));
+  setText('t_st', d.st_head >= 0 ? `head ${d.st_head}` : 'blinded', d.st_head >= 0 ? '' : 'warn');
+
+  setText('f_range', f(fsw.range_m, 3, ' m'));
+  setText('f_lat', f(fsw.lateral_m, 3, ' m'));
+  setText('f_close', f(fsw.closing_ms, 4, ' m/s'));
+  const ae = fsw.att_err_deg;   // console field: [pitch, yaw, roll] error, deg
+  setText('f_pyr', ae ? `${f(ae[0], 2)} / ${f(ae[1], 2)} / ${f(ae[2], 2)}°` : '—');
+  setText('f_sig', fsw.nav_sigma ? `${f(fsw.nav_sigma[0], 3)} m / ${f(fsw.nav_sigma[1], 4)} m/s` : '—');
+  setText('f_relnav', fsw.nav_relnav === undefined ? '—' : fsw.nav_relnav ? 'VALID' : 'invalid',
+    fsw.nav_relnav ? 'ok' : 'warn');
+  setText('f_attsrc', fsw.nav_status ? (fsw.nav_pose ? 'star tracker + LIDAR pose' : fsw.nav_st ? 'star tracker' : 'gyro only') : '—');
+  setText('f_drift', f(fsw.drift_safe_m, 2, ' m'));
+  const failing = (fsw.fdir || []).filter(a => a.result === 'FAIL').map(a => a.label);
+  setText('f_fdir', fsw.fdir ? (failing.length ? failing.join(', ') : 'all pass') : '—', failing.length ? 'bad' : 'ok');
+}
+
+// ---------------------------------------------------------------------------
+// Hand controllers -> sim (-> SimLink -> cFS)
+// Body axes: +Z forward (out the docking port), +Y up, +X = Y x Z (crew left).
+// ---------------------------------------------------------------------------
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  if (e.key.length === 1 && e.key >= '1' && e.key <= '5') setCam(['chase', 'dock', 'iss', 'wide', 'free'][+e.key - 1]);
+  else if (e.key === 'g' || e.key === 'G') setDebug(!debugGroup.visible);
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+
+const axis = (pos, neg) => (keys.has(pos) ? 1 : 0) - (keys.has(neg) ? 1 : 0);
+let lastHc = '';
+setInterval(() => {
+  const thc = [axis('KeyA', 'KeyD'), axis('KeyR', 'KeyF'), axis('KeyW', 'KeyS')];
+  const rhc = [axis('ArrowDown', 'ArrowUp'), axis('ArrowLeft', 'ArrowRight'), axis('KeyE', 'KeyQ')];
+  const s = JSON.stringify({ thc, rhc });
+  setText('hc_t', thc.join(' / '));
+  setText('hc_r', rhc.join(' / '));
+  if (s !== lastHc) {
+    lastHc = s;
+    fetch('hc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: s }).catch(() => {});
+  }
+}, 100);
+
+// ---------------------------------------------------------------------------
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+setCam(camMode);
+renderer.setAnimationLoop(() => {
+  updateScene();
+  updateCamera();
+  updateHud();
+  renderer.render(scene, camera);
+});
+
+// For calibration / tests
+window.rpod = { THREE, scene, camera, controls, dragon, iss, ring, setCam, setDebug, get truth() { return truth; } };
