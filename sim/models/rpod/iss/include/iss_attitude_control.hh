@@ -7,6 +7,11 @@ PURPOSE:
      a saturation (which would need a desaturation / thruster assist on the real
      ISS) is visible in the logs.
 
+     The held attitude is the gravity-gradient equilibrium of the current
+     stack (its principal axes on LVLH), re-trimmed periodically, so a vehicle
+     docking changes it slightly as on the real ISS. If the CMGs fill anyway,
+     thrusters desaturate them.
+
      The point of modelling this rather than locking the ISS in place: contact
      loads during docking, gravity-gradient and aerodynamic torques really do
      move the station, and the control system really does push back slowly.)
@@ -44,6 +49,13 @@ public:
     double kd[3];                //!< trick_units(N*m*s/rad)
     double torque_max;           //!< trick_units(N*m) per axis
     double momentum_max;         //!< trick_units(N*m*s) total CMG capacity (magnitude)
+    int auto_tea;                //!< trick_units(--) 1 = hold the gravity-gradient equilibrium of the
+                                 //!<   current stack inertia (principal axes on LVLH), re-trimmed every
+                                 //!<   tea_update_s, e.g. after a vehicle docks
+    double tea_update_s;         //!< trick_units(s)
+    double desat_start;          //!< trick_units(--) thruster desaturation above this fraction of momentum_max
+    double desat_gain;           //!< trick_units(1/s) desat torque = -gain * h ...
+    double desat_torque_max;     //!< trick_units(N*m) ... limited to this per axis
 
     /* outputs */
     double torque_struct[3];     //!< trick_units(N*m) applied to the ISS, structural frame
@@ -51,12 +63,18 @@ public:
     double rate_err[3];          //!< trick_units(rad/s)
     double cmg_momentum[3];      //!< trick_units(N*m*s) momentum stored in the CMGs, ISS structural
     int saturated;               //!< trick_units(--) 1 = torque or momentum limit hit this step
+    int desat_active;            //!< trick_units(--) 1 = thrusters unloading the CMGs
+    double desat_torque[3];      //!< trick_units(N*m) thruster torque this step (included in torque_struct)
+    double tea_age;              //!< trick_units(s) time since the target was last re-trimmed
 
     /* Set the held attitude from roll/pitch/yaw offsets (rad) relative to LVLH,
     ** in the ISS's standard yaw-pitch-roll (3-2-1) order. */
     void set_tea_ypr(double yaw, double pitch, double roll);
 
     void update(const jeod::DynBody & iss, double dt);
+
+private:
+    void retrim_tea(const double inertia[3][3]);
 };
 
 } // namespace rpod

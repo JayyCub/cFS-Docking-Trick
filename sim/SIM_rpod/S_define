@@ -18,7 +18,8 @@ LIBRARY DEPENDENCIES:
      (rpod/sensors/src/chaser_sensors.cc)
      (rpod/iss/src/iss_attitude_control.cc)
      (rpod/simlink/src/simlink_bridge.cc)
-     (rpod/truth/src/rpod_truth.cc))
+     (rpod/truth/src/rpod_truth.cc)
+     (rpod/docking/src/docking_mechanism.cc))
 *************************************************************/
 
 #define DYNAMICS  0.005   // vehicle and planetary dynamics (200 Hz)
@@ -103,6 +104,27 @@ public:
 
 RpodVehicleSimObject iss(dynamics.dyn_manager, earth.atmos, earth.wind_velocity);
 RpodVehicleSimObject dragon(dynamics.dyn_manager, earth.atmos, earth.wind_velocity);
+
+/*****************************************************************************
+RingSimObject: Dragon's soft-capture ring, its own rigid body. Same gravity
+model as the vehicles (no drag: it rides inside Dragon's wake).
+*****************************************************************************/
+class RingSimObject : public VehicleBasicSimObject
+{
+public:
+    jeod::SphericalHarmonicsGravityControls earth_grav_control;
+    jeod::SphericalHarmonicsGravityControls moon_grav_control;
+    jeod::SphericalHarmonicsGravityControls sun_grav_control;
+
+    RingSimObject(jeod::DynManager & dyn_manager_)
+        : VehicleBasicSimObject(dyn_manager_)
+    {
+    }
+
+    RingSimObject(const RingSimObject &) = delete;
+    RingSimObject & operator=(const RingSimObject &) = delete;
+};
+RingSimObject ring(dynamics.dyn_manager);
 
 /*****************************************************************************
 DragonPropellantSimObject: the propellant load as its own JEOD mass body,
@@ -192,10 +214,10 @@ public:
           earth_inertial(earth_inertial_in),
           sun_inertial(sun_inertial_in),
           tt(tt_in),
-          propellant(prop_in),
-          tt_j2000(0.0),
-          prop_drained_kg(0.0)
+          propellant(prop_in)
     {
+        tt_j2000 = 0.0;
+        prop_drained_kg = 0.0;
         ("initialization") rcs.initialize();
         ("initialization") sensors.initialize();
         ("initialization") simlink.initialize();
@@ -246,6 +268,116 @@ private:
 HardwareSimObject hw(dragon.dyn_body, iss.dyn_body, earth.planet.inertial, sun.planet.inertial, jeod_time.time_tt, prop);
 
 /*****************************************************************************
+ContactSimObject: JEOD contact model. Each body's contact geometry is a JEOD
+surface model of capsule (line) and sphere (point) facets, built in the input
+file (Modified_data/docking.py):
+  ring    soft-capture guide petals and ring rim          (param "scs")
+  iss     IDA-2 passive petals and rim ("scs"), hull ("hull")
+  dragon  capsule / trunk hull                             (param "hull")
+Pairs only form between parameter types that have a registered interaction.
+*****************************************************************************/
+##include "interactions/contact/include/contact.hh"
+##include "interactions/contact/include/contact_surface.hh"
+##include "interactions/contact/include/contact_surface_factory.hh"
+##include "interactions/contact/include/contact_params.hh"
+##include "interactions/contact/include/spring_pair_interaction.hh"
+##include "utils/surface_model/include/surface_model.hh"
+##include "utils/surface_model/include/facet_params.hh"
+##include "utils/surface_model/include/flat_plate_circular.hh"
+##include "utils/surface_model/include/cylinder.hh"
+
+class ContactSimObject : public Trick::SimObject
+{
+public:
+    jeod::Contact contact;
+    jeod::SurfaceModel ring_model;
+    jeod::SurfaceModel iss_model;
+    jeod::SurfaceModel dragon_model;
+    jeod::ContactSurface ring_surface;
+    jeod::ContactSurface iss_surface;
+    jeod::ContactSurface dragon_surface;
+    jeod::ContactSurfaceFactory factory;
+
+    ContactSimObject(jeod::DynManager & dyn_manager_in)
+        : dyn_manager(dyn_manager_in)
+    {
+        P_BODY("initialization") ring_model.initialize_mass_connections(dyn_manager);
+        P_BODY("initialization") iss_model.initialize_mass_connections(dyn_manager);
+        P_BODY("initialization") dragon_model.initialize_mass_connections(dyn_manager);
+        P_BODY("initialization") factory.create_surface(&ring_model, &ring_surface);
+        P_BODY("initialization") factory.create_surface(&iss_model, &iss_surface);
+        P_BODY("initialization") factory.create_surface(&dragon_model, &dragon_surface);
+        P_BODY("initialization") contact.register_contact(ring_surface.contact_facets, ring_surface.facets_size);
+        P_BODY("initialization") contact.register_contact(iss_surface.contact_facets, iss_surface.facets_size);
+        P_BODY("initialization") contact.register_contact(dragon_surface.contact_facets, dragon_surface.facets_size);
+        P_DYN("initialization") contact.initialize_contact(&dyn_manager);
+
+        P_DYN("derivative") contact.check_contact();
+        P_DYN("derivative") ring_surface.collect_forces_torques();
+        P_DYN("derivative") iss_surface.collect_forces_torques();
+        P_DYN("derivative") dragon_surface.collect_forces_torques();
+    }
+
+    ContactSimObject(const ContactSimObject &) = delete;
+    ContactSimObject & operator=(const ContactSimObject &) = delete;
+
+private:
+    jeod::DynManager & dyn_manager;
+};
+ContactSimObject contact(dynamics.dyn_manager);
+
+/*****************************************************************************
+DockingSimObject: the soft-capture / hard-capture mechanism (see
+rpod/docking). Sequencing once per step (before the GNC cycle so cFS sees the
+latest switches), forces at every derivative evaluation.
+*****************************************************************************/
+##include "rpod/docking/include/docking_mechanism.hh"
+class DockingSimObject : public Trick::SimObject
+{
+public:
+    rpod::DockingMechanism mech;
+    jeod::BodyAttachMatrix mate_attach;
+    jeod::BodyAttachMatrix ring_attach;
+
+    DockingSimObject(jeod::DynBody & dragon_in,
+                     jeod::DynBody & ring_in,
+                     jeod::DynBody & iss_in,
+                     ContactSimObject & contact_in,
+                     jeod::DynManager & dyn_manager_in,
+                     rpod::SimLinkBridge & simlink_in)
+        : dragon_body(dragon_in),
+          ring_body(ring_in),
+          iss_body(iss_in),
+          contact_obj(contact_in),
+          dyn_manager(dyn_manager_in),
+          simlink(simlink_in)
+    {
+        P1 (DYNAMICS, "scheduled") mech.update(exec_get_sim_time(), DYNAMICS, dragon_body, ring_body, iss_body,
+                                               contact_obj.ring_surface.contact_force, contact_obj.contact,
+                                               dyn_manager, mate_attach, ring_attach);
+        P1 (DYNAMICS, "scheduled") publish_switches();
+        P_DYN("derivative") mech.compute_forces(dragon_body, ring_body, iss_body);
+    }
+
+    void publish_switches()
+    {
+        simlink.mech_flags = mech.mech_flags;
+    }
+
+    DockingSimObject(const DockingSimObject &) = delete;
+    DockingSimObject & operator=(const DockingSimObject &) = delete;
+
+private:
+    jeod::DynBody & dragon_body;
+    jeod::DynBody & ring_body;
+    jeod::DynBody & iss_body;
+    ContactSimObject & contact_obj;
+    jeod::DynManager & dyn_manager;
+    rpod::SimLinkBridge & simlink;
+};
+DockingSimObject docking(dragon.dyn_body, ring.dyn_body, iss.dyn_body, contact, dynamics.dyn_manager, hw.simlink);
+
+/*****************************************************************************
 Force / torque collection
 *****************************************************************************/
 vcollect iss.dyn_body.collect.collect_no_xmit_forc jeod::CollectForce::create{iss.aero_drag.aero_force};
@@ -259,4 +391,17 @@ vcollect dragon.dyn_body.collect.collect_no_xmit_torq jeod::CollectTorque::creat
 vcollect dragon.dyn_body.collect.collect_effector_forc jeod::CollectForce::create{hw.rcs.force_struct};
 vcollect dragon.dyn_body.collect.collect_effector_torq jeod::CollectTorque::create{hw.rcs.torque_struct};
 
-IntegLoop sim_integ_loop(DYNAMICS) dynamics, earth, iss, dragon;
+vcollect ring.dyn_body.collect.collect_environ_forc jeod::CollectForce::create{contact.ring_surface.contact_force,
+                                                                              docking.mech.ring_force};
+vcollect ring.dyn_body.collect.collect_environ_torq jeod::CollectTorque::create{contact.ring_surface.contact_torque,
+                                                                               docking.mech.ring_torque};
+vcollect dragon.dyn_body.collect.collect_environ_forc jeod::CollectForce::create{contact.dragon_surface.contact_force,
+                                                                                docking.mech.dragon_force};
+vcollect dragon.dyn_body.collect.collect_environ_torq jeod::CollectTorque::create{contact.dragon_surface.contact_torque,
+                                                                                 docking.mech.dragon_torque};
+vcollect iss.dyn_body.collect.collect_environ_forc jeod::CollectForce::create{contact.iss_surface.contact_force,
+                                                                             docking.mech.iss_force};
+vcollect iss.dyn_body.collect.collect_environ_torq jeod::CollectTorque::create{contact.iss_surface.contact_torque,
+                                                                              docking.mech.iss_torque};
+
+IntegLoop sim_integ_loop(DYNAMICS) dynamics, earth, iss, dragon, ring, contact, docking;

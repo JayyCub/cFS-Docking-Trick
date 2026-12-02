@@ -21,6 +21,7 @@ _exec("Modified_data/geometry.py")
 _exec("Modified_data/time_environment.py")
 _exec("Modified_data/vehicles.py")
 _exec("Modified_data/hardware.py")
+_exec("Modified_data/docking.py")
 _exec("Modified_data/logging.py")
 
 log_rpod(0.2)
