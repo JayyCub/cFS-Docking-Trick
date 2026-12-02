@@ -1,0 +1,122 @@
+################################################################################
+# Vehicle geometry: the "as-built hardware" the sim uses as truth.
+#
+# Flight software keeps its own, deliberately separate copy in its cFE tables
+# (rcs_thr_tbl.c, nav_cfg_tbl.c, gnc_param_tbl.c). Differences between the two
+# are modelling errors FSW has to tolerate, as on a real vehicle.
+#
+# Frames (right-handed):
+#   Dragon structural (B): +Z out the docking port, +Y crew "up", +X = Y x Z.
+#     Origin 4.0 m forward of the dry centre of mass, 0.07 m behind the port
+#     interface plane (the same origin the old Unity model used, converted).
+#   ISS structural (T): +X forward, +Y starboard, +Z nadir (ISS analysis
+#     coordinate system), origin at the centre of the S0 truss.
+################################################################################
+
+import math
+
+# ---- Dragon -------------------------------------------------------------------
+DRAGON_DRY_MASS = 11000.0                      # kg, everything but propellant
+DRAGON_DRY_CM = [0.0, 0.0, -4.0]               # m, structural
+DRAGON_DRY_INERTIA = [44000.0, 44000.0, 22000.0]  # kg m^2 about the dry CoM
+DRAGON_PROP_MASS = 1000.0                      # kg loaded at the start of prox ops
+DRAGON_PROP_CM = [0.0, 0.0, -4.3]              # m, tank centroid
+DRAGON_PROP_INERTIA_PER_KG = [2.0, 2.0, 3.0]   # m^2 (fluid spread across the tanks)
+DRAGON_DRAG_CD = 2.2
+DRAGON_DRAG_AREA = 13.0                        # m^2, capsule + trunk side-on average
+
+DRAGON_PORT_POS = [0.0, 0.0, -0.07]            # docking interface centre
+DRAGON_PORT_T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]  # port axes = structural axes
+
+# Draco thrusters: nozzle position (structural) and force direction on the
+# vehicle. Converted from the Unity scene (post 2026-07-25 cant fix).
+#   T00-T03 aft-facing deorbit thrusters (disabled for prox ops)
+#   T04-T07 approach group, T08-T11 brake-yaw group, T12-T15 brake-pitch group
+DRACO = [
+    ([-0.6819, 0.3990, -0.4055], [0.0, 0.0, -1.0], 0),
+    ([0.6819, 0.3990, -0.4055], [0.0, 0.0, -1.0], 0),
+    ([0.6819, -0.3990, -0.4055], [0.0, 0.0, -1.0], 0),
+    ([-0.6819, -0.3990, -0.4055], [0.0, 0.0, -1.0], 0),
+    ([-1.1043, 1.6561, -3.3602], [0.2241, -0.5000, 0.8365], 1),
+    ([1.1043, 1.6561, -3.3602], [-0.2241, -0.5000, 0.8365], 1),
+    ([1.1043, -1.6561, -3.3602], [-0.2241, 0.5000, 0.8365], 1),
+    ([-1.1043, -1.6561, -3.3602], [0.2241, 0.5000, 0.8365], 1),
+    ([-0.8694, 1.7694, -3.2899], [0.7071, 0.0, -0.7071], 1),
+    ([0.8694, 1.7694, -3.2899], [-0.7071, 0.0, -0.7071], 1),
+    ([0.8694, -1.7694, -3.2899], [-0.7071, 0.0, -0.7071], 1),
+    ([-0.8694, -1.7694, -3.2899], [0.7071, 0.0, -0.7071], 1),
+    ([-1.0376, 1.5997, -3.0489], [-0.4330, -0.5000, -0.7500], 1),
+    ([1.0376, 1.5997, -3.0489], [0.4330, -0.5000, -0.7500], 1),
+    ([1.0376, -1.5997, -3.0489], [0.4330, 0.5000, -0.7500], 1),
+    ([-1.0376, -1.5997, -3.0489], [-0.4330, 0.5000, -0.7500], 1),
+]
+
+IMU_POS = [0.25, 0.30, -3.70]                  # m, avionics bay, ~0.5 m from the CoM
+LIDAR_POS = [0.0, 0.0, -0.07]                  # m, at the docking port, looking out of it
+LIDAR_T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+ST_BORESIGHTS = [[0.6, 1.0, 0.0], [-0.6, 1.0, 0.0]]  # two heads, zenith-ish, 62 deg apart
+
+# ---- ISS ----------------------------------------------------------------------
+# Mass properties: the JEOD verification ISS model (SIM_dyncomp).
+ISS_MASS = 400000.0
+ISS_CM = [-3.0, -1.5, 4.0]
+ISS_INERTIA = [[1.02e8, -6.96e6, -5.48e6],
+               [-6.96e6, 0.91e8, 5.90e5],
+               [-5.48e6, 5.90e5, 1.64e8]]
+ISS_DRAG_CD = 2.0
+ISS_DRAG_AREA = 1400.0                         # m^2 (JEOD dyncomp ISS value)
+
+# IDA-2 on PMA-2, Node 2 forward. Docking interface plane centre, ISS
+# structural. Lab (8.5 m) + Node 2 (7.2 m) + PMA-2 + IDA ahead of the S0 truss,
+# on the Lab centreline ~4.5 m nadir of the truss centre. Approximate.
+ISS_PORT_POS = [14.8, 0.0, 4.5]
+# Port axes in ISS structural: +Z out of the port (forward), +Y zenith.
+ISS_PORT_T = [[0.0, 0.0, 1.0],    # rows of T_isss_tp: columns are X_tp, Y_tp, Z_tp
+              [-1.0, 0.0, 0.0],
+              [0.0, -1.0, 0.0]]
+ISS_REFLECTOR_POS = list(ISS_PORT_POS)         # LIDAR target at the port centre
+
+# Torque equilibrium attitude the ISS flies (+XVV), relative to LVLH, rad.
+ISS_TEA_YAW = math.radians(-2.0)
+ISS_TEA_PITCH = math.radians(-3.5)
+ISS_TEA_ROLL = math.radians(0.5)
+
+# ---- ISS orbit at epoch ----------------------------------------------------------
+ISS_SMA = 6378137.0 + 418000.0                 # m
+ISS_ECC = 0.0004
+ISS_INC = math.radians(51.64)
+ISS_RAAN = math.radians(45.0)
+ISS_ARGP = math.radians(80.0)
+ISS_TANOM = math.radians(30.0)
+
+# ---- Dragon start, relative to the ISS docking port, in ISS LVLH -----------------
+# From the Unity scenario's start pose (~25 m port to port, 24 deg off the
+# docking attitude), converted to right-handed LVLH and to Dragon structural.
+DRAGON_CM_FROM_PORT_L = [28.34006171, -0.6207294, -0.06392369]   # m
+DRAGON_VEL_L = [0.0, 0.0, 0.0]                                   # m/s, rel. LVLH
+T_L_B_START = [[-0.227316226, 0.268583203, -0.936050427],
+               [0.945689524, -0.16848432, -0.278000653],
+               [-0.232376122, -0.948407139, -0.215697104]]
+
+
+# ---- small matrix helpers (no numpy in the input processor) ----------------------
+def mat_vec(M, v):
+    return [sum(M[i][j] * v[j] for j in range(3)) for i in range(3)]
+
+
+def mat_mul(A, B):
+    return [[sum(A[i][k] * B[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def transpose(M):
+    return [[M[j][i] for j in range(3)] for i in range(3)]
+
+
+def ypr_T_T_L(yaw, pitch, roll):
+    """T_body_lvlh for a 3-2-1 yaw-pitch-roll rotation from LVLH."""
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cr, sr = math.cos(roll), math.sin(roll)
+    return [[cp * cy, cp * sy, -sp],
+            [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, sr * cp],
+            [cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp]]
