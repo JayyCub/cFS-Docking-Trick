@@ -49,6 +49,8 @@ ChaserSensors::ChaserSensors()
       gps_fail(0),
       iss_link_period(1.0),
       iss_att_sigma(3.5e-4),
+      iss_att_tau(600.0),
+      iss_att_white(3.5e-5),
       iss_link_fail(0),
       valid(0),
       st_head_used(-1),
@@ -60,6 +62,7 @@ ChaserSensors::ChaserSensors()
       true_range(0.0),
       next_iss_bcast(-1.0e30),
       last_gps_t(-1.0e30),
+      last_iss_t(-1.0e30),
       n01(0.0, 1.0)
 {
     for(int i = 0; i < 3; ++i)
@@ -73,6 +76,7 @@ ChaserSensors::ChaserSensors()
         gps_pos_I[i] = gps_vel_I[i] = iss_pos_I[i] = iss_vel_I[i] = 0.0;
         dv_accum_B[i] = 0.0;
         gps_common_err[i] = gps_chaser_err[i] = gps_iss_err[i] = 0.0;
+        iss_att_err[i] = 0.0;
     }
     m_identity(rps_T_struct_sensor);
     m_identity(target_port_T_iss_port);
@@ -106,6 +110,7 @@ void ChaserSensors::initialize()
         gps_common_err[i] = gps_common_sigma * n01(rng_gps);
         gps_chaser_err[i] = gps_indep_sigma * n01(rng_gps);
         gps_iss_err[i] = gps_indep_sigma * n01(rng_gps);
+        iss_att_err[i] = iss_att_sigma * n01(rng_gps);
     }
 }
 
@@ -318,10 +323,19 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
                 iss_pos_I[i] = iss.composite_body.state.trans.position[i] + gps_common_err[i] + gps_iss_err[i];
                 iss_vel_I[i] = iss.composite_body.state.trans.velocity[i] + gps_vel_sigma * n01(rng_gps);
             }
-            double T_I_T[3][3], R[3][3], T_meas[3][3];
+            /* The ISS's attitude knowledge error drifts slowly (its own
+            ** estimator), with a little white noise on each broadcast. */
+            const double dt_b = (last_iss_t > -1.0e29) ? std::max(0.0, tt - last_iss_t) : 0.0;
+            last_iss_t = tt;
+            const double phi_a = (iss_att_tau > 0.0) ? std::exp(-dt_b / iss_att_tau) : 0.0;
+            const double q_a = std::sqrt(std::max(0.0, 1.0 - phi_a * phi_a));
+            double T_I_T[3][3], R[3][3], T_meas[3][3], theta[3];
+            for(int i = 0; i < 3; ++i)
+            {
+                iss_att_err[i] = phi_a * iss_att_err[i] + q_a * iss_att_sigma * n01(rng_gps);
+                theta[i] = iss_att_err[i] + iss_att_white * n01(rng_gps);
+            }
             m_transpose(T_T_I, T_I_T);
-            double theta[3] = {iss_att_sigma * n01(rng_gps), iss_att_sigma * n01(rng_gps),
-                               iss_att_sigma * n01(rng_gps)};
             T_from_rotvec(theta, R);
             m_xm(T_I_T, R, T_meas);
             q_from_T(T_meas, iss_q_I_T);

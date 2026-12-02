@@ -16,7 +16,14 @@ IssAttitudeControl::IssAttitudeControl()
     : active(1),
       torque_max(500.0),
       momentum_max(19000.0),
-      saturated(0)
+      auto_tea(1),
+      tea_update_s(10.0),
+      desat_start(0.8),
+      desat_gain(0.01),
+      desat_torque_max(200.0),
+      saturated(0),
+      desat_active(0),
+      tea_age(1.0e30)
 {
     m_identity(tea_T_L_T);
     for(int i = 0; i < 3; ++i)
@@ -24,7 +31,7 @@ IssAttitudeControl::IssAttitudeControl()
         /* ~0.01 rad/s bandwidth, ~0.7 damping on a 1e8 kg m^2 axis. */
         kp[i] = 1.0e4;
         kd[i] = 1.4e6;
-        torque_struct[i] = att_err[i] = rate_err[i] = cmg_momentum[i] = 0.0;
+        torque_struct[i] = att_err[i] = rate_err[i] = cmg_momentum[i] = desat_torque[i] = 0.0;
     }
 }
 
@@ -41,6 +48,114 @@ void IssAttitudeControl::set_tea_ypr(double yaw, double pitch, double roll)
     m_transpose(T_T_L, tea_T_L_T);
 }
 
+/* Symmetric 3x3 eigen-decomposition by cyclic Jacobi rotations. Columns of V
+** are the eigenvectors. */
+static void jacobi3(const double A_in[3][3], double V[3][3], double w[3])
+{
+    double A[3][3];
+    for(int i = 0; i < 3; ++i)
+    {
+        for(int j = 0; j < 3; ++j)
+        {
+            A[i][j] = A_in[i][j];
+            V[i][j] = (i == j) ? 1.0 : 0.0;
+        }
+    }
+    for(int sweep = 0; sweep < 50; ++sweep)
+    {
+        const double off = std::fabs(A[0][1]) + std::fabs(A[0][2]) + std::fabs(A[1][2]);
+        if(off < 1e-12 * (std::fabs(A[0][0]) + std::fabs(A[1][1]) + std::fabs(A[2][2])))
+        {
+            break;
+        }
+        for(int p = 0; p < 2; ++p)
+        {
+            for(int q = p + 1; q < 3; ++q)
+            {
+                if(A[p][q] == 0.0)
+                {
+                    continue;
+                }
+                const double theta = 0.5 * std::atan2(2.0 * A[p][q], A[q][q] - A[p][p]);
+                const double c = std::cos(theta), s = std::sin(theta);
+                for(int k = 0; k < 3; ++k)
+                {
+                    const double akp = A[k][p], akq = A[k][q];
+                    A[k][p] = c * akp - s * akq;
+                    A[k][q] = s * akp + c * akq;
+                }
+                for(int k = 0; k < 3; ++k)
+                {
+                    const double apk = A[p][k], aqk = A[q][k];
+                    A[p][k] = c * apk - s * aqk;
+                    A[q][k] = s * apk + c * aqk;
+                }
+                for(int k = 0; k < 3; ++k)
+                {
+                    const double vkp = V[k][p], vkq = V[k][q];
+                    V[k][p] = c * vkp - s * vkq;
+                    V[k][q] = s * vkp + c * vkq;
+                }
+            }
+        }
+    }
+    for(int i = 0; i < 3; ++i)
+    {
+        w[i] = A[i][i];
+    }
+}
+
+/* Gravity-gradient (and orbit-rate gyroscopic) equilibrium in LVLH: the
+** principal axes on the LVLH axes. Each structural axis is matched with the
+** principal axis nearest to the current target, so the station never "flips"
+** to a different but equivalent ordering. */
+void IssAttitudeControl::retrim_tea(const double inertia[3][3])
+{
+    double V[3][3], w[3];
+    jacobi3(inertia, V, w);
+
+    /* Current target body axes of LVLH x, y, z: columns of T_T_L = tea^T */
+    double T_T_L[3][3];
+    m_transpose(tea_T_L_T, T_T_L);
+
+    double R[3][3]; // columns: principal axis assigned to LVLH x, y, z (body components)
+    bool used[3] = {false, false, false};
+    for(int a = 0; a < 3; ++a)
+    {
+        int best = -1;
+        double bestdot = -1.0;
+        for(int e = 0; e < 3; ++e)
+        {
+            if(used[e])
+            {
+                continue;
+            }
+            const double d = std::fabs(T_T_L[0][a] * V[0][e] + T_T_L[1][a] * V[1][e] + T_T_L[2][a] * V[2][e]);
+            if(d > bestdot)
+            {
+                bestdot = d;
+                best = e;
+            }
+        }
+        used[best] = true;
+        const double sgn =
+            (T_T_L[0][a] * V[0][best] + T_T_L[1][a] * V[1][best] + T_T_L[2][a] * V[2][best]) < 0.0 ? -1.0 : 1.0;
+        for(int i = 0; i < 3; ++i)
+        {
+            R[i][a] = sgn * V[i][best];
+        }
+    }
+    /* Keep it a proper rotation. */
+    double c[3];
+    double x[3] = {R[0][0], R[1][0], R[2][0]}, y[3] = {R[0][1], R[1][1], R[2][1]};
+    v_cross(x, y, c);
+    for(int i = 0; i < 3; ++i)
+    {
+        R[i][2] = c[i];
+    }
+    m_transpose(R, tea_T_L_T); // T_L_T = (T_T_L)^T
+}
+
 void IssAttitudeControl::update(const jeod::DynBody & iss, double dt)
 {
     saturated = 0;
@@ -52,6 +167,16 @@ void IssAttitudeControl::update(const jeod::DynBody & iss, double dt)
 
     const jeod::DynBody & root = *iss.get_root_body();
     const double(*T_T_I)[3] = iss.structure.state.rot.T_parent_this;
+
+    if(auto_tea)
+    {
+        tea_age += dt;
+        if(tea_age >= tea_update_s)
+        {
+            retrim_tea(root.mass.composite_properties.inertia);
+            tea_age = 0.0;
+        }
+    }
 
     /* LVLH from the station's own CoM state (after docking: the stack's). */
     double T_I_L[3][3];
@@ -115,7 +240,22 @@ void IssAttitudeControl::update(const jeod::DynBody & iss, double dt)
         }
     }
     v_copy(h_next, cmg_momentum);
-    v_copy(tq, torque_struct);
+
+    /* Thruster desaturation: the thrusters torque the vehicle by -k h; the
+    ** attitude loop answers with the opposite CMG torque, which is what drains
+    ** the stored momentum. */
+    const double hmag = v_mag(cmg_momentum);
+    desat_active = (hmag > desat_start * momentum_max) || (desat_active && hmag > 0.5 * desat_start * momentum_max);
+    for(int i = 0; i < 3; ++i)
+    {
+        double d = desat_active ? -desat_gain * cmg_momentum[i] : 0.0;
+        if(std::fabs(d) > desat_torque_max)
+        {
+            d = std::copysign(desat_torque_max, d);
+        }
+        desat_torque[i] = d;
+        torque_struct[i] = tq[i] + d;
+    }
 }
 
 } // namespace rpod

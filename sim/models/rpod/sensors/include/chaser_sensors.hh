@@ -89,7 +89,9 @@ public:
     double gps_vel_sigma;       //!< trick_units(m/s) white velocity noise
     int gps_fail;               //!< trick_units(--)
     double iss_link_period;     //!< trick_units(s) broadcast interval
-    double iss_att_sigma;       //!< trick_units(rad) ISS attitude knowledge error
+    double iss_att_sigma;       //!< trick_units(rad) ISS attitude knowledge error, slowly varying (1-sigma)
+    double iss_att_tau;         //!< trick_units(s) its correlation time
+    double iss_att_white;       //!< trick_units(rad) plus white noise per broadcast
     int iss_link_fail;          //!< trick_units(--)
 
     /* ===== outputs (latest sample) ===== */
@@ -136,6 +138,8 @@ private:
     double gps_common_err[3];   //!< trick_units(m)
     double gps_chaser_err[3];   //!< trick_units(m)
     double gps_iss_err[3];      //!< trick_units(m)
+    double iss_att_err[3];      //!< trick_units(rad) Gauss-Markov ISS attitude knowledge error
+    double last_iss_t;          //!< trick_units(s)
     double next_iss_bcast;      //!< trick_units(s)
     double last_gps_t;          //!< trick_units(s)
 

@@ -57,12 +57,16 @@ LIDAR_T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
 ST_BORESIGHTS = [[0.6, 1.0, 0.0], [-0.6, 1.0, 0.0]]  # two heads, zenith-ish, 62 deg apart
 
 # ---- ISS ----------------------------------------------------------------------
-# Mass properties: the JEOD verification ISS model (SIM_dyncomp).
+# Mass, centre of mass and principal moments: the JEOD verification ISS model
+# (SIM_dyncomp). Its products of inertia (an earlier assembly stage) would put
+# the gravity-gradient equilibrium ~26 deg off in yaw; today's ISS flies a TEA
+# within a few degrees of LVLH, so the principal axes are placed at the TEA
+# below (built further down, after the helpers).
 ISS_MASS = 400000.0
 ISS_CM = [-3.0, -1.5, 4.0]
-ISS_INERTIA = [[1.02e8, -6.96e6, -5.48e6],
-               [-6.96e6, 0.91e8, 5.90e5],
-               [-5.48e6, 5.90e5, 1.64e8]]
+JEOD_ISS_INERTIA = [[1.02e8, -6.96e6, -5.48e6],
+                    [-6.96e6, 0.91e8, 5.90e5],
+                    [-5.48e6, 5.90e5, 1.64e8]]
 ISS_DRAG_CD = 2.0
 ISS_DRAG_AREA = 1400.0                         # m^2 (JEOD dyncomp ISS value)
 
@@ -120,3 +124,43 @@ def ypr_T_T_L(yaw, pitch, roll):
     return [[cp * cy, cp * sy, -sp],
             [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, sr * cp],
             [cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp]]
+
+
+def jacobi_eigen(A):
+    """Eigenvalues / eigenvector columns of a symmetric 3x3 (cyclic Jacobi)."""
+    A = [row[:] for row in A]
+    V = [[1.0 if i == j else 0.0 for j in range(3)] for i in range(3)]
+    for _ in range(50):
+        if abs(A[0][1]) + abs(A[0][2]) + abs(A[1][2]) < 1e-12 * (abs(A[0][0]) + abs(A[1][1]) + abs(A[2][2])):
+            break
+        for p in range(2):
+            for q in range(p + 1, 3):
+                if A[p][q] == 0.0:
+                    continue
+                th = 0.5 * math.atan2(2.0 * A[p][q], A[q][q] - A[p][p])
+                c, s_ = math.cos(th), math.sin(th)
+                for k in range(3):
+                    akp, akq = A[k][p], A[k][q]
+                    A[k][p], A[k][q] = c * akp - s_ * akq, s_ * akp + c * akq
+                for k in range(3):
+                    apk, aqk = A[p][k], A[q][k]
+                    A[p][k], A[q][k] = c * apk - s_ * aqk, s_ * apk + c * aqk
+                for k in range(3):
+                    vkp, vkq = V[k][p], V[k][q]
+                    V[k][p], V[k][q] = c * vkp - s_ * vkq, s_ * vkp + c * vkq
+    return [A[i][i] for i in range(3)], V
+
+
+def _principal_at_tea():
+    w, V = jacobi_eigen(JEOD_ISS_INERTIA)
+    # principal moment nearest each structural axis
+    moments = []
+    for a in range(3):
+        e = max(range(3), key=lambda k: abs(V[a][k]))
+        moments.append(w[e])
+    T_T_L = ypr_T_T_L(ISS_TEA_YAW, ISS_TEA_PITCH, ISS_TEA_ROLL)   # columns: LVLH axes in body
+    D = [[moments[i] if i == j else 0.0 for j in range(3)] for i in range(3)]
+    return mat_mul(mat_mul(T_T_L, D), transpose(T_T_L))
+
+
+ISS_INERTIA = _principal_at_tea()

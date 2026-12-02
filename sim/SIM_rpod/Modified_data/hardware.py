@@ -53,7 +53,9 @@ s.gps_indep_sigma = 0.5                      # m, each receiver
 s.gps_tau = 300.0
 s.gps_vel_sigma = 0.02
 s.iss_link_period = 1.0
-s.iss_att_sigma = math.radians(0.02)
+s.iss_att_sigma = math.radians(0.02)       # ISS attitude knowledge: slowly drifting ...
+s.iss_att_tau = 600.0
+s.iss_att_white = math.radians(0.002)      # ... plus a little jitter per broadcast
 
 # ---- ISS attitude control (CMGs) ---------------------------------------------------------
 hw.iss_acs.active = True
@@ -62,6 +64,11 @@ hw.iss_acs.kp = [1.0e4, 1.0e4, 1.6e4]
 hw.iss_acs.kd = [1.4e6, 1.3e6, 2.3e6]
 hw.iss_acs.torque_max = 500.0
 hw.iss_acs.momentum_max = 19000.0
+hw.iss_acs.auto_tea = 1             # hold the stack's gravity-gradient equilibrium (the TEA above
+hw.iss_acs.tea_update_s = 10.0      #   seeds the axis matching); re-trims after docking
+hw.iss_acs.desat_start = 0.8        # thruster desaturation above 80 % CMG momentum
+hw.iss_acs.desat_gain = 0.01
+hw.iss_acs.desat_torque_max = 200.0
 
 # ---- Truth geometry ------------------------------------------------------------------------
 hw.truth.chaser_port_pos = DRAGON_PORT_POS
