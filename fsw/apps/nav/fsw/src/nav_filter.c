@@ -434,6 +434,8 @@ const char *NAV_CheckConfig(const NAV_CfgTbl_t *Cfg)
         return "IssLinkMaxAge_s outside (0, 600]";
     if (!(Cfg->RelGpsSigma_m > 0.0f))
         return "RelGpsSigma_m is not positive";
+    if (!(Cfg->IssAttNoise_rad >= 0.0f))
+        return "IssAttNoise_rad is negative";
     if (!(Cfg->RpsRangeSigma_m > 0.0f) || !(Cfg->RpsRangeSigmaFrac >= 0.0f) || !(Cfg->RpsAngleSigma_rad > 0.0f) ||
         !(Cfg->AttSigma_rad > 0.0f) || !(Cfg->RpsPoseSigma_rad > 0.0f))
         return "a measurement sigma is not positive";
@@ -671,7 +673,8 @@ static void FilterPropagate(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, double dt,
 ** mapped to position through the Jacobian of p_S(range, az, el) — so the
 ** range noise lies along the actual line of sight, which is well off the
 ** boresight at close range or with the chaser rotated. Plus the attitude
-** uncertainty swinging the whole lever arm |p_B| (isotropic, slightly
+** uncertainty swinging the whole lever arm |p_B|, and the ISS attitude
+** broadcast jitter swinging |TargetPortPos_T| (both isotropic, slightly
 ** conservative).
 */
 static void RpsFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], const float q_L_T[4], double attSigma, float range,
@@ -713,7 +716,7 @@ static void RpsFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], const float q_
     D[0]  = s_r * s_r;
     D[1]  = s_a * s_a;
     D[2]  = s_a * s_a;
-    s_att = attSigma * Norm3(p_B);
+    s_att = hypot(attSigma * Norm3(p_B), (double)Cfg->IssAttNoise_rad * Norm3(Cfg->TargetPortPos_T));
     for (i = 0; i < 3; i++)
         for (j = 0; j < 3; j++)
         {
