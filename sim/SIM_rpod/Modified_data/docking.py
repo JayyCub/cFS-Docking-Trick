@@ -80,8 +80,10 @@ for _ctl, _src, _sph in ((ring.earth_grav_control, "Earth", False), (ring.sun_gr
     _ctl.active = True
     _ctl.spherical = _sph
     if not _sph:
-        _ctl.degree = 20
-        _ctl.order = 20
+        # The ring is spring-tied to Dragon 4 m away: a lower-degree field only
+        # changes its acceleration by ~1e-4 m/s^2, a micrometre on the springs.
+        _ctl.degree = 4
+        _ctl.order = 4
     _ctl.gradient = False
     ring.dyn_body.grav_interaction.add_control(_ctl)
 ring.dyn_body.integ_frame_name = "Earth.inertial"
@@ -169,7 +171,7 @@ m.latch_axial_window_m = 0.012
 m.latch_radial_window_m = 0.020
 m.latch_max_speed = 0.20
 m.contact_detect_N = 10.0
-m.contact_enable_range_m = 3.0
+m.contact_enable_range_m = 1.0
 m.settle_time_s = 20.0
 m.settle_rate_mps = 0.005
 m.settle_max_s = 120.0

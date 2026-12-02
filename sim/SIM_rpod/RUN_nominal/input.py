@@ -8,6 +8,8 @@
 #   RPOD_REALTIME=1    pace the sim to wall-clock time (for watching)
 #   RPOD_STOP=<s>      stop time (default 3600 s)
 #   RPOD_VS_PORT=<n>   Trick variable server port for the viewer (default 7777)
+#   RPOD_SEED=<n>      Monte Carlo case: disperse start pose, mass properties,
+#                      orbit geometry and hardware errors (Modified_data/dispersions.py)
 ################################################################################
 
 import os
@@ -19,8 +21,19 @@ def _exec(path):
 
 _exec("Modified_data/geometry.py")
 _exec("Modified_data/time_environment.py")
+
+_seed = os.environ.get("RPOD_SEED")
+if _seed:
+    import json, random
+    _exec("Modified_data/dispersions.py")
+    _rng = random.Random(int(_seed))
+    disperse_geometry(_rng)
+
 _exec("Modified_data/vehicles.py")
 _exec("Modified_data/hardware.py")
+if _seed:
+    disperse_hardware(_rng, int(_seed))
+    print("RPOD_DISPERSIONS seed=%s %s" % (_seed, json.dumps(DISPERSION_LOG)))
 _exec("Modified_data/docking.py")
 _exec("Modified_data/logging.py")
 
