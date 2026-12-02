@@ -1,11 +1,12 @@
 /*
 ** NAV estimation core — see nav_filter.h for the algorithm overview.
 **
-** Frame and sign conventions match Unity's, so that what Unity measures and
-** what FSW computes agree without any handedness bookkeeping: Unity composes
-** quaternions with the Hamilton product, rotates vectors with q v q*, and its
-** rigid-body point velocity is v + ω × r with the standard cross-product
-** formula. The same algebra is used here throughout.
+** All frames are right-handed (SimLink v6). Quaternions use the Hamilton
+** product and rotate vectors with q v q*.
+**   I  J2000 inertial (star tracker, GPS, ISS broadcast)
+**   L  LVLH, NASA convention, from the ISS state vector: +X ~velocity (V-bar),
+**      +Y negative orbit normal, +Z nadir (R-bar down); origin the ISS CoM
+**   B  chaser body, T ISS structural, S LIDAR sensor, TP target port, D docking
 **
 ** Attitude error convention (MEKF): the true attitude is q̂ ⊗ δq(δθ), δθ a small
 ** rotation in body axes. With the bias-corrected rate ω, δθ' = -ω×δθ - δb.
@@ -152,6 +153,135 @@ static void QuatToDcm(const float q[4], double m[9])
     }
 }
 
+/* Quaternion q_A_B from a row-major DCM whose columns are B's axes in A */
+static void DcmToQuat(const double m[9], float q[4])
+{
+    double tr = m[0] + m[4] + m[8];
+    double x, y, z, w, s;
+
+    if (tr > 0.0)
+    {
+        s = sqrt(tr + 1.0) * 2.0;
+        w = 0.25 * s;
+        x = (m[7] - m[5]) / s;
+        y = (m[2] - m[6]) / s;
+        z = (m[3] - m[1]) / s;
+    }
+    else if (m[0] > m[4] && m[0] > m[8])
+    {
+        s = sqrt(1.0 + m[0] - m[4] - m[8]) * 2.0;
+        w = (m[7] - m[5]) / s;
+        x = 0.25 * s;
+        y = (m[1] + m[3]) / s;
+        z = (m[2] + m[6]) / s;
+    }
+    else if (m[4] > m[8])
+    {
+        s = sqrt(1.0 + m[4] - m[0] - m[8]) * 2.0;
+        w = (m[2] - m[6]) / s;
+        x = (m[1] + m[3]) / s;
+        y = 0.25 * s;
+        z = (m[5] + m[7]) / s;
+    }
+    else
+    {
+        s = sqrt(1.0 + m[8] - m[0] - m[4]) * 2.0;
+        w = (m[3] - m[1]) / s;
+        x = (m[2] + m[6]) / s;
+        y = (m[5] + m[7]) / s;
+        z = 0.25 * s;
+    }
+    if (w < 0.0)
+    {
+        x = -x;
+        y = -y;
+        z = -z;
+        w = -w;
+    }
+    q[0] = (float)x;
+    q[1] = (float)y;
+    q[2] = (float)z;
+    q[3] = (float)w;
+}
+
+static void CrossD(const double a[3], const double b[3], double out[3])
+{
+    double x = a[1] * b[2] - a[2] * b[1];
+    double y = a[2] * b[0] - a[0] * b[2];
+    double z = a[0] * b[1] - a[1] * b[0];
+    out[0]   = x;
+    out[1]   = y;
+    out[2]   = z;
+}
+
+static double NormD(const double v[3])
+{
+    return sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
+/*
+** LVLH from an inertial position / velocity:
+**   Z = -r̂ (nadir), Y = -ĥ (negative orbit normal), X = Y × Z (≈ velocity)
+** q_I_L (columns of the DCM are the LVLH axes in J2000), and the LVLH angular
+** velocity w.r.t. inertial, ω = h / r² (exact for the instantaneous orbit plane).
+*/
+static bool LvlhFromState(const double r[3], const double v[3], float q_I_L[4], double w_LI_I[3])
+{
+    double h[3], x[3], y[3], z[3], m[9], rn, hn, r2;
+    int    i;
+
+    CrossD(r, v, h);
+    rn = NormD(r);
+    hn = NormD(h);
+    if (!(rn > 1.0e5) || !(hn > 0.0) || !isfinite(rn) || !isfinite(hn))
+        return false;
+    for (i = 0; i < 3; i++)
+    {
+        z[i] = -r[i] / rn;
+        y[i] = -h[i] / hn;
+    }
+    CrossD(y, z, x);
+    for (i = 0; i < 3; i++)
+    {
+        m[i * 3 + 0] = x[i];
+        m[i * 3 + 1] = y[i];
+        m[i * 3 + 2] = z[i];
+    }
+    DcmToQuat(m, q_I_L);
+    r2 = rn * rn;
+    for (i = 0; i < 3; i++)
+        w_LI_I[i] = h[i] / r2;
+    return true;
+}
+
+/* Two-body (point-mass Earth) leapfrog over t seconds, steps of at most 1 s.
+** Good to centimetres over the tens of seconds a broadcast is ever held. */
+#define NAV_EARTH_MU 3.986004418e14 /* m³/s² */
+static void TwoBodyPropagate(double r[3], double v[3], double t)
+{
+    int    steps = (int)ceil(t / 1.0);
+    double h, a[3], rn3;
+    int    k, i;
+
+    if (steps < 1)
+        return;
+    h = t / steps;
+    for (k = 0; k < steps; k++)
+    {
+        rn3 = pow(NormD(r), 3.0);
+        for (i = 0; i < 3; i++)
+            a[i] = -NAV_EARTH_MU * r[i] / rn3;
+        for (i = 0; i < 3; i++)
+        {
+            v[i] += 0.5 * h * a[i];
+            r[i] += h * v[i];
+        }
+        rn3 = pow(NormD(r), 3.0);
+        for (i = 0; i < 3; i++)
+            v[i] += 0.5 * h * (-NAV_EARTH_MU * r[i] / rn3);
+    }
+}
+
 /* ======================================================================= */
 /* Matrix helpers — row-major flat arrays, n <= NAV_NX                      */
 /* ======================================================================= */
@@ -295,13 +425,15 @@ static bool UnitQuat(const float q[4])
 
 const char *NAV_CheckConfig(const NAV_CfgTbl_t *Cfg)
 {
-    if (!UnitQuat(Cfg->ChaserPortQuat_B) || !UnitQuat(Cfg->RpsQuat_B) || !UnitQuat(Cfg->TargetAttQuat_L) ||
-        !UnitQuat(Cfg->TargetPortQuat_T) || !UnitQuat(Cfg->DockedQuat_TP))
+    if (!UnitQuat(Cfg->ChaserPortQuat_B) || !UnitQuat(Cfg->RpsQuat_B) || !UnitQuat(Cfg->TargetPortQuat_T) ||
+        !UnitQuat(Cfg->DockedQuat_TP))
         return "a geometry quaternion is not unit length";
     if (!Finite(Cfg->ChaserPortPos_B, 3) || !Finite(Cfg->RpsPos_B, 3) || !Finite(Cfg->TargetPortPos_T, 3))
         return "a geometry position is not finite";
-    if (!(Cfg->MeanMotion_rads >= 0.0f && Cfg->MeanMotion_rads < 0.01f))
-        return "MeanMotion_rads outside [0, 0.01)";
+    if (!(Cfg->IssLinkMaxAge_s > 0.0f && Cfg->IssLinkMaxAge_s <= 600.0f))
+        return "IssLinkMaxAge_s outside (0, 600]";
+    if (!(Cfg->RelGpsSigma_m > 0.0f))
+        return "RelGpsSigma_m is not positive";
     if (!(Cfg->RpsRangeSigma_m > 0.0f) || !(Cfg->RpsRangeSigmaFrac >= 0.0f) || !(Cfg->RpsAngleSigma_rad > 0.0f) ||
         !(Cfg->AttSigma_rad > 0.0f) || !(Cfg->RpsPoseSigma_rad > 0.0f))
         return "a measurement sigma is not positive";
@@ -440,11 +572,14 @@ static bool AttUpdate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q
 /* ======================================================================= */
 
 /*
-** Propagate over dt: Clohessy-Wiltshire, x' = A x, mapped to world axes as in
-** ClohessyWiltshire.cs (+Y radial, -Z along-track, +X cross-track):
-**   a_x = -n² r_x              (cross-track)
-**   a_y = 3n² r_y - 2n v_z     (radial; v_along = -v_z)
-**   a_z = 2n v_y               (-a_along)
+** Propagate over dt: Clohessy-Wiltshire, x' = A x, in NASA LVLH axes
+** (+X V-bar, +Y negative orbit normal, +Z nadir):
+**   a_x =  2n v_z
+**   a_y = -n² r_y
+**   a_z =  3n² r_z - 2n v_x
+** (the Hill equations with x_h = -z, y_h = x, z_h = -y). This is FSW's model;
+** the real motion (JEOD) also has J2, drag, third bodies and nonlinear terms,
+** which the process noise has to cover.
 ** Φ = exp(A dt) by its series to third order (n·dt ~ 2e-4 per cycle, so the
 ** truncation is far below float precision). The IMU's Δv over the cycle,
 ** less the estimated bias, is added as an impulse at mid-interval: it moves
@@ -455,10 +590,9 @@ static bool AttUpdate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q
 **   q = σ_a² dt² + σ_dv²,   Q = q [[dt²/4, dt/2], [dt/2, 1]]
 ** and the bias random-walks.
 */
-static void FilterPropagate(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, double dt, const float *q_L_B,
+static void FilterPropagate(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, double dt, double n, const float *q_L_B,
                             const float *dv_B)
 {
-    double n = Cfg->MeanMotion_rads;
     double A[36], M2[36], M3[36], Phi[NAV_NX * NAV_NX], X[NAV_NX], dv_L[3] = {0.0, 0.0, 0.0};
     double q;
     int    i, j, k;
@@ -466,10 +600,10 @@ static void FilterPropagate(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, double dt,
     memset(A, 0, sizeof(A));
     for (i = 0; i < 3; i++)
         A[i * 6 + i + 3] = dt;
-    A[3 * 6 + 0] = -n * n * dt;
-    A[4 * 6 + 1] = 3.0 * n * n * dt;
-    A[4 * 6 + 5] = -2.0 * n * dt;
-    A[5 * 6 + 4] = 2.0 * n * dt;
+    A[3 * 6 + 5] = 2.0 * n * dt;      /* a_x =  2n v_z         */
+    A[4 * 6 + 1] = -n * n * dt;       /* a_y = -n² r_y         */
+    A[5 * 6 + 2] = 3.0 * n * n * dt;  /* a_z =  3n² r_z ...    */
+    A[5 * 6 + 3] = -2.0 * n * dt;     /*       ... - 2n v_x    */
     MatMul(A, A, M2, 6, 6, 6);
     MatMul(M2, A, M3, 6, 6, 6);
 
@@ -530,7 +664,8 @@ static void FilterPropagate(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, double dt,
 **
 **   p_S = range · (cos el sin az, sin el, cos el cos az)   reflector, sensor frame
 **   p_B = RpsPos_B + q_B_S p_S                             reflector rel. CoM, body
-**   z   = q_L_T TargetPortPos_T - q_L_B p_B                CoM rel. target ref., LVLH
+**   z   = q_L_T TargetPortPos_T - q_L_B p_B                CoM rel. ISS CoM, LVLH
+** (q_L_T from the ISS attitude broadcast)
 **
 ** Noise: range σ_r = RangeSigma + Frac·range and angle σ_a on az and el,
 ** mapped to position through the Jacobian of p_S(range, az, el) — so the
@@ -539,8 +674,8 @@ static void FilterPropagate(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, double dt,
 ** uncertainty swinging the whole lever arm |p_B| (isotropic, slightly
 ** conservative).
 */
-static void RpsFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], double attSigma, float range, float az, float el,
-                   double z[3], double Rm[9])
+static void RpsFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], const float q_L_T[4], double attSigma, float range,
+                   float az, float el, double z[3], double Rm[9])
 {
     float  p_S[3], p_B[3], p_L[3], tp_L[3], q_L_S[4];
     double M[9], J[9], G[9], D[3];
@@ -557,7 +692,7 @@ static void RpsFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], double attSigm
     for (i = 0; i < 3; i++)
         p_B[i] += Cfg->RpsPos_B[i];
     NAV_QuatRotate(q_L_B, p_B, p_L);
-    NAV_QuatRotate(Cfg->TargetAttQuat_L, Cfg->TargetPortPos_T, tp_L);
+    NAV_QuatRotate(q_L_T, Cfg->TargetPortPos_T, tp_L);
     for (i = 0; i < 3; i++)
         z[i] = (double)tp_L[i] - p_L[i];
 
@@ -613,22 +748,81 @@ static void FilterInit(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, const double z[
 /* One navigation cycle                                                     */
 /* ======================================================================= */
 
+/*
+** ISS proximity-link handling: hold the last broadcast and propagate it to now.
+** Q_L_T is computed once per broadcast (the ISS holds a fixed attitude in LVLH,
+** so q_L_T barely changes while q_I_T turns at orbit rate).
+*/
+static void IssUpdate(NAV_Iss_t *Iss, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t *In, double dt,
+                      NAV_Output_t *Out)
+{
+    bool fresh = false;
+
+    if (In->SensorValid & SIMLINK_SENSOR_ISS_LINK)
+    {
+        float  q_I_T[4], q_I_Lb[4], q_c[4];
+        double w[3];
+        bool   ok = isfinite(In->IssPos_I[0]) && isfinite(In->IssPos_I[1]) && isfinite(In->IssPos_I[2]) &&
+                  isfinite(In->IssVel_I[0]) && isfinite(In->IssVel_I[1]) && isfinite(In->IssVel_I[2]);
+
+        memcpy(q_I_T, In->IssQuat, sizeof(q_I_T));
+        ok = ok && NAV_QuatNormalize(q_I_T, 0.01f) && LvlhFromState(In->IssPos_I, In->IssVel_I, q_I_Lb, w);
+        if (ok)
+        {
+            memcpy(Iss->Pos_I, In->IssPos_I, sizeof(Iss->Pos_I));
+            memcpy(Iss->Vel_I, In->IssVel_I, sizeof(Iss->Vel_I));
+            NAV_QuatConj(q_I_Lb, q_c);
+            NAV_QuatMul(q_c, q_I_T, Iss->Q_L_T);
+            Iss->Age_s = 0.0;
+            Iss->Have  = true;
+            fresh      = true;
+        }
+        else
+        {
+            Out->Events |= NAV_EVT_SENSOR_REJECT;
+        }
+    }
+    if (Iss->Have && !fresh)
+        Iss->Age_s += dt;
+
+    Iss->Lvlh = false;
+    if (Iss->Have && Iss->Age_s <= Cfg->IssLinkMaxAge_s)
+    {
+        memcpy(Iss->PosNow_I, Iss->Pos_I, sizeof(Iss->PosNow_I));
+        memcpy(Iss->VelNow_I, Iss->Vel_I, sizeof(Iss->VelNow_I));
+        TwoBodyPropagate(Iss->PosNow_I, Iss->VelNow_I, Iss->Age_s);
+        Iss->Lvlh = LvlhFromState(Iss->PosNow_I, Iss->VelNow_I, Iss->Q_I_L, Iss->W_LI_I);
+        Iss->MeanMotion = Iss->Lvlh ? NormD(Iss->W_LI_I) : 0.0;
+    }
+}
+
 void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t *In, NAV_Output_t *Out)
 {
     NAV_AttFilter_t *A    = &S->Att;
     NAV_Filter_t    *F    = &S->Filter;
+    NAV_Iss_t       *Iss  = &S->Iss;
     float            dt   = In->CycleDt_s;
     bool             imu  = false;
     bool             st   = false;
     bool             pose = false;
     bool             att  = false;
+    bool             rpsUsedThisCycle = false;
     float            gyro[3] = {0.0f, 0.0f, 0.0f};
     float            dv_B[3] = {0.0f, 0.0f, 0.0f};
-    float            q_st[4], q_pose[4];
+    float            q_st[4], q_pose[4], q_L_B[4], q_L_T[4];
     double           attSigma = 0.0;
     int              i;
 
     memset(Out, 0, sizeof(*Out));
+
+    /* --- 0. ISS link -> LVLH ---------------------------------------------- */
+    IssUpdate(Iss, Cfg, In, dt, Out);
+    if (Iss->Lvlh)
+    {
+        Out->Status |= NAV_STATUS_LVLH_VALID;
+        Out->MeanMotion_rads = (float)Iss->MeanMotion;
+        memcpy(q_L_T, Iss->Q_L_T, sizeof(q_L_T));
+    }
 
     /* --- 1. Sensor sanity ----------------------------------------------- */
     if (In->SensorValid & SIMLINK_SENSOR_IMU)
@@ -652,19 +846,21 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         if (!st)
             Out->Events |= NAV_EVT_SENSOR_REJECT;
     }
-    if (In->SensorValid & SIMLINK_SENSOR_RPS_POSE)
+    if ((In->SensorValid & SIMLINK_SENSOR_RPS_POSE) && Iss->Lvlh)
     {
         float q_S_TP[4];
         memcpy(q_S_TP, In->RpsQuat, sizeof(q_S_TP));
         if (NAV_QuatNormalize(q_S_TP, 0.01f))
         {
-            /* body attitude implied by the pose: q_L_B = q_L_TP ⊗ q_TP_S ⊗ q_S_B */
-            float q_L_TP[4], q_tmp[4], q_L_S[4];
-            NAV_QuatMul(Cfg->TargetAttQuat_L, Cfg->TargetPortQuat_T, q_L_TP);
+            /* inertial body attitude implied by the pose:
+            ** q_I_B = q_I_L ⊗ q_L_T ⊗ q_T_TP ⊗ q_TP_S ⊗ q_S_B */
+            float q_I_TP[4], q_tmp[4], q_I_S[4];
+            NAV_QuatMul(Iss->Q_I_L, q_L_T, q_tmp);
+            NAV_QuatMul(q_tmp, Cfg->TargetPortQuat_T, q_I_TP);
             NAV_QuatConj(q_S_TP, q_tmp);
-            NAV_QuatMul(q_L_TP, q_tmp, q_L_S);
+            NAV_QuatMul(q_I_TP, q_tmp, q_I_S);
             NAV_QuatConj(Cfg->RpsQuat_B, q_tmp);
-            NAV_QuatMul(q_L_S, q_tmp, q_pose);
+            NAV_QuatMul(q_I_S, q_tmp, q_pose);
             pose = true;
         }
         else
@@ -673,7 +869,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         }
     }
 
-    /* --- 2. Attitude filter --------------------------------------------- */
+    /* --- 2. Attitude filter (inertial) ---------------------------------- */
     if (A->Initialized)
         AttPropagate(A, Cfg, dt, imu, gyro);
 
@@ -737,17 +933,28 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
     if (A->Initialized)
     {
         attSigma = MaxDiagSigma(&A->P[0][0], NAV_NA, 0, 3);
-        att      = attSigma <= Cfg->MaxAttSigma_rad;
         Out->AttSigma_rad = (float)attSigma;
         for (i = 0; i < 3; i++)
             Out->GyroBias_rads[i] = (float)A->Bias[i];
+        /* Attitude in LVLH needs both the inertial attitude and LVLH. */
+        att = (attSigma <= Cfg->MaxAttSigma_rad) && Iss->Lvlh;
     }
     if (att)
+    {
+        float q_L_I[4];
+        NAV_QuatConj(Iss->Q_I_L, q_L_I);
+        NAV_QuatMul(q_L_I, A->Q, q_L_B);
         Out->Status |= NAV_STATUS_ATT_VALID;
+    }
 
     /* --- 3. Translation filter: propagate -------------------------------- */
     if (F->Initialized)
-        FilterPropagate(F, Cfg, dt, att ? A->Q : NULL, imu ? dv_B : NULL);
+    {
+        if (Iss->Lvlh)
+            FilterPropagate(F, Cfg, dt, Iss->MeanMotion, att ? q_L_B : NULL, imu ? dv_B : NULL);
+        else
+            NAV_ResetFilter(S); /* without LVLH the relative state has no frame to live in */
+    }
 
     /* --- 4. LIDAR update ------------------------------------------------- */
     if (In->SensorValid & SIMLINK_SENSOR_RPS)
@@ -763,13 +970,14 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
             double z[3], Rm[9], y[3], mahal = 0.0;
 
             Out->RpsAvailable = true;
-            RpsFix(Cfg, A->Q, attSigma, In->RpsRange_m, In->RpsAz_rad, In->RpsEl_rad, z, Rm);
+            RpsFix(Cfg, q_L_B, q_L_T, attSigma, In->RpsRange_m, In->RpsAz_rad, In->RpsEl_rad, z, Rm);
 
             if (!F->Initialized)
             {
                 FilterInit(F, Cfg, z, Rm);
                 Out->Events |= NAV_EVT_FILTER_INIT;
                 Out->Status |= NAV_STATUS_RPS_USED;
+                rpsUsedThisCycle = true;
             }
             else
             {
@@ -779,6 +987,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
                 {
                     F->ConsecRejects = 0;
                     Out->Status |= NAV_STATUS_RPS_USED;
+                    rpsUsedThisCycle = true;
                 }
                 else
                 {
@@ -790,10 +999,44 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
                         FilterInit(F, Cfg, z, Rm);
                         Out->Events |= NAV_EVT_FILTER_REINIT;
                         Out->Status |= NAV_STATUS_RPS_USED;
+                        rpsUsedThisCycle = true;
                     }
                 }
             }
             Out->InnovSigma = isfinite(mahal) ? (float)mahal : 1e30f;
+        }
+    }
+
+    /* --- 4b. Relative GPS, only when the LIDAR gave nothing this cycle --------- */
+    if (!rpsUsedThisCycle && Iss->Lvlh && (In->SensorValid & SIMLINK_SENSOR_GPS) && isfinite(In->GpsPos_I[0]) &&
+        isfinite(In->GpsPos_I[1]) && isfinite(In->GpsPos_I[2]))
+    {
+        double dr_I[3], z[3], Rm[9], y[3], mahal = 0.0;
+        float  dr_If[3], dr_Lf[3], q_L_I[4];
+
+        for (i = 0; i < 3; i++)
+            dr_I[i] = In->GpsPos_I[i] - Iss->PosNow_I[i];
+        for (i = 0; i < 3; i++)
+            dr_If[i] = (float)dr_I[i];
+        NAV_QuatConj(Iss->Q_I_L, q_L_I);
+        NAV_QuatRotate(q_L_I, dr_If, dr_Lf);
+        memset(Rm, 0, sizeof(Rm));
+        Rm[0] = Rm[4] = Rm[8] = (double)Cfg->RelGpsSigma_m * Cfg->RelGpsSigma_m;
+        for (i = 0; i < 3; i++)
+            z[i] = dr_Lf[i];
+
+        if (!F->Initialized)
+        {
+            FilterInit(F, Cfg, z, Rm);
+            Out->Events |= NAV_EVT_FILTER_INIT;
+            Out->Status |= NAV_STATUS_GPS_USED;
+        }
+        else
+        {
+            for (i = 0; i < 3; i++)
+                y[i] = z[i] - F->X[i];
+            if (KalmanUpdate3(NAV_NX, F->X, &F->P[0][0], y, Rm, Cfg->GateSigma, &mahal))
+                Out->Status |= NAV_STATUS_GPS_USED;
         }
     }
 
@@ -805,33 +1048,49 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
 
     /* --- 5. Outputs ------------------------------------------------------ */
     Out->ConsecRpsRejects = F->ConsecRejects;
-    {
-        float q_tmp[4];
-        NAV_QuatMul(Cfg->TargetAttQuat_L, Cfg->TargetPortQuat_T, q_tmp);
-        NAV_QuatMul(q_tmp, Cfg->DockedQuat_TP, Out->DockFrameQuat_L);
-    }
     for (i = 0; i < 3; i++)
     {
-        Out->AngRate_B[i] = imu ? (float)(gyro[i] - (A->Initialized ? A->Bias[i] : 0.0)) : 0.0f;
-        Out->DeltaV_B[i]  = imu ? (float)(dv_B[i] - (F->Initialized ? F->X[6 + i] * dt : 0.0)) : 0.0f;
+        Out->DeltaV_B[i] = imu ? (float)(dv_B[i] - (F->Initialized ? F->X[6 + i] * dt : 0.0)) : 0.0f;
         if (F->Initialized)
             Out->AccelBias_mss[i] = (float)F->X[6 + i];
+    }
+
+    /* Body rate relative to LVLH: what holding an LVLH-fixed docking attitude
+    ** needs. ω_B/L = (gyro - bias) - q_B_I ω_L/I */
+    if (imu)
+    {
+        float w_LI_B[3] = {0.0f, 0.0f, 0.0f};
+        if (A->Initialized && Iss->Lvlh)
+        {
+            float w_LI_If[3] = {(float)Iss->W_LI_I[0], (float)Iss->W_LI_I[1], (float)Iss->W_LI_I[2]};
+            float q_B_I[4];
+            NAV_QuatConj(A->Q, q_B_I);
+            NAV_QuatRotate(q_B_I, w_LI_If, w_LI_B);
+        }
+        for (i = 0; i < 3; i++)
+            Out->AngRate_B[i] = (float)(gyro[i] - (A->Initialized ? A->Bias[i] : 0.0)) - w_LI_B[i];
+    }
+
+    if (Iss->Lvlh)
+    {
+        float q_tmp[4];
+        NAV_QuatMul(q_L_T, Cfg->TargetPortQuat_T, q_tmp);
+        NAV_QuatMul(q_tmp, Cfg->DockedQuat_TP, Out->DockFrameQuat_L);
     }
 
     if (att)
     {
         float q_L_D[4], q_L_Bdes[4], q_tmp[4], q_e[4];
 
-        memcpy(Out->AttQuat_L, A->Q, sizeof(A->Q));
+        memcpy(Out->AttQuat_L, q_L_B, sizeof(q_L_B));
 
-        /* Docking frame and docking attitude from the table geometry */
-        NAV_QuatMul(Cfg->TargetAttQuat_L, Cfg->TargetPortQuat_T, q_tmp);
-        NAV_QuatMul(q_tmp, Cfg->DockedQuat_TP, q_L_D);
+        /* Docking frame and docking attitude from the ISS attitude and table geometry */
+        memcpy(q_L_D, Out->DockFrameQuat_L, sizeof(q_L_D));
         NAV_QuatConj(Cfg->ChaserPortQuat_B, q_tmp);
         NAV_QuatMul(q_L_D, q_tmp, q_L_Bdes);
 
         /* Attitude error: q_e = conj(q_L_B) ⊗ q_L_Bdes, as a body-axis rotation vector */
-        NAV_QuatConj(A->Q, q_tmp);
+        NAV_QuatConj(q_L_B, q_tmp);
         NAV_QuatMul(q_tmp, q_L_Bdes, q_e);
         QuatToRotVec(q_e, Out->AttErr_B);
 
@@ -839,10 +1098,10 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         {
             float r_port_L[3], wxr_B[3], wxr_L[3], tp_L[3], pos_L[3], vel_L[3], q_D_L[4];
 
-            NAV_QuatRotate(A->Q, Cfg->ChaserPortPos_B, r_port_L);
+            NAV_QuatRotate(q_L_B, Cfg->ChaserPortPos_B, r_port_L);
             Cross(Out->AngRate_B, Cfg->ChaserPortPos_B, wxr_B);
-            NAV_QuatRotate(A->Q, wxr_B, wxr_L);
-            NAV_QuatRotate(Cfg->TargetAttQuat_L, Cfg->TargetPortPos_T, tp_L);
+            NAV_QuatRotate(q_L_B, wxr_B, wxr_L);
+            NAV_QuatRotate(q_L_T, Cfg->TargetPortPos_T, tp_L);
 
             for (i = 0; i < 3; i++)
             {

@@ -2,9 +2,10 @@
 #define SIMLINK_ICD_H
 
 /*
-** SimLink ICD — wire format between the Unity simulation (the "vehicle
-** hardware") and cFS (SIM_IO app). Mirrors Assets/SimLinkProtocol.cs; see
-** Docs/SIMLINK_ICD.md for the full interface description.
+** SimLink ICD — wire format between the simulated world (NASA Trick + JEOD:
+** orbital dynamics and the vehicle "hardware") and cFS (SIM_IO app). The Trick
+** sim compiles against this same header (sim/models/simlink), so there is a
+** single definition; see Docs/SIMLINK_ICD.md for the full interface.
 **
 ** Every frame is:
 **
@@ -13,7 +14,7 @@
 ** little-endian, no padding (every field is naturally aligned — the static
 ** asserts below enforce it so the layout can't silently drift).
 **
-** Lock-step: Unity sends one SIM_STATE frame per GNC cycle with an
+** Lock-step: the sim sends one SIM_STATE frame per GNC cycle with an
 ** incrementing Seq, then blocks until a THRUSTER_CMD frame echoing that same
 ** Seq comes back. cFS is therefore scheduled by simulation time, not by a
 ** wall-clock timer, and every run with the same inputs is repeatable.
@@ -29,15 +30,27 @@
 ** v5 (realism phase 4b): the LIDAR also reports its pose solution — the
 ** target port's orientation relative to the sensor (RpsQuat), inside its
 ** pose range.
+**
+** v6 (Trick/JEOD world): the world is a real orbit (JEOD: GGM05C gravity, MET
+** atmosphere, Sun/Moon, Earth rotation) instead of a non-rotating LVLH box, so
+** the sensors report what real ones do:
+**   - the star tracker gives INERTIAL attitude (J2000), not LVLH attitude;
+**   - the gyro measures inertial rate (an LVLH-held vehicle reads orbit rate);
+**   - a GPS receiver gives the chaser's own J2000 position/velocity;
+**   - the ISS broadcasts its navigated state vector and attitude over the
+**     proximity link, which is how FSW knows where LVLH is.
+** All frames are right-handed (the v5 Unity frames were left-handed).
 */
+
+#include <stddef.h> /* offsetof */
 
 #include "common_types.h"
 
 #define SIMLINK_SYNC_WORD 0x324B4C53u /* bytes 'S','L','K','2' on the wire (LE) */
-#define SIMLINK_VERSION   5u
+#define SIMLINK_VERSION   6u
 
-#define SIMLINK_TYPE_SIM_STATE    1u /* Unity -> cFS, once per GNC cycle            */
-#define SIMLINK_TYPE_THRUSTER_CMD 3u /* cFS -> Unity, echoes the SIM_STATE Seq      */
+#define SIMLINK_TYPE_SIM_STATE    1u /* sim -> cFS, once per GNC cycle              */
+#define SIMLINK_TYPE_THRUSTER_CMD 3u /* cFS -> sim, echoes the SIM_STATE Seq        */
                                      /* (type 2 = v2 WRENCH_CMD, retired)            */
 
 #define SIMLINK_NUM_THRUSTERS 16u
@@ -49,7 +62,7 @@ typedef struct
     uint32 Sync;      /* SIMLINK_SYNC_WORD                                         */
     uint16 Version;   /* SIMLINK_VERSION                                           */
     uint16 Type;      /* SIMLINK_TYPE_*                                            */
-    uint32 Seq;       /* Unity GNC-cycle counter; commands echo the state's Seq     */
+    uint32 Seq;       /* sim GNC-cycle counter; commands echo the state's Seq       */
     uint32 Length;    /* total frame bytes, header + payload + trailer             */
     double SimTime_s; /* simulation time at the cycle boundary (s)                 */
 } SIMLINK_Header_t;
@@ -61,40 +74,45 @@ typedef struct
 } SIMLINK_Trailer_t;
 
 /* SensorValid bits in SIMLINK_SimState_t: the device produced a reading this cycle */
-#define SIMLINK_SENSOR_IMU 0x1u /* GyroRate_B and DeltaV_B                                */
-#define SIMLINK_SENSOR_ST  0x2u /* StQuat                                                 */
-#define SIMLINK_SENSOR_RPS      0x4u /* RpsRange/Az/El — target in field of view and in range */
-#define SIMLINK_SENSOR_RPS_POSE 0x8u /* RpsQuat — close enough for a pose solution             */
+#define SIMLINK_SENSOR_IMU      0x01u /* GyroRate_B and DeltaV_B                                */
+#define SIMLINK_SENSOR_ST       0x02u /* StQuat                                                 */
+#define SIMLINK_SENSOR_RPS      0x04u /* RpsRange/Az/El — target in field of view and in range */
+#define SIMLINK_SENSOR_RPS_POSE 0x08u /* RpsQuat — close enough for a pose solution             */
+#define SIMLINK_SENSOR_GPS      0x10u /* GpsPos_I / GpsVel_I — receiver has a fix (v6)          */
+#define SIMLINK_SENSOR_ISS_LINK 0x20u /* IssPos_I / IssVel_I / IssQuat — fresh ISS broadcast (v6) */
 
 /* MechFlags bits in SIMLINK_SimState_t: docking-mechanism switches */
-#define SIMLINK_MECH_CAPTURE 0x1u /* soft-capture latches engaged */
+#define SIMLINK_MECH_CAPTURE      0x1u /* soft capture: all three capture latches engaged          */
+#define SIMLINK_MECH_RING_CONTACT 0x2u /* soft-capture ring deflected off its stowed pose (v6)     */
+#define SIMLINK_MECH_HARD_MATE    0x4u /* hard capture: ring retracted and structural hooks closed (v6) */
 
 /*
 ** SIM_STATE payload — raw sensor readings, sampled at the cycle boundary.
 **
-** Frames:
-**   body (B)   chaser vehicle axes (+Z toward the docking port, +X right, +Y up),
-**              origin at the centre of mass — the same frame as the RCS table.
-**   LVLH (L)   Unity world axes: +Y radial (up), -Z along-track (velocity
-**              direction; the chaser approaches the ISS forward port from
-**              +V-bar), +X cross-track.
+** Frames (all right-handed):
+**   body (B)   chaser structural axes: +Z out the docking port, +Y "up" (the
+**              crew's head-up direction), +X = Y × Z; origin at the centre of
+**              mass — the same frame as the RCS thruster table.
+**   J2000 (I)  Earth-centred inertial, mean equator and equinox of J2000 (JEOD's
+**              Earth.inertial frame).
+**   ISS (T)    ISS structural axes (+X forward, +Y starboard, +Z nadir).
 **   sensor (S) the relative-pose sensor's own axes, boresight +Z.
 **
-** Quaternions are (x, y, z, w) and rotate vectors from the second-named frame
-** into the first: StQuat = q_L_B, so v_L = q ⊗ v_B ⊗ q*.
+** Quaternions are (x, y, z, w), Hamilton convention, and rotate vectors from the
+** second-named frame into the first: StQuat = q_I_B, so v_I = q ⊗ v_B ⊗ q*.
 */
 typedef struct
 {
     float  CycleDt_s;   /* sim time covered by one GNC cycle (s)                         */
     uint32 SensorValid; /* SIMLINK_SENSOR_*                                              */
 
-    /* IMU (at the CoM) */
-    float GyroRate_B[3]; /* body angular rate (rad/s)                                     */
+    /* IMU (near the CoM; lever-arm effects included in the reading) */
+    float GyroRate_B[3]; /* body angular rate relative to INERTIAL space (rad/s)          */
     float DeltaV_B[3];   /* non-gravitational velocity change over the cycle that just
-                         ** ended (m/s) — thrust and contact; free fall reads zero        */
+                         ** ended (m/s) — thrust, contact, drag; free fall reads ~zero   */
 
     /* Star tracker */
-    float StQuat[4]; /* q_L_B, body attitude in LVLH (x, y, z, w)                         */
+    float StQuat[4]; /* q_I_B, body attitude in J2000 (x, y, z, w)                        */
 
     /* Relative-pose sensor (LIDAR): line of sight to the target docking port's
     ** reflector, sensor frame. Az = atan2(x, z), El = asin(y / range). */
@@ -107,12 +125,25 @@ typedef struct
 
     float Thc[3]; /* crew translation hand controller, body X/Y/Z, -1..+1                */
     float Rhc[3]; /* crew rotation hand controller, body X/Y/Z (pitch/yaw/roll), -1..+1  */
+
+    /* GPS receiver (v6): the chaser's own navigated state, J2000. Double
+    ** precision — a float can't hold an orbit radius to better than ~0.5 m. */
+    double GpsTime_s;    /* TT seconds since J2000 epoch of the fix                     */
+    double GpsPos_I[3];  /* antenna-corrected CoM position (m)                          */
+    double GpsVel_I[3];  /* CoM velocity (m/s)                                          */
+
+    /* ISS proximity-link broadcast (v6): the station's own GPS state vector and
+    ** attitude, as the ISS navigates it (so it carries the ISS's errors). */
+    double IssTime_s;    /* TT seconds since J2000 epoch the state applies at           */
+    double IssPos_I[3];  /* ISS CoM position, J2000 (m)                                 */
+    double IssVel_I[3];  /* ISS CoM velocity, J2000 (m/s)                               */
+    float  IssQuat[4];   /* q_I_T, ISS structural attitude in J2000 (x, y, z, w)        */
 } SIMLINK_SimState_t;
 
 /*
 ** THRUSTER_CMD payload — valve on-times computed by the cFS RCS app (allocation +
 ** PWM). Every thruster opens at the start of the cycle and closes after its own
-** on-time; Unity applies full rated thrust while open.
+** on-time; the sim's Draco model produces thrust while the valve is open.
 */
 typedef struct
 {
@@ -128,7 +159,9 @@ typedef struct
 
 _Static_assert(sizeof(SIMLINK_Header_t) == 24, "SimLink header layout changed");
 _Static_assert(sizeof(SIMLINK_Trailer_t) == 4, "SimLink trailer layout changed");
-_Static_assert(sizeof(SIMLINK_SimState_t) == 104, "SimLink SIM_STATE layout changed");
+_Static_assert(sizeof(SIMLINK_SimState_t) == 232, "SimLink SIM_STATE layout changed");
+_Static_assert(offsetof(SIMLINK_SimState_t, GpsTime_s) == 104, "SimLink v6 GPS block moved");
+_Static_assert(offsetof(SIMLINK_SimState_t, IssQuat) == 216, "SimLink v6 ISS block moved");
 _Static_assert(sizeof(SIMLINK_ThrusterCmd_t) == 72, "SimLink THRUSTER_CMD layout changed");
 
 /* CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, no final XOR. */
