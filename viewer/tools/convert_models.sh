@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Convert the Dragon and ISS FBX models (originally from the Unity project) to
-# compressed glTF binaries for the viewer:
+# Convert the Dragon and ISS FBX models to compressed glTF binaries for the
+# viewer. The FBX sources came from the retired Unity project; get them back
+# from git history if you need to regenerate the GLBs:
+#   git show e70e1f0:cFS_DockingSim/Assets/Models/Dragon/Dragon_packaged.fbx > Dragon_packaged.fbx
+#   git show e70e1f0:cFS_DockingSim/Assets/Models/ISS/ISS_Reduced.fbx > ISS_Reduced.fbx
+#
 #   FBX2glTF -> meshopt geometry compression -> WebP textures, max 1024 px.
 #   tools/convert_models.sh <dir with Dragon_packaged.fbx and ISS_Reduced.fbx>
 set -euo pipefail

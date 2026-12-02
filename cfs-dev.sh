@@ -9,8 +9,8 @@
 # on the Mac side are immediately visible without rebuilding the image.
 #
 # UDP ports:
-#   5005 (host → container) — Unity sends telemetry to cFS here
-#   5006 (container → host) — cFS sends commands to Unity via host.docker.internal
+#   5005 (host → container) — the Trick sim sends SIM_STATE (sensor readings) to cFS here
+#   5006 (container → host) — cFS sends valve commands to the Trick sim via host.docker.internal
 #   1234 (host → container) — CI_LAB command uplink
 #   2234 (container → host) — TO_LAB telemetry downlink; no -p needed, goes via host.docker.internal
 

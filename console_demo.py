@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Console demo — serves console.html fed by a canned 30-second telemetry loop, for
-working on the UI without cFS or Unity running.
+working on the UI without cFS or the simulation running.
 
     python3 console_demo.py        then open http://localhost:8081
 
