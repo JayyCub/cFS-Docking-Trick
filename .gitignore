@@ -60,3 +60,19 @@ cFS_DockingSim/*.app/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# ---- Trick / JEOD simulation (sim/) ----
+sim/SIM_*/build/
+sim/SIM_*/.trick/
+sim/SIM_*/DP_Product/
+sim/SIM_*/S_main_*.exe
+sim/SIM_*/S_source.hh
+sim/SIM_*/S_sie.resource
+sim/SIM_*/trick.zip
+sim/SIM_*/makefile
+sim/SIM_*/build.log
+sim/SIM_*/RUN_*/*
+!sim/SIM_*/RUN_*/input.py
+sim/SIM_*/MONTE_*/
+__pycache__/
+run_logs/

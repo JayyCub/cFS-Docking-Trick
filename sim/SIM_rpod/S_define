@@ -1,0 +1,262 @@
+/************************TRICK HEADER*************************
+PURPOSE:
+    (Crew Dragon / ISS rendezvous, proximity operations and docking.
+
+     NASA Trick runs the world; NASA JEOD provides the orbital dynamics:
+       - both vehicles are full 6-DOF bodies in Earth orbit (J2000 inertial
+         integration), not a linearised relative-motion model
+       - GGM05C spherical-harmonic Earth gravity, Sun and Moon third-body
+         gravity from the DE421 ephemeris, Earth rotation (RNP)
+       - MET atmosphere drag on both vehicles (different ballistic
+         coefficients -> differential drag), gravity-gradient torque
+     The vehicle "hardware" (Draco RCS, sensors, ISS CMG attitude control,
+     docking mechanism) are the models in ../models/rpod. The cFS flight
+     software flies Dragon through the SimLink bridge, lock-stepped to sim time.)
+
+LIBRARY DEPENDENCIES:
+    ((rpod/rcs/src/draco_rcs.cc)
+     (rpod/sensors/src/chaser_sensors.cc)
+     (rpod/iss/src/iss_attitude_control.cc)
+     (rpod/simlink/src/simlink_bridge.cc)
+     (rpod/truth/src/rpod_truth.cc))
+*************************************************************/
+
+#define DYNAMICS  0.005   // vehicle and planetary dynamics (200 Hz)
+#define GNC_CYCLE 0.2     // flight software cycle (5 Hz), SimLink lock-step
+#define TRUTH_RATE 0.05   // truth / viewer quantities (20 Hz)
+#define LOW_RATE_ENV 1.0  // Earth orientation (RNP) update interval
+
+#include "sim_objects/default_trick_sys.sm"
+#include "jeod_sys.sm"
+#include "default_priority_settings.sm"
+
+#define TIME_MODEL_UT1
+#define TIME_MODEL_UTC
+#define TIME_MODEL_TT
+#define TIME_MODEL_GMST
+#define TIME_CALENDAR_UPDATE_INTERVAL GNC_CYCLE
+#include "jeod_time.sm"
+#include "dynamics.sm"
+#include "environment.sm"
+#include "sun_basic.sm"
+#include "moon_basic.sm"
+#include "earth_GGM05C_MET_RNP.sm"
+
+/*****************************************************************************
+RpodVehicleSimObject: a JEOD vehicle in the atmosphere with drag, gravity
+gradient torque and its own LVLH frame.
+*****************************************************************************/
+##include "dynamics/body_action/include/dyn_body_init_lvlh_state.hh"
+##include "dynamics/body_action/include/dyn_body_init_lvlh_rot_state.hh"
+##include "dynamics/body_action/include/dyn_body_init_orbit.hh"
+##include "dynamics/body_action/include/body_attach_matrix.hh"
+##include "dynamics/body_action/include/mass_body_init.hh"
+##include "dynamics/derived_state/include/lvlh_derived_state.hh"
+##include "dynamics/derived_state/include/orb_elem_derived_state.hh"
+##include "interactions/gravity_torque/include/gravity_torque.hh"
+##include "interactions/aerodynamics/include/aero_drag.hh"
+##include "interactions/aerodynamics/data/include/aero_model.hh"
+##include "environment/atmosphere/base_atmos/include/atmosphere.hh"
+#include "Base/vehicle_atmosphere.sm"
+
+class RpodVehicleSimObject : public VehicleAtmSimObject
+{
+public:
+    jeod::DynBodyInitOrbit orb_init;
+    jeod::DynBodyInitLvlhState lvlh_init;
+    jeod::DynBodyInitLvlhRotState lvlh_rot_init;
+    jeod::LvlhDerivedState lvlh;
+    jeod::OrbElemDerivedState orb_elem;
+    jeod::GravityTorque grav_torque;
+    jeod::SphericalHarmonicsGravityControls earth_grav_control;
+    jeod::SphericalHarmonicsGravityControls moon_grav_control;
+    jeod::SphericalHarmonicsGravityControls sun_grav_control;
+    jeod::AerodynamicDrag aero_drag;
+    jeod::AerodynamicDrag_aero_model_default_data aero_drag_default_data;
+
+    RpodVehicleSimObject(jeod::DynManager & dyn_manager_, jeod::METAtmosphere & atmos_, jeod::WindVelocity & wind_)
+        : VehicleAtmSimObject(dyn_manager_, atmos_, wind_)
+    {
+        ("default_data") aero_drag_default_data.initialize(&aero_drag);
+
+        P_DYN("initialization") lvlh.initialize(dyn_body, dyn_manager);
+        P_DYN("initialization") orb_elem.initialize(dyn_body, dyn_manager);
+        ("initialization") pfix.update();
+        ("initialization") lvlh.update();
+        ("initialization") orb_elem.update();
+        ("initialization") grav_torque.initialize(dyn_body);
+
+        (DYNAMICS, "environment") lvlh.update();
+        (GNC_CYCLE, "environment") orb_elem.update();
+
+        P_BODY("derivative") aero_drag.aero_drag(dyn_body.composite_body.state.trans.velocity,
+                                                 &atmos_state,
+                                                 dyn_body.structure.state.rot.T_parent_this,
+                                                 dyn_body.mass.composite_properties.mass,
+                                                 dyn_body.mass.composite_properties.position);
+        P_PGRAV("derivative") grav_torque.update();
+    }
+
+    RpodVehicleSimObject(const RpodVehicleSimObject &) = delete;
+    RpodVehicleSimObject & operator=(const RpodVehicleSimObject &) = delete;
+};
+
+RpodVehicleSimObject iss(dynamics.dyn_manager, earth.atmos, earth.wind_velocity);
+RpodVehicleSimObject dragon(dynamics.dyn_manager, earth.atmos, earth.wind_velocity);
+
+/*****************************************************************************
+DragonPropellantSimObject: the propellant load as its own JEOD mass body,
+attached to Dragon at the tank centroid. Burning propellant shrinks it, which
+moves the composite centre of mass and inertia.
+*****************************************************************************/
+##include "dynamics/mass/include/mass.hh"
+class DragonPropellantSimObject : public Trick::SimObject
+{
+public:
+    jeod::MassBody body;
+    jeod::MassBodyInit mass_init;
+    jeod::BodyAttachMatrix attach;
+    double inertia_per_kg[3]; //!< trick_units(m2) tank fluid inertia per kg, about its centroid
+
+    DragonPropellantSimObject() {}
+
+    /* Drain mass from the tank (called by the hardware object each GNC cycle). */
+    void drain(double kg)
+    {
+        if(kg <= 0.0)
+        {
+            return;
+        }
+        double m = body.core_properties.mass - kg;
+        if(m < 1.0e-3)
+        {
+            m = 1.0e-3;
+        }
+        body.core_properties.mass = m;
+        body.core_properties.inverse_mass = 1.0 / m;
+        for(int i = 0; i < 3; ++i)
+        {
+            for(int j = 0; j < 3; ++j)
+            {
+                body.core_properties.inertia[i][j] = (i == j) ? inertia_per_kg[i] * m : 0.0;
+            }
+        }
+        /* Flags this body and every ancestor; the root recomputes the
+        ** composite mass, CoM and inertia of the whole tree (Dragon alone, or
+        ** the ISS stack after hard mate). */
+        body.set_update_flag();
+        const_cast<jeod::MassBody *>(body.get_root_body())->update_mass_properties();
+    }
+
+    DragonPropellantSimObject(const DragonPropellantSimObject &) = delete;
+    DragonPropellantSimObject & operator=(const DragonPropellantSimObject &) = delete;
+};
+DragonPropellantSimObject prop;
+
+/*****************************************************************************
+HardwareSimObject: vehicle avionics and actuators, and the cFS link.
+
+Job order inside one step matters and is set by the P_ priorities:
+  1. the IMU closes its delta-v integral over the step that just ended
+  2. at a GNC boundary: sample every sensor, run one SimLink lock-step cycle
+     (cFS answers with valve on-times before the sim moves on)
+  3. compute the RCS and ISS CMG force/torque for the coming step
+*****************************************************************************/
+##include "rpod/rcs/include/draco_rcs.hh"
+##include "rpod/sensors/include/chaser_sensors.hh"
+##include "rpod/iss/include/iss_attitude_control.hh"
+##include "rpod/simlink/include/simlink_bridge.hh"
+##include "rpod/truth/include/rpod_truth.hh"
+
+class HardwareSimObject : public Trick::SimObject
+{
+public:
+    rpod::DracoRcs rcs;
+    rpod::ChaserSensors sensors;
+    rpod::IssAttitudeControl iss_acs;
+    rpod::SimLinkBridge simlink;
+    rpod::RpodTruth truth;
+
+    double sun_pos_I[3];      //!< trick_units(m) Sun relative to Earth, J2000
+    double tt_j2000;          //!< trick_units(s) TT seconds since the J2000 epoch
+    double prop_drained_kg;   //!< trick_units(kg) propellant already removed from the tank body
+
+    HardwareSimObject(jeod::DynBody & chaser_in,
+                      jeod::DynBody & iss_in,
+                      jeod::RefFrame & earth_inertial_in,
+                      jeod::RefFrame & sun_inertial_in,
+                      jeod::TimeTT & tt_in,
+                      DragonPropellantSimObject & prop_in)
+        : chaser(chaser_in),
+          iss_body(iss_in),
+          earth_inertial(earth_inertial_in),
+          sun_inertial(sun_inertial_in),
+          tt(tt_in),
+          propellant(prop_in),
+          tt_j2000(0.0),
+          prop_drained_kg(0.0)
+    {
+        ("initialization") rcs.initialize();
+        ("initialization") sensors.initialize();
+        ("initialization") simlink.initialize();
+        ("initialization") update_environment();
+        ("initialization") truth.update(chaser, iss_body);
+
+        P1 (DYNAMICS, "scheduled") sensors.accumulate(chaser, DYNAMICS);
+        P2 (GNC_CYCLE, "scheduled") update_environment();
+        P2 (GNC_CYCLE, "scheduled") sensors.sample(tt_j2000, GNC_CYCLE, chaser, iss_body, sun_pos_I);
+        P2 (GNC_CYCLE, "scheduled") simlink.cycle(exec_get_sim_time(), GNC_CYCLE, sensors, rcs);
+        P2 (GNC_CYCLE, "scheduled") drain_propellant();
+        P3 (DYNAMICS, "scheduled") rcs.update(exec_get_sim_time(), DYNAMICS, chaser.mass.composite_properties.position);
+        P3 (DYNAMICS, "scheduled") iss_acs.update(iss_body, DYNAMICS);
+        (TRUTH_RATE, "scheduled") truth.update(chaser, iss_body);
+
+        ("shutdown") simlink.shutdown();
+    }
+
+    void update_environment()
+    {
+        sun_inertial.compute_position_from(earth_inertial, sun_pos_I);
+        /* trunc_julian_time = JD - 2440000.5; J2000 is JD 2451545.0 */
+        tt_j2000 = (tt.trunc_julian_time - 11544.5) * 86400.0;
+    }
+
+    void drain_propellant()
+    {
+        const double due = rcs.prop_used_kg - prop_drained_kg;
+        if(due > 0.0)
+        {
+            propellant.drain(due);
+            prop_drained_kg = rcs.prop_used_kg;
+        }
+    }
+
+    HardwareSimObject(const HardwareSimObject &) = delete;
+    HardwareSimObject & operator=(const HardwareSimObject &) = delete;
+
+private:
+    jeod::DynBody & chaser;
+    jeod::DynBody & iss_body;
+    jeod::RefFrame & earth_inertial;
+    jeod::RefFrame & sun_inertial;
+    jeod::TimeTT & tt;
+    DragonPropellantSimObject & propellant;
+};
+
+HardwareSimObject hw(dragon.dyn_body, iss.dyn_body, earth.planet.inertial, sun.planet.inertial, jeod_time.time_tt, prop);
+
+/*****************************************************************************
+Force / torque collection
+*****************************************************************************/
+vcollect iss.dyn_body.collect.collect_no_xmit_forc jeod::CollectForce::create{iss.aero_drag.aero_force};
+vcollect iss.dyn_body.collect.collect_no_xmit_torq jeod::CollectTorque::create{iss.aero_drag.aero_torque,
+                                                                               iss.grav_torque.torque};
+vcollect iss.dyn_body.collect.collect_effector_torq jeod::CollectTorque::create{hw.iss_acs.torque_struct};
+
+vcollect dragon.dyn_body.collect.collect_no_xmit_forc jeod::CollectForce::create{dragon.aero_drag.aero_force};
+vcollect dragon.dyn_body.collect.collect_no_xmit_torq jeod::CollectTorque::create{dragon.aero_drag.aero_torque,
+                                                                                  dragon.grav_torque.torque};
+vcollect dragon.dyn_body.collect.collect_effector_forc jeod::CollectForce::create{hw.rcs.force_struct};
+vcollect dragon.dyn_body.collect.collect_effector_torq jeod::CollectTorque::create{hw.rcs.torque_struct};
+
+IntegLoop sim_integ_loop(DYNAMICS) dynamics, earth, iss, dragon;

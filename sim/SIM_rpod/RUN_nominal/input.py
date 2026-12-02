@@ -1,0 +1,39 @@
+################################################################################
+# Nominal Dragon -> ISS IDA-2 approach from ~25 m, flown by cFS.
+#
+#   cd sim/SIM_rpod && ./S_main_*.exe RUN_nominal/input.py
+#
+# Environment switches:
+#   RPOD_NO_CFS=1      run without flight software (valves stay closed)
+#   RPOD_REALTIME=1    pace the sim to wall-clock time (for watching)
+#   RPOD_STOP=<s>      stop time (default 3600 s)
+#   RPOD_VS_PORT=<n>   Trick variable server port for the viewer (default 7777)
+################################################################################
+
+import os
+
+trick.sim_services.exec_set_trap_sigfpe(1)
+
+def _exec(path):
+    exec(compile(open(path, "rb").read(), path, "exec"), globals())
+
+_exec("Modified_data/geometry.py")
+_exec("Modified_data/time_environment.py")
+_exec("Modified_data/vehicles.py")
+_exec("Modified_data/hardware.py")
+_exec("Modified_data/logging.py")
+
+log_rpod(0.2)
+
+# Variable server on a fixed port, so the viewer / ground console can find it.
+trick.var_server_set_port(int(os.environ.get("RPOD_VS_PORT", "7777")))
+trick.var_allow_connections()
+
+if os.environ.get("RPOD_REALTIME"):
+    trick.real_time_enable()
+    trick.exec_set_software_frame(0.05)
+else:
+    trick.real_time_disable()
+
+trick.exec_set_enable_freeze(True)
+trick.exec_set_terminate_time(float(os.environ.get("RPOD_STOP", "3600")))
