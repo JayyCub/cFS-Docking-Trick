@@ -56,8 +56,9 @@ public:
     double iss_origin_L[3];           //!< trick_units(m) ISS structural origin (viewer)
     double mean_motion;               //!< trick_units(rad/s) of the ISS orbit
     double altitude_m;                //!< trick_units(m) ISS geodetic-ish altitude (spherical)
+    double sun_dir_L[3];              //!< trick_units(--) unit vector to the Sun in LVLH (viewer lighting)
 
-    void update(const jeod::DynBody & chaser, const jeod::DynBody & iss);
+    void update(const jeod::DynBody & chaser, const jeod::DynBody & iss, const double sun_pos_I[3]);
 };
 
 } // namespace rpod

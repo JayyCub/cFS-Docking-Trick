@@ -24,7 +24,7 @@ RpodTruth::RpodTruth()
     {
         chaser_port_pos[i] = target_port_pos[i] = 0.0;
         cp_pos_tp[i] = cp_vel_tp[i] = att_err[i] = rel_rate_cp[i] = 0.0;
-        chaser_cm_L[i] = chaser_cm_vel_L[i] = chaser_origin_L[i] = iss_origin_L[i] = 0.0;
+        chaser_cm_L[i] = chaser_cm_vel_L[i] = chaser_origin_L[i] = iss_origin_L[i] = sun_dir_L[i] = 0.0;
     }
     m_identity(chaser_port_T);
     m_identity(target_port_T);
@@ -46,7 +46,7 @@ static void point_state(const jeod::DynBody & b, const double p_struct[3], doubl
     v_add(b.structure.state.trans.velocity, wxr, vel_I);
 }
 
-void RpodTruth::update(const jeod::DynBody & chaser, const jeod::DynBody & iss)
+void RpodTruth::update(const jeod::DynBody & chaser, const jeod::DynBody & iss, const double sun_pos_I[3])
 {
     const double(*T_B_I)[3] = chaser.structure.state.rot.T_parent_this;
     const double(*T_T_I)[3] = iss.structure.state.rot.T_parent_this;
@@ -129,6 +129,11 @@ void RpodTruth::update(const jeod::DynBody & chaser, const jeod::DynBody & iss)
     m_xv(T_L_I, d, chaser_origin_L);
     v_sub(iss.structure.state.trans.position, r_iss, d);
     m_xv(T_L_I, d, iss_origin_L);
+
+    double to_sun[3];
+    v_sub(sun_pos_I, r_iss, to_sun);
+    v_unit(to_sun, to_sun);
+    m_xv(T_L_I, to_sun, sun_dir_L);
 }
 
 } // namespace rpod

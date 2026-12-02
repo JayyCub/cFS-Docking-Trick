@@ -14,6 +14,8 @@ import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+import viewer_bridge
+
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -538,6 +540,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
 
+        if viewer_bridge.handle_get(self):
+            return
+
         if self.path in ("/", "/index.html"):
             self._serve_html()
 
@@ -552,12 +557,15 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
 
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length)
+
+        if viewer_bridge.handle_post(self, body):
+            return
+
         if self.path != "/cmd":
             self.send_error(404)
             return
-
-        length = int(self.headers.get("Content-Length", 0))
-        body = self.rfile.read(length)
 
         try:
             payload = json.loads(body)
@@ -697,7 +705,10 @@ def main():
         ConsoleHandler,
     )
 
+    viewer_bridge.start()
+
     print(f"[HTTP] Ground console at http://localhost:{HTTP_PORT}")
+    print(f"[HTTP] 3D viewer at      http://localhost:{HTTP_PORT}/viewer/")
     print("[HTTP] Press Ctrl-C to stop")
 
     try:

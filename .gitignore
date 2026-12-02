@@ -76,3 +76,5 @@ sim/SIM_*/RUN_*/*
 sim/SIM_*/MONTE_*/
 __pycache__/
 run_logs/
+.playwright-mcp/
+viewer/node_modules/
