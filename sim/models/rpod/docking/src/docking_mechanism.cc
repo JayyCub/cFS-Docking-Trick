@@ -191,9 +191,12 @@ void DockingMechanism::update(double t,
     ring_load_N = v_mag(ring_contact_force);
     peak_ring_load_N = std::max(peak_ring_load_N, ring_load_N);
 
-    /* Run the contact model only near the port (it is the expensive part). */
-    contact.active = (mode != DOCK_HARD_MATED) && (std::fabs(axial) < contact_enable_range_m + ring_extend_m) &&
-                     (lateral < contact_enable_range_m);
+    /* Run the contact model only where contact can happen: from just before
+    ** the ring reaches the ISS interface until the latches carry it (retraction
+    ** onward). It is by far the most expensive part of the sim: every facet
+    ** pair at every integration stage. */
+    const bool near_port = (std::fabs(axial) < contact_enable_range_m + ring_extend_m) && (lateral < 5.0);
+    contact.active = near_port && (mode == DOCK_STOWED || mode == DOCK_COMPLIANT || mode == DOCK_SOFT_CAPTURE);
 
     /* Latch engagement: striker inside the latch window, slow enough. */
     if(mode == DOCK_COMPLIANT || mode == DOCK_SOFT_CAPTURE)

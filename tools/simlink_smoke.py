@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-SimLink smoke test — stands in for Unity to verify the cFS side end to end:
+SimLink smoke test — stands in for the Trick/JEOD sim to verify the cFS side end
+to end, quickly and without the full world model:
 SIM_IO (framing, lock-step) -> NAV (sensors -> navigation) -> GNC (phases, control law)
 -> RCS (allocation, PWM) -> SIM_IO.
 
@@ -9,7 +10,13 @@ each is answered by a CRC-valid THRUSTER_CMD echoing the same Seq. Since SimLink
 frames carry raw sensor readings, so a small truth model (class Truth) flies the chaser —
 docking port on the approach axis, upright, CW gravity — and produces consistent IMU,
 star tracker and LIDAR readings for NAV. It translates (no rotation) under the thruster
-commands, from the RCS table directions; responds=False freezes the "hardware". Scenario:
+commands, from the RCS table directions; responds=False freezes the "hardware".
+
+SimLink v6 (right-handed frames): the ISS flies a circular orbit, so the star
+tracker reports inertial attitude, the gyro reads orbit rate, GPS and the ISS
+proximity-link broadcast carry J2000 state vectors, and CW gravity acts in NASA
+LVLH axes (+X V-bar, +Y negative orbit normal, +Z nadir). The chaser is held
+at the docking attitude, so its body axes are the docking frame D. Scenario:
 
   1. IDLE (guidance inhibited at boot)       -> all valves closed while NAV converges
   2. crew THC +Z (hand controller)           -> GNC MANUAL, approach group T04-T07 firing
@@ -37,7 +44,7 @@ Approach envelope (realism phase 5):
 Usage (cFS running, SIM_IO DestHost resolving to this machine, CI_LAB on --ci-port):
     python3 tools/simlink_smoke.py [--host 127.0.0.1]
 
-Wire format: Docs/SIMLINK_ICD.md (mirrors simlink_icd.h / SimLinkProtocol.cs).
+Wire format: Docs/SIMLINK_ICD.md (mirrors cFS/apps/sim_io/fsw/inc/simlink_icd.h).
 """
 import argparse
 import math
@@ -47,35 +54,91 @@ import sys
 import time
 
 SYNC = 0x324B4C53
-VERSION = 5
+VERSION = 6
 TYPE_SIM_STATE = 1
 TYPE_THRUSTER_CMD = 3
 N_THR = 16
 
-HDR = struct.Struct("<IHHIId")                 # 24 B
-STATE = struct.Struct("<fI3f3f4f3f4fI3f3f")    # 104 B
-THR = struct.Struct(f"<Ii{N_THR}f")            # 72 B
-TRL = struct.Struct("<HH")                     # 4 B
-assert HDR.size == 24 and STATE.size == 104 and THR.size == 72
+HDR = struct.Struct("<IHHIId")                                   # 24 B
+STATE = struct.Struct("<fI3f3f4f3f4fI3f3f" "d3d3d" "d3d3d4f")    # 232 B (v6)
+THR = struct.Struct(f"<Ii{N_THR}f")                              # 72 B
+TRL = struct.Struct("<HH")                                       # 4 B
+assert HDR.size == 24 and STATE.size == 232 and THR.size == 72
 
 SENSOR_IMU, SENSOR_ST, SENSOR_RPS, SENSOR_RPS_POSE = 0x1, 0x2, 0x4, 0x8
+SENSOR_GPS, SENSOR_ISS_LINK = 0x10, 0x20
 POSE_MAX_RANGE = 30.0
 CYCLE_DT = 0.2
 
-# Geometry, as in cFS nav_cfg_tbl.c: target port (= LIDAR reflector) relative to the ISS
-# reference point; the chaser docking port / LIDAR sit on body +Z ahead of the CoM.
-TARGET_PORT = (0.000005485832, -5.5613275, -16.092)
-TARGET_PORT_QUAT = (-0.70668393, 0.7075295, -0.00000087704393, -0.00000014301622)  # q_T_TP
+# Geometry, as in cFS nav_cfg_tbl.c: target port (= LIDAR reflector) relative to the
+# ISS CoM in ISS structural axes; the ISS flies with its axes on LVLH here.
+TARGET_PORT_T = (17.8, 1.5, 0.5)
+# Docking frame D in LVLH: X_D = +Y_L, Y_D = -Z_L (zenith), Z_D = -X_L (into the ISS)
+D2L = ((0, 0, -1), (1, 0, 0), (0, -1, 0))          # rows: v_L = D2L * v_D
+Q_S_TP = (0.0, 1.0, 0.0, 0.0)                     # target port seen from the docked-attitude LIDAR
 
 # Thruster push directions and enables from cFS rcs_thr_tbl.c; rated 400 N, 12000 kg
 THRUST_N, MASS_KG = 400.0, 12000.0
 THR_DIR = [(0, 0, -1)] * 4 + [
-    (-0.2241, -0.5, 0.8365), (0.2241, -0.5, 0.8365), (0.2241, 0.5, 0.8365), (-0.2241, 0.5, 0.8365),
-    (-0.7071, 0, -0.7071), (0.7071, 0, -0.7071), (0.7071, 0, -0.7071), (-0.7071, 0, -0.7071),
-    (0.4330, -0.5, -0.75), (-0.4330, -0.5, -0.75), (-0.4330, 0.5, -0.75), (0.4330, 0.5, -0.75),
+    (0.2241, -0.5, 0.8365), (-0.2241, -0.5, 0.8365), (-0.2241, 0.5, 0.8365), (0.2241, 0.5, 0.8365),
+    (0.7071, 0, -0.7071), (-0.7071, 0, -0.7071), (-0.7071, 0, -0.7071), (0.7071, 0, -0.7071),
+    (-0.4330, -0.5, -0.75), (0.4330, -0.5, -0.75), (0.4330, 0.5, -0.75), (-0.4330, 0.5, -0.75),
 ]
 THR_ENABLED = [False] * 4 + [True] * 12
-MEAN_MOTION = 0.00113
+
+# ISS circular orbit (equatorial for simplicity; NAV only needs a consistent state)
+MU = 3.986004418e14
+ORBIT_R = 6378137.0 + 418000.0
+MEAN_MOTION = math.sqrt(MU / ORBIT_R ** 3)
+ORBIT_V = ORBIT_R * MEAN_MOTION
+
+
+def mat_vec(M, v):
+    return [sum(M[i][j] * v[j] for j in range(3)) for i in range(3)]
+
+
+def mat_t_vec(M, v):
+    return [sum(M[j][i] * v[j] for j in range(3)) for i in range(3)]
+
+
+def quat_from_cols(x, y, z):
+    """Hamilton (x, y, z, w) of the rotation whose matrix has columns x, y, z."""
+    m = [[x[0], y[0], z[0]], [x[1], y[1], z[1]], [x[2], y[2], z[2]]]
+    tr = m[0][0] + m[1][1] + m[2][2]
+    if tr > 0:
+        s = math.sqrt(tr + 1.0) * 2
+        q = ((m[2][1] - m[1][2]) / s, (m[0][2] - m[2][0]) / s, (m[1][0] - m[0][1]) / s, 0.25 * s)
+    elif m[0][0] > m[1][1] and m[0][0] > m[2][2]:
+        s = math.sqrt(1.0 + m[0][0] - m[1][1] - m[2][2]) * 2
+        q = (0.25 * s, (m[0][1] + m[1][0]) / s, (m[0][2] + m[2][0]) / s, (m[2][1] - m[1][2]) / s)
+    elif m[1][1] > m[2][2]:
+        s = math.sqrt(1.0 + m[1][1] - m[0][0] - m[2][2]) * 2
+        q = ((m[0][1] + m[1][0]) / s, 0.25 * s, (m[1][2] + m[2][1]) / s, (m[0][2] - m[2][0]) / s)
+    else:
+        s = math.sqrt(1.0 + m[2][2] - m[0][0] - m[1][1]) * 2
+        q = ((m[0][2] + m[2][0]) / s, (m[1][2] + m[2][1]) / s, 0.25 * s, (m[1][0] - m[0][1]) / s)
+    return q if q[3] >= 0 else tuple(-c for c in q)
+
+
+def quat_mul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+Q_L_D = quat_from_cols(*[[D2L[i][j] for i in range(3)] for j in range(3)])
+
+
+def iss_state(t):
+    """ISS CoM position / velocity (J2000) and its LVLH axes (columns, J2000)."""
+    th = MEAN_MOTION * t
+    r = (ORBIT_R * math.cos(th), ORBIT_R * math.sin(th), 0.0)
+    v = (-ORBIT_V * math.sin(th), ORBIT_V * math.cos(th), 0.0)
+    z = (-math.cos(th), -math.sin(th), 0.0)      # nadir
+    y = (0.0, 0.0, -1.0)                          # -orbit normal
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    return r, v, (x, y, z)
 
 PHASES = {0: "IDLE", 1: "CORRECT", 2: "APPROACH", 3: "DOCKED", 4: "HOLD", 5: "MANUAL", 6: "DEPART"}
 
@@ -99,10 +162,10 @@ def crc16(data: bytes) -> int:
 
 
 class Truth:
-    """Chaser held upright on the approach axis. pos = chaser docking port minus target
-    port, world axes (z < 0 while short of the port). Velocity changes through the
-    thruster commands (thrust(), unless responds is False) and set_vel(); the IMU
-    reports the sum as that cycle's Δv."""
+    """Chaser held at the docking attitude (body = docking frame D). pos = chaser
+    docking port minus target port, D axes (z < 0 while short of the port).
+    Velocity changes through the thruster commands (thrust(), unless responds is
+    False) and set_vel(); the IMU reports the sum as that cycle's Δv."""
 
     def __init__(self, gap=40.0, lat=(0.0, 0.0)):
         self.pos = [lat[0], lat[1], -gap]
@@ -113,7 +176,7 @@ class Truth:
         self.responds = True
 
     def thrust(self, on_times):
-        """Valve on-times for the coming cycle -> Δv (upright: body = world, no rotation)."""
+        """Valve on-times for the coming cycle -> Δv (body = D, no rotation)."""
         if not self.responds:
             return
         for t, d, en in zip(on_times, THR_DIR, THR_ENABLED):
@@ -128,8 +191,14 @@ class Truth:
                 v[i] = x
         self.pending = v
 
+    def cm_lvlh(self):
+        """Chaser reference point relative to the ISS CoM, LVLH (the port-to-CoM offset
+        along the docking axis doesn't change the CW accelerations meaningfully)."""
+        p = mat_vec(D2L, self.pos)
+        return [TARGET_PORT_T[i] + p[i] for i in range(3)]
+
     def step(self):
-        """Advance one cycle; return the non-gravitational Δv (world = body: upright)."""
+        """Advance one cycle; return the non-gravitational Δv (body = D)."""
         new = self.pending or list(self.vel)
         self.pending = None
         new = [new[i] + self.dv_cmd[i] for i in range(3)]
@@ -140,11 +209,10 @@ class Truth:
         n, sub = MEAN_MOTION, 10
         h = CYCLE_DT / sub
         for _ in range(sub):
-            # CW gravity, relative to the ISS reference (ClohessyWiltshire.cs); the
-            # along-track offset of the CoM from the port doesn't enter the equations
-            rx = TARGET_PORT[0] + self.pos[0]
-            ry = TARGET_PORT[1] + self.pos[1]
-            a = (-n * n * rx, 3 * n * n * ry - 2 * n * v[2], 2 * n * v[1])
+            r_L = self.cm_lvlh()
+            v_L = mat_vec(D2L, v)
+            a_L = (2 * n * v_L[2], -n * n * r_L[1], 3 * n * n * r_L[2] - 2 * n * v_L[0])
+            a = mat_t_vec(D2L, a_L)
             for i in range(3):
                 v[i] += a[i] * h
                 new[i] += a[i] * h
@@ -153,7 +221,7 @@ class Truth:
         return dv
 
     def lidar(self):
-        """Range / az / el from the chaser port to the target port; sensor axes = world."""
+        """Range / az / el from the chaser port to the target port; sensor axes = body = D."""
         p = [-x for x in self.pos]
         rng = math.sqrt(sum(x * x for x in p))
         return rng, math.atan2(p[0], p[2]), math.asin(p[1] / rng)
@@ -163,20 +231,30 @@ def sim_state_frame(seq, sim_time, truth, thc=(0, 0, 0), rhc=(0, 0, 0)):
     length = HDR.size + STATE.size + TRL.size
     dv = truth.step()
     rng, az, el = truth.lidar()
-    # LIDAR pose: chaser upright with the sensor on world axes, ISS at identity, so the
-    # target port's orientation in the sensor frame is just its table quaternion
+    r_iss, v_iss, (lx, ly, lz) = iss_state(sim_time)
+    q_I_L = quat_from_cols(lx, ly, lz)
+    q_I_B = quat_mul(q_I_L, Q_L_D)               # star tracker: docking attitude, inertial
+    # gyro: the LVLH rate (orbit rate about the -orbit normal), seen in D
+    w_B = mat_t_vec(D2L, (0.0, -MEAN_MOTION, 0.0))
+    # chaser GPS: ISS state plus the relative offset (velocity: LVLH-frame drift ignored)
+    r_L = truth.cm_lvlh()
+    cols = (lx, ly, lz)
+    off = [sum(cols[j][i] * r_L[j] for j in range(3)) for i in range(3)]
+    gps_p = [r_iss[i] + off[i] for i in range(3)]
     pose = SENSOR_RPS_POSE if rng <= POSE_MAX_RANGE else 0
     imu = SENSOR_IMU if truth.imu_ok else 0
     body = HDR.pack(SYNC, VERSION, TYPE_SIM_STATE, seq, length, sim_time) + STATE.pack(
         CYCLE_DT,
-        imu | SENSOR_ST | SENSOR_RPS | pose,
-        0.0, 0.0, 0.0,                         # gyro: not rotating
+        imu | SENSOR_ST | SENSOR_RPS | pose | SENSOR_GPS | SENSOR_ISS_LINK,
+        *w_B,                                  # gyro: inertial rate (orbit rate)
         *dv,                                   # IMU Δv over the cycle
-        0.0, 0.0, 0.0, 1.0,                    # star tracker: upright (identity)
+        *q_I_B,                                # star tracker q_I_B
         rng, az, el,                           # LIDAR
-        *TARGET_PORT_QUAT,                     # LIDAR pose (used only when flagged)
+        *Q_S_TP,                               # LIDAR pose (used only when flagged)
         0,                                     # mechanism: not captured
         *thc, *rhc,
+        sim_time, *gps_p, *v_iss,              # GPS
+        sim_time, *r_iss, *v_iss, *q_I_L,      # ISS broadcast (ISS axes on LVLH)
     )
     return body + TRL.pack(crc16(body), 0)
 
@@ -261,7 +339,7 @@ class Link:
         return self.ground(SC_START_RTS, mid=SC_CMD_MID, payload=struct.pack("<HH", RTS_FDIR_REARM, 0))
 
     def silent(self, sec):
-        """Stop the sim (as a paused/crashed Unity would) and wait."""
+        """Stop the sim (as a paused/crashed simulation would) and wait."""
         time.sleep(sec)
 
 

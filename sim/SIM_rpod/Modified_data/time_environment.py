@@ -45,7 +45,14 @@ earth.wind_velocity.omega = earth.rnp.planet_omega
 earth.wind_velocity.set_omega_scale_table(0.0, 1.0)
 
 
-def configure_gravity(veh, degree=20):
+# GGM05C truncated to 8x8 for both vehicles: the usual choice for proximity-ops
+# simulation (J2 and the low-degree terms dominate; both vehicles share the
+# model, so it adds no artificial relative acceleration). Gravity evaluation is
+# the single biggest cost in this sim, and 20x20 is ~5x the work of 8x8.
+VEHICLE_GRAVITY_DEGREE = 8
+
+
+def configure_gravity(veh, degree=VEHICLE_GRAVITY_DEGREE):
     """Earth GGM05C to the given degree/order, Sun and Moon point masses."""
     veh.earth_grav_control.source_name = "Earth"
     veh.earth_grav_control.active = True

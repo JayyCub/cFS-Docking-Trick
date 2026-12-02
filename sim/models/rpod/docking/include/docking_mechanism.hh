@@ -99,7 +99,8 @@ public:
 
     /* ---- sequencing ---- */
     double contact_detect_N;          //!< trick_units(N) ring load that switches to compliant
-    double contact_enable_range_m;    //!< trick_units(m) run the contact model inside this port range
+    double contact_enable_range_m;    //!< trick_units(m) run the contact model once the ring is this close
+                                      //!<   to the ISS interface (until retraction starts)
     double settle_time_s;             //!< trick_units(s) wait after soft capture before retracting
     double settle_rate_mps;           //!< trick_units(m/s) ...or once relative motion is below this
     double settle_max_s;              //!< trick_units(s) ...but no longer than this
