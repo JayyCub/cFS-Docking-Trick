@@ -5,7 +5,7 @@
 # Bind-mounting a Windows path into Docker Desktop's Linux VM goes through a
 # slow cross-OS filesystem translation layer; a WSL-native path avoids that
 # entirely. This only copies what's needed to build (cFS/, Dockerfile,
-# cfs-dev.sh) — everything else (Unity sim, git history, docs) stays on the
+# cfs-dev.sh) — everything else (the Trick sim, git history, docs) stays on the
 # Windows side, where you keep editing.
 #
 # Usage: ./sync-to-wsl.sh
