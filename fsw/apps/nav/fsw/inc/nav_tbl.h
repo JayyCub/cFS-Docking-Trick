@@ -11,19 +11,19 @@
 ** believes it to be, the sensor noise model, and filter tuning.
 **
 ** Like the RCS thruster table, this is deliberately a separate copy of the
-** geometry, not read from the Unity scene (the "real hardware"). A mismatch
-** is a realistic modelling error for FSW to cope with. Regenerate the
-** geometry rows from the scene with ChaserSensors' "Log cFS NAV table"
-** context menu (Unity Play mode).
+** geometry, not read from the simulation's vehicle models (the "real
+** hardware", sim/SIM_rpod/Modified_data/geometry.py). A mismatch is a
+** realistic modelling error for FSW to cope with.
 **
-** Quaternions are (x, y, z, w). q_A_B rotates B-frame vectors into frame A.
+** All frames are right-handed. Quaternions are (x, y, z, w), Hamilton, and
+** q_A_B rotates B-frame vectors into frame A.
 **
-** The docking frame D and the docking attitude follow from the target rows:
-**   q_L_D    = TargetAttQuat_L ⊗ TargetPortQuat_T ⊗ DockedQuat_TP
+** The docking frame D and the docking attitude follow from the target rows and
+** the ISS attitude broadcast over the proximity link (q_I_T):
+**   q_L_T    = conj(q_I_L) ⊗ q_I_T          (LVLH from the ISS state vector)
+**   q_L_D    = q_L_T ⊗ TargetPortQuat_T ⊗ DockedQuat_TP
 **   q_L_Bdes = q_L_D ⊗ conj(ChaserPortQuat_B)
-** DockedQuat_TP is the petal / roll indexing. Stating it explicitly replaces
-** the old Unity-side rollErrorOffset = 90 fudge (the ISS port's authored "up"
-** axis is world -X).
+** DockedQuat_TP is the petal / roll indexing.
 */
 typedef struct
 {
@@ -33,15 +33,20 @@ typedef struct
     float RpsPos_B[3];         /* relative-pose sensor optical centre (m)                */
     float RpsQuat_B[4];        /* q_B_S: sensor axes (boresight +Z) in body              */
 
-    /* Target, ISS body frame T (origin at the reference point the CW model is
-    ** centred on) */
-    float TargetAttQuat_L[4];  /* q_L_T: ISS attitude in LVLH (constant, LVLH hold)      */
+    /* Target, ISS structural frame T (+X forward, +Y starboard, +Z nadir), origin
+    ** at the ISS centre of mass: the point the ISS state-vector broadcast refers
+    ** to and the origin of the LVLH frame NAV builds from it. The ISS attitude is
+    ** not a table constant any more: it comes over the proximity link. */
     float TargetPortPos_T[3];  /* target docking port face centre = LIDAR reflector (m)  */
     float TargetPortQuat_T[4]; /* q_T_TP: target port axes                               */
     float DockedQuat_TP[4];    /* q_TP_CP: chaser port axes in the target port frame when
                                ** correctly docked                                       */
 
-    float MeanMotion_rads; /* reference orbit mean motion n, CW process model (rad/s)   */
+    /* ISS proximity link and relative GPS (SimLink v6) */
+    float IssLinkMaxAge_s; /* propagate the last ISS state vector at most this long;
+                           ** older than this, LVLH is unknown and nav goes invalid  */
+    float RelGpsSigma_m;   /* chaser GPS minus ISS GPS, position noise per axis (m):
+                           ** used only on cycles without a LIDAR fix                */
 
     /* Measurement noise model, 1-sigma */
     float RpsRangeSigma_m;   /* LIDAR range noise floor (m)                              */

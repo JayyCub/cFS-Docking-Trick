@@ -583,8 +583,8 @@ static float GNC_APP_ProfileLimit(float range, const GNC_ParamTbl_t *p)
 /* held, sampled every GNC_DRIFT_STEP_S between PassiveSafeStart_s and       */
 /* PassiveSafeHorizon_s. Returns the closest approach of the chaser port to  */
 /* the target port over that window (0 if NAV can't support the estimate).  */
-/*   LVLH (Hill) x radial = +Y world, y along-track = -Z world,              */
-/*               z cross-track = +X world                                    */
+/*   Hill x radial (up) = -Z_L, y along-track = +X_L, z orbit normal = -Y_L  */
+/*   (NASA LVLH: +X V-bar, +Y negative orbit normal, +Z nadir)               */
 /*   x(t) = (4-3c)x0 + (s/n)vx0 + (2/n)(1-c)vy0                              */
 /*   y(t) = 6(s-nt)x0 + y0 - (2/n)(1-c)vx0 + ((4s-3nt)/n)vy0                 */
 /*   z(t) = c z0 + (s/n)vz0               (s = sin nt, c = cos nt)           */
@@ -606,12 +606,12 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
     off[1] = (double)port_L[1] - tlm->RelPos_Y;
     off[2] = (double)port_L[2] - tlm->RelPos_Z;
 
-    x0 = tlm->RelPos_Y;
-    y0 = -tlm->RelPos_Z;
-    z0 = tlm->RelPos_X;
-    vx = tlm->RelVel_Y;
-    vy = -tlm->RelVel_Z;
-    vz = tlm->RelVel_X;
+    x0 = -tlm->RelPos_Z;
+    y0 = tlm->RelPos_X;
+    z0 = -tlm->RelPos_Y;
+    vx = -tlm->RelVel_Z;
+    vy = tlm->RelVel_X;
+    vz = -tlm->RelVel_Y;
 
     for (t = p->PassiveSafeStart_s; t <= p->PassiveSafeHorizon_s; t += GNC_DRIFT_STEP_S)
     {
@@ -619,9 +619,9 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
         x    = (4.0 - 3.0 * cn) * x0 + (sn / n) * vx + (2.0 / n) * (1.0 - cn) * vy;
         y    = 6.0 * (sn - nt) * x0 + y0 - (2.0 / n) * (1.0 - cn) * vx + ((4.0 * sn - 3.0 * nt) / n) * vy;
         z    = cn * z0 + (sn / n) * vz;
-        w[0] = z;
-        w[1] = x;
-        w[2] = -y;
+        w[0] = y;  /* back to LVLH: X = y_h, Y = -z_h, Z = -x_h */
+        w[1] = -z;
+        w[2] = -x;
         for (i = 0; i < 3; i++)
             d2 += (w[i] + off[i]) * (w[i] + off[i]);
         if (d2 < best)
@@ -907,29 +907,28 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     dv_D[1] = GNC_APP_LateralAxis(tlm->LatOffset_Y, tlm->LatVel_Y, phase, p);
 
     /* === CW feed-forward ============================================== */
-    /* ClohessyWiltshire.cs applies the differential gravity to the chaser */
-    /* every FixedUpdate; the equal-and-opposite Δv pre-cancels the drift. */
-    /* LVLH mapping (same as ClohessyWiltshire.cs, +V-bar approach):       */
-    /*   radial = +Y world   along-track = -Z world   cross-track = +X world */
-    /* Hill/CW, x radial, y along-track (velocity dir), z cross-track:     */
-    /*   a_rad = 3n²·r_rad + 2n·v_along, a_along = -2n·v_rad, a_cross = -n²·r_cross */
-    /* The per-cycle Δv (~1e-5 m/s) is far below the minimum impulse bit,  */
-    /* so it is accumulated per docking-frame axis and released as one     */
-    /* request at FfReleaseDv_ms (realism phase 5: before, it was added    */
-    /* inside the deadbanded lateral error and the V-bar Coriolis drift    */
-    /* was never cancelled).                                               */
+    /* Differential gravity / Coriolis in the rotating LVLH frame (FSW's    */
+    /* Clohessy-Wiltshire model, same as NAV's process model), NASA LVLH:   */
+    /*   a_x = 2n v_z,   a_y = -n² y,   a_z = 3n² z - 2n v_x                */
+    /* (+X V-bar, +Y negative orbit normal, +Z nadir). The world itself is  */
+    /* JEOD's full gravity field; this only has to cancel the bulk of the   */
+    /* drift. The per-cycle Δv (~1e-5 m/s) is far below the minimum impulse */
+    /* bit, so it is accumulated per docking-frame axis and released as one */
+    /* request at FfReleaseDv_ms (realism phase 5: before, it was added     */
+    /* inside the deadbanded lateral error and the V-bar Coriolis drift     */
+    /* was never cancelled).                                                */
     if (tlm->RelNavValid)
     {
-        const float n       = GNC_CW_MEAN_MOTION;
-        const float n2      = n * n;
-        const float a_rad   = 3.0f * n2 * tlm->RelPos_Y + 2.0f * n * (-tlm->RelVel_Z);
-        const float a_along = -2.0f * n * tlm->RelVel_Y;
-        const float a_cross = -n2 * tlm->RelPos_X;
+        const float n  = GNC_CW_MEAN_MOTION;
+        const float n2 = n * n;
+        const float ax = 2.0f * n * tlm->RelVel_Z;
+        const float ay = -n2 * tlm->RelPos_Y;
+        const float az = 3.0f * n2 * tlm->RelPos_Z - 2.0f * n * tlm->RelVel_X;
         float       ff_L[3], ff_D[3], q_D_L[4];
 
-        ff_L[0] = -a_cross * dt;
-        ff_L[1] = -a_rad * dt;
-        ff_L[2] = a_along * dt; /* -(a_world_z) = -(-a_along) */
+        ff_L[0] = -ax * dt;
+        ff_L[1] = -ay * dt;
+        ff_L[2] = -az * dt;
         GNC_QuatConj(tlm->DockQuat_L, q_D_L);
         GNC_QuatRotate(q_D_L, ff_L, ff_D);
         for (i = 0; i < 3; i++)

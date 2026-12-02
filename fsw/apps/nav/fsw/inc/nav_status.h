@@ -16,5 +16,7 @@
 #define NAV_STATUS_ST_USED      0x80u /* star tracker fix accepted by the attitude filter this cycle       */
 #define NAV_STATUS_POSE_USED    0x100u /* LIDAR pose (relative attitude) accepted this cycle               */
 #define NAV_STATUS_ATT_REJECTED 0x200u /* an attitude fix failed the innovation gate this cycle            */
+#define NAV_STATUS_LVLH_VALID   0x400u /* ISS state vector held and fresh enough: LVLH frame known        */
+#define NAV_STATUS_GPS_USED     0x800u /* relative-GPS position fix accepted this cycle                    */
 
 #endif /* NAV_STATUS_H */
