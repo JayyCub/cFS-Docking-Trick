@@ -9,6 +9,8 @@ The rule that governs everything: **the simulation is only the physical world. A
 This is a learning project. Every design decision is made to mirror how real flight software, and the simulations it is tested against, work.  
 *(Well also I don't have an orbital spacecraft available to me)*
 
+> **Earlier versions.** This repository is the NASA Trick/JEOD version. The Unity version lives on in [JayyCub/cFS_Project](https://github.com/JayyCub/cFS_Project) and its flight software in [JayyCub/cFS](https://github.com/JayyCub/cFS); this project's flight software is [JayyCub/cFS-RPOD-Trick](https://github.com/JayyCub/cFS-RPOD-Trick).
+
 > **Want the full tour?** [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) is the master guide to how every subsystem works. This README is the short version.
 
 **Technologies used:**
@@ -204,8 +206,8 @@ After a response fires, its actionpoint goes passive; `gnc_cmd.py rearm` arms th
 ### Run it
 
 ```bash
-git clone --recurse-submodules https://github.com/JayyCub/cFS_Project.git
-cd cFS_Project
+git clone --recurse-submodules https://github.com/JayyCub/cFS-Docking-Trick.git
+cd cFS-Docking-Trick
 ./run-mac.sh            # cFS (Docker) + Trick/JEOD sim + console + viewer
 ```
 
