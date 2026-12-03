@@ -1,5 +1,8 @@
 # DockingSim — Project Reference
 
+> **Historical document.** This is the project's original roadmap and phase log from the Unity era (spring–October 2026), kept for its history. Unity was replaced by NASA Trick + JEOD in December 2026; for the current system see [PROJECT_OVERVIEW.md](../PROJECT_OVERVIEW.md) and the Trick/JEOD phase at the end of the [Phases](#phases) section.
+
+
 ## Goal
 
 Build a physically accurate spacecraft docking simulator in Unity as a learning foundation for NASA's Core Flight System (cFS). The end state is a closed-loop hardware-in-the-loop system: Unity runs the physics and renders the scene, cFS runs the GNC (Guidance, Navigation & Control) logic, and the two talk over UDP in real time.
@@ -243,6 +246,12 @@ identical in structure to the existing lateral position controller.
 
 ---
 
+## Trick/JEOD Overhaul (December 2026, complete)
+
+Unity was removed. The world is a NASA Trick simulation built on NASA JEOD (`sim/SIM_rpod`): both vehicles in a real orbit (GGM05C gravity, Sun/Moon, Earth rotation, MET drag, gravity-gradient torque), the ISS under CMG attitude control, Dragon's propellant as its own mass body, Draco valves with rise/tail-off and unit errors, sensors that report what real ones do (inertial star tracker with Sun/Earth exclusion, inertial gyro, GPS, the ISS state broadcast), and an IDSS-style docking system on JEOD's contact model (guide petals, attenuators, latches, retraction, hard mate). SimLink went to v6 with right-handed NASA frames; NAV, GNC and the tables were adapted to the more realistic world. A three.js viewer replaced the Unity scene. Verification: the v6 smoke test (13/13), closed-loop docking, and a 20-case Monte Carlo (20/20 hard mates, no aborts). Everything Phase 6 planned below was delivered here. Details: [PROJECT_OVERVIEW.md §14](../PROJECT_OVERVIEW.md#14-how-we-got-here).
+
+---
+
 ## UDP Packet Format
 
 ### Telemetry (Unity → cFS) — port 5005 — 72 bytes, little-endian
@@ -293,7 +302,7 @@ Unity's `ThrusterAllocator` pseudo-inverse maps the wrench to physical thrusters
 
 ---
 
-## Phase 6 — RCS Physics Overhaul (planned)
+## Phase 6 — RCS Physics Overhaul (planned, superseded by the Trick/JEOD overhaul below)
 
 **Goal:** Replace the current abstract thruster model (each bit = one isolated effect) with physically accurate thrusters that have real body-frame positions and orientations. A single thruster firing produces coupled force **and** torque via **r × F**. cFS outputs a 6-DOF wrench; Unity solves control allocation.
 

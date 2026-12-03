@@ -1,6 +1,6 @@
 # DockingSim — Operations Guide
 
-How to build, run, and operate the cFS + Unity docking simulation.
+How to install, build, run and operate the cFS + NASA Trick/JEOD docking simulation.
 
 ---
 
@@ -8,11 +8,35 @@ How to build, run, and operate the cFS + Unity docking simulation.
 
 | Tool | Purpose |
 |------|---------|
-| Docker Desktop | Runs the cFS build and runtime environment |
-| Unity 6 | Runs the physics simulation and renders the scene |
-| Python 3 | Sends ground commands to cFS via `gnc_cmd.py` |
+| macOS (Intel or Apple silicon) + Xcode command-line tools | Host for the simulation, console and viewer |
+| Docker Desktop | Runs cFS in a Linux container |
+| NASA Trick 25.1+ | Simulation executive (built natively) |
+| NASA JEOD 5.4+ | Orbital dynamics models (built by the first sim build) |
+| Python 3.10+ | Ground console, tools, Trick input files (standard library only) |
+| A modern browser | Ground console and 3D viewer |
 
-No other dependencies. No external Unity packages.
+### Installing Trick and JEOD
+
+Both live outside this repository. `env.sh` expects them at `~/Documents/NASA_Trick_Playground/trick` and `~/Documents/NASA_Trick_Playground/jeod`; set `TRICK_HOME` / `JEOD_HOME` before sourcing it to use other locations.
+
+**Trick** needs LLVM/clang ≥ 14 with its static libraries, SWIG 4, Python 3 with headers, and udunits (`brew install swig udunits`). Apple's clang doesn't ship the LLVM libraries Trick's code generator links against, so build or install a full LLVM (this machine uses LLVM 20 in `~/opt/llvm20`). Then:
+
+```bash
+git clone https://github.com/nasa/trick.git ~/Documents/NASA_Trick_Playground/trick
+cd ~/Documents/NASA_Trick_Playground/trick
+./configure --with-llvm=$HOME/opt/llvm20 --with-udunits=$(brew --prefix udunits) --without-x PYTHON_VERSION=3
+make
+```
+
+Trick's Java tools (`trick-tv`, `trick-dp`) are optional; `env.sh` sets `JAVA_HOME` if a JDK is installed.
+
+**JEOD** needs no separate build:
+
+```bash
+git clone --depth 1 --branch jeod_v5.4.2 https://github.com/nasa/jeod.git ~/Documents/NASA_Trick_Playground/jeod
+```
+
+The first `sim/build.sh` compiles JEOD once into its **trickified** library (about 15 minutes); every later sim build links against it (under two minutes for a clean build).
 
 ---
 
@@ -20,112 +44,128 @@ No other dependencies. No external Unity packages.
 
 ```
 cFS_Project/
-├── cfs-dev.sh          ← start the Docker container
-├── gnc_cmd.py          ← send ground commands to cFS
-├── Docs/
-│   ├── PROJECT.md      ← architecture and design reference
-│   ├── OPERATIONS.md   ← this file
-│   ├── DEV_REFERENCE.md
-│   ├── RCS_THRUSTER_REFERENCE.md
-│   └── ATTITUDE_AUTOPILOT_GUIDE.md
-├── cFS/                ← NASA cFS source (mounted into container at /cfs)
-└── cFS_DockingSim/     ← Unity project (open in Unity Editor)
+├── run-mac.sh          ← one-command launch
+├── env.sh              ← TRICK_HOME / JEOD_HOME
+├── sim/                ← Trick/JEOD simulation (build with sim/build.sh)
+├── viewer/             ← three.js viewer (served by the ground console)
+├── ground_console.py   ← console + viewer server (http://localhost:8080)
+├── gnc_cmd.py          ← ground command sender
+├── tools/              ← tests, Monte Carlo, fault injection, log readers
+├── cfs-dev.sh, Dockerfile ← cFS container
+└── cFS/                ← cFS source, bind-mounted into the container at /cfs
 ```
 
----
-
-## Step 1 — Start the Docker Container
-
-```bash
-cd cFS_Project
-./cfs-dev.sh
-```
-
-This builds the Docker image on first run (takes ~1 minute), then drops you into a bash shell inside the container. The `cFS/` directory is mounted at `/cfs` so any edits you make on the Mac are immediately visible inside the container without rebuilding the image.
-
-**Ports exposed by the container:**
+### Ports
 
 | Port | Direction | Purpose |
 |------|-----------|---------|
-| 5005/udp | Mac → container | Unity telemetry → cFS |
-| 1234/udp | Mac → container | Ground commands (CI_LAB uplink) |
-| *(internal)* | container → Mac | cFS commands → Unity via `host.docker.internal:5006` |
-
-> If the container fails to start because port 5005 or 1234 is already in use, a previous container is still running. Kill it with `docker rm -f cfs-dev`.
+| 5005/udp | Mac → container | `SIM_STATE` (sensor readings) from the sim to cFS SIM_IO |
+| 5006/udp | container → Mac | `THRUSTER_CMD` from cFS to the sim, via `host.docker.internal` |
+| 1234/udp | Mac → container | Ground commands into CI_LAB |
+| 2234/udp | container → Mac | TO_LAB telemetry to the ground console |
+| 7777/tcp | Mac | Trick variable server (viewer, `tools/sim_set.py`) |
+| 8080/tcp | Mac | Ground console and viewer |
 
 ---
 
-## Step 2 — Build cFS
-
-Run this **inside the container** (the shell you got from `./cfs-dev.sh`):
+## Running: one command
 
 ```bash
-make native_std.install
+./run-mac.sh             # real time, for watching
+./run-mac.sh --fast      # as fast as cFS answers (~18x real time)
 ```
 
-This compiles all cFS apps including `gnc_app` and installs the binaries to `/build-native_std/exe/cpu1/`. The first build takes 2–3 minutes; incremental rebuilds of just `gnc_app` take a few seconds.
+It runs, in order, waiting for a real signal from each stage:
 
-**You only need to rebuild when you change C source files.** Unity changes, Python scripts, and table files do not require a rebuild.
+1. **cFS** in Docker (builds it first; a from-scratch build takes 10+ minutes, a rebuild about 3).
+2. **The ground console**, then re-sends the telemetry-enable command until telemetry flows.
+3. **The simulation**: `sim/build.sh` (a no-op if nothing changed), then `RUN_nominal`. The sim holds at t = 0 until cFS answers, so the vehicle never drifts off its start pose.
+4. Waits for **lock-step** and a **valid NAV solution**, then opens the console and the viewer.
 
----
+Guidance stays inhibited until you send GO. Ctrl+C stops everything. Logs: `run_logs/run_<stamp>_{cfs,console,sim,sim_build}.log`. `RPOD_NO_BROWSER=1` skips opening browser tabs.
 
-## Step 3 — Run cFS
-
-Still inside the container:
+## Running by hand
 
 ```bash
-cd /build-native_std/exe/cpu1
-./core-cpu1
+# 1. cFS
+./cfs-dev.sh bash -c 'make native_std.install && cd build-native_std/exe/cpu1 && exec ./core-cpu1'
+
+# 2. ground console (new terminal)
+python3 ground_console.py                  # http://localhost:8080, viewer at /viewer/
+
+# 3. simulation (new terminal)
+source env.sh
+sim/build.sh
+cd sim/SIM_rpod && ./S_main_*.exe RUN_nominal/input.py
 ```
 
-You should see cFS boot messages followed by app initialization events. Watch for these lines confirming the three mission apps are healthy:
+Simulation switches (environment variables, see the top of `RUN_nominal/input.py`):
 
-```
-SIM_IO initialized: SimLink v3, rx port 5005, tx host.docker.internal:5006
-RCS initialized: NNLS allocation + PWM over table /cf/rcs_thr_tbl.tbl
-GNC_APP initialized (lock-step on SIM_STATE). Guidance INHIBITED — send GO to start.
-SIM_IO: listening for SimLink frames on port 5005
-```
+| Variable | Effect |
+|---|---|
+| `RPOD_REALTIME=1` | Pace the sim to the wall clock |
+| `RPOD_STOP=<s>` | Stop time (default 3600 s) |
+| `RPOD_NO_CFS=1` | Run the world without flight software (valves closed): dynamics checks, viewer work |
+| `RPOD_SEED=<n>` | Monte Carlo case: dispersed start, mass properties, orbit geometry, hardware errors |
+| `RPOD_CFS_HOST`, `RPOD_VS_PORT` | Where SIM_IO is; variable-server port |
 
-Nothing else happens until Unity is playing. GNC is lock-stepped to the simulation, so with no Unity frames it simply waits. **Leave cFS running and move to Step 4.**
+**Rebuild the sim** with `sim/build.sh` after any change under `sim/`. It switches to a clean build by itself when a header or `S_define` changed (an incremental build would leave Trick's generated member offsets stale, and the sim would silently read and write the wrong memory). Input-file (`Modified_data/*.py`) changes need no rebuild. **Rebuild cFS** after C changes with `make native_std.install` in the container; table `.c` files are rebuilt the same way.
 
 ---
 
-## Step 4 — Start Unity
-
-Open `cFS_DockingSim/` in the Unity Editor and press **Play** on **Scene2**.
-
-Within a cycle or two the Unity console shows `[UdpTelemetrySender] cFS answering — lock-step ENGAGED`. The cFS console stays quiet: per-cycle GNC state goes out as the STATE telemetry packet (ground console, flight data recorder), not as an event line. To see the old one-line-per-cycle trace, send `python3 gnc_cmd.py trace-on`:
-
-```
-GNC #3 [IDLE] Rng=15.23 Spd=0.000 Lat=2.410 PYR=0.0/0.0/0.0 W=0.000/0.000/0.000 C0D0 P=0/0/0 L=0/0/0
-```
-
-`P` and `L` are the linear and angular impulse GNC requested from the RCS app. The phase shows `[IDLE]` because guidance is pre-latched, so no thrusters fire yet. The vehicle drifts only under Clohessy-Wiltshire differential gravity.
-
----
-
-## Step 5 — Send the GO Command
-
-Open a **new terminal** on your Mac (not inside the container):
+## Flying
 
 ```bash
-cd cFS_Project
 python3 gnc_cmd.py go
 ```
 
-cFS immediately logs:
+cFS logs:
 
 ```
 GNC_APP: GO — guidance ENABLED, starting from CORRECT
-GNC mode: IDLE → LAT_CORR (lat=2.41m rng=15.23m)
+GNC mode: LAT_CORR → APPROACH (lat=0.05m rng=24.31m ...)
 ```
 
-Thrusters start firing. The GNC will:
-1. Enter **CORRECT** if lateral offset > 1.5 m — drives the vehicle onto the docking axis
-2. Transition to **APPROACH** once lateral offset < 1.0 m — proportional axial closure begins, capped at 0.3 m/s
-3. Enter **HOLD** automatically at 20 m and 3 m range (autonomous hold points) — station-keeps and waits for `GO`; the axial closing-speed cap tightens to 0.1 m/s after the 20 m hold
-4. Enter **DOCKED** when contact thresholds are met
+GNC will:
+1. Enter **CORRECT**: drive the docking port onto the approach axis, holding range.
+2. Go to **APPROACH** once on the axis and steady; close at up to 0.3 m/s (0.1 m/s after the 20 m hold point).
+3. **HOLD** automatically at 20 m and 3 m and wait for `go`.
+4. Close to contact at about 0.1 m/s. The capture ring takes the load, the three latches catch (**soft capture**), and GNC goes **DOCKED** and stops firing.
+5. The mechanism then settles, retracts the ring and closes the hooks (**hard mate**) on its own, about 80 s later. Watch it in the viewer: the `dock` badge goes CONTACT → SOFT CAPTURE → RETRACTING → HARD MATED.
+
+### The viewer
+
+http://localhost:8080/viewer/ (opened by `run-mac.sh`).
+
+| Key | Action |
+|---|---|
+| `1`–`5` | Cameras: chase, Dragon docking camera, ISS port camera, wide, free orbit (mouse) |
+| `G` | Show the contact geometry the sim uses (petals, rims, hull capsules) and frame axes |
+| `W` / `S` | Translate forward / aft (body ±Z) |
+| `A` / `D` | Translate left / right (body ±X) |
+| `R` / `F` | Translate up / down (body ±Y) |
+| `↑` / `↓` | Pitch |
+| `←` / `→` | Yaw |
+| `Q` / `E` | Roll |
+
+The flight keys are the **crew hand controllers**. They don't fire thrusters directly: the viewer sends the stick state to the sim, which sends it to cFS in every `SIM_STATE`, and any deflection hands control to the crew (GNC → **MANUAL**) from any undocked phase. Translation keys are an acceleration command; rotation keys are a rate command with **rate hold**. Send `go` to hand control back to the autopilot.
+
+The left HUD panel is simulation truth; the right is flight software's belief (from telemetry). The top bar shows sim time, GNC phase, mechanism state, lock-step round-trip time, and whether the station is in sunlight or eclipse.
+
+### Fault injection
+
+`tools/sim_set.py` sets (or reads) any simulation variable in the running sim through the Trick variable server:
+
+```bash
+tools/sim_set.py hw.sensors.imu_fail 1     # IMU stops reporting  -> NAV lost -> LC AP2 -> ABORT
+tools/sim_set.py hw.sensors.rps_fail 1     # LIDAR blind          -> NAV dead-reckons, then relative GPS
+tools/sim_set.py hw.sensors.st_fail 1      # star trackers off    -> attitude on the gyro alone
+tools/sim_set.py hw.sensors.iss_link_fail 1  # no ISS broadcast   -> LVLH lost after 30 s
+tools/sim_set.py hw.rcs.enabled[5] 0       # Draco T05 fails closed (flight software doesn't know)
+tools/sim_set.py docking.mech.mode         # read a value
+```
+
+Set a fault back to 0 to clear it. After an automatic response, `rearm` and `go`.
 
 ---
 
@@ -146,7 +186,7 @@ python3 gnc_cmd.py <command>
 | `abort` | **Collision-avoidance manoeuvre.** GNC enters DEPART: it backs away along the docking axis (at least 0.1 m/s, more if needed so the free drift stays clear of the station), then coasts in IDLE. `go` is refused until the manoeuvre finishes; after that, nothing fires until you send `go`. |
 | `rearm` | Re-arm fault protection (SC RTS 4) after an automatic ABORT or HOLD. See [Fault Protection](#fault-protection). |
 | `trace-on` / `trace-off` | Show / hide the per-cycle `GNC #` line in the cFS console (EVS DEBUG events for GNC_APP). |
-| `nav-reset` | Drop NAV's translation filter; it re-initialises from the next LIDAR fix. NAV also does this by itself after 2 s of LIDAR fixes it disagrees with (for example after a scenario reset). |
+| `nav-reset` | Drop NAV's translation filter; it re-initialises from the next LIDAR fix (or relative GPS). NAV also does this by itself after 2 s of LIDAR fixes it disagrees with. |
 
 ### Typical Sequence
 
@@ -187,7 +227,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | Event | EID | Meaning |
 |-------|-----|---------|
 | `GNC_APP initialized...` | 1 | App started OK. Guidance is pre-latched. |
-| `SIM_IO: listening for SimLink frames on port 5005` | SIM_IO 5 | Recv socket bound. Frames can now arrive from Unity. |
+| `SIM_IO: listening for SimLink frames on port 5005` | SIM_IO 5 | Recv socket bound. Frames can now arrive from the sim. |
 | `RCS initialized: ...` | RCS 1 | Thruster table loaded; allocation ready. |
 | `GNC #N [PHASE] Rng=... P=... L=...` | 2 | One per lock-step cycle, only after `gnc_cmd.py trace-on` (DEBUG). Phase, nav state, and the impulse requested from RCS. |
 | `GNC mode: X → Y` | 11 | Phase transition. Includes lateral offset and range at the moment of transition. |
@@ -202,13 +242,13 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `GNC_APP: parameter table updated` | 19 | An uplinked table image was activated — new gains are live. |
 | `GNC_APP: HOLD POINT 1 — braking to ...` | 21 | Autonomous outer hold point (20 m default) reached during APPROACH. |
 | `GNC_APP: HOLD POINT 2 — braking to ...` | 22 | Autonomous inner hold point (3 m default) reached during APPROACH. |
-| `SIM_IO: rejected N-byte frame (bad ...)` | 6 | Unity and cFS disagree on the SimLink format — rebuild both from the same commit. |
-| `NAV: translation filter initialised from LIDAR at range X m` | NAV 9 | First LIDAR fix (or after `nav-reset`). Relative nav becomes VALID a few seconds later, once the velocity estimate has converged. |
+| `SIM_IO: rejected N-byte frame (bad ...)` | 6 | The sim and cFS disagree on the SimLink format — rebuild both (`sim/build.sh`, cFS `make native_std.install`) from the same commit. |
+| `NAV: translation filter initialised from LIDAR at range X m` | NAV 9 | First LIDAR fix (or after `nav-reset`); NAV can also initialise from relative GPS. Relative nav becomes VALID a few seconds later, once the velocity estimate has converged. |
 | `NAV: relative nav VALID / INVALID …` | NAV 11 | Whether GNC may steer on NAV's position and velocity. INVALID = translation coasts (attitude is still held). |
-| `NAV: filter disagreed with LIDAR … re-initialised` | NAV 10 | 10 LIDAR fixes in a row failed the innovation gate, so NAV trusted the sensor again. Expected once after a scenario reset (Backspace). |
+| `NAV: filter disagreed with LIDAR … re-initialised` | NAV 10 | 10 LIDAR fixes in a row failed the innovation gate, so NAV trusted the sensor again. Should not happen in a nominal run; look for a sensor fault or a bad ISS broadcast. |
 | `NAV: LIDAR tracking / lost the target port` | NAV 13 | Target port entered or left the LIDAR's field of view or range (0.3–250 m). Inside 0.3 m NAV dead-reckons on the IMU. |
 | `GNC_APP: NAV relative solution NOT usable — translation coasts` | 30 | GNC's side of NAV 11. Its `usable` partner follows when NAV recovers. |
-| `GNC_APP: CREW MANUAL TAKEOVER (hand controller)` | 29 | A hand-controller key was pressed; GNC is flying the sticks (MANUAL) until GO. |
+| `GNC_APP: CREW MANUAL TAKEOVER (hand controller)` | 29 | A hand-controller key was pressed in the viewer; GNC is flying the sticks (MANUAL) until GO. |
 | `GNC_APP: sim link restored at Seq N after N s` | 28 | SIM_STATEs are flowing again after a gap. Guidance stays however FDIR left it. |
 | `SC 73: RTS Number 001 Started` … `LC 28: Set LC state command: new state = 1` | — | Boot: fault protection armed. If these are missing, FDIR is off. |
 | `LC 1000: GNC sim link loss: ABORT : AP = 0 …` | LC 1000 | Fault protection saw ≥ 2 s of sim silence and started RTS 2 (GNC ABORT). |
@@ -229,7 +269,7 @@ cFS watches for two faults on its own. The response is the same command you woul
 
 | Fault | Detected when | Automatic response |
 |-------|---------------|--------------------|
-| Sim link loss | No SIM_STATE for 2 s while not docked and not already aborted (fires about 4 s after Unity stops) | **ABORT** |
+| Sim link loss | No SIM_STATE for 2 s while not docked and not already aborted (fires about 4 s after the sim stops) | **ABORT** |
 | Axial thruster under-delivery | During APPROACH, 3 cycles in a row where the accelerometer measures less than half the Δv the axial burns should have given | **HOLD** |
 | Navigation lost on approach | During APPROACH, NAV's relative solution unusable for 10 cycles (2 s) in a row | **ABORT** |
 | LIDAR disagreeing on approach | During APPROACH, 5 LIDAR fixes in a row rejected by NAV's innovation gate | **HOLD** |
@@ -238,7 +278,7 @@ cFS watches for two faults on its own. The response is the same command you woul
 
 Every ABORT, automatic or yours, is now an active **collision-avoidance manoeuvre** (DEPART on the console): the vehicle backs away along the docking axis and only then coasts. Watch the FDIR panel's *Free drift: closest approach*. It's GNC's prediction of how close the port would come if every thruster stopped now, and the retreat continues until it reads 10 m or more.
 
-After an automatic response, recover the way you would from your own ABORT or HOLD (fix the cause, then `go`), **and** send `python3 gnc_cmd.py rearm`. A response only fires once until it is re-armed. The ground console's FDIR panel shows each response as `ACTIVE` (armed) or `PASSIVE` (fired, needs re-arm). Pausing Unity for more than a few seconds while guidance is active counts as link loss by design. Expect an ABORT when you unpause.
+After an automatic response, recover the way you would from your own ABORT or HOLD (fix the cause, then `go`), **and** send `python3 gnc_cmd.py rearm`. A response only fires once until it is re-armed. The ground console's FDIR panel shows each response as `ACTIVE` (armed) or `PASSIVE` (fired, needs re-arm). Stopping or freezing the sim for more than a few seconds while guidance is active counts as link loss by design. Expect an ABORT when it resumes.
 
 How it works and how to change it: Docs/DEV_REFERENCE.md, *Fault Protection*.
 
@@ -246,12 +286,14 @@ How it works and how to change it: Docs/DEV_REFERENCE.md, *Fault Protection*.
 
 ## Navigation
 
-Since realism phase 4, cFS does its own navigation. Unity sends raw sensor readings (gyro, accelerometer Δv, star tracker, LIDAR range and bearing to the target port, capture switch) and the cFS **NAV** app estimates where the docking port is. Two consequences for flying:
+cFS does its own navigation. The sim sends raw sensor readings (gyro, accelerometer Δv, two-head star tracker, LIDAR range/bearing/pose, GPS, the ISS state broadcast, mechanism switches) and the cFS **NAV** app works out everything else, starting with where LVLH is: it builds the LVLH frame from the ISS's broadcast state vector. Consequences for flying:
 
-- **After pressing Play, GNC needs a few seconds.** NAV initialises from the first LIDAR fix and reports relative nav VALID once its velocity estimate has converged (about 2–6 s, longer from far away). Until then the ground console's NAV panel reads `CONVERGING`, and a GO only holds attitude.
-- **The HUD and the ground console can differ slightly.** The Unity HUD shows truth. The ground console shows what flight software believes: millimetres apart up close, a centimetre or two at 40 m.
+- **GNC needs a few seconds after start.** NAV initialises attitude from the star tracker and position from the first LIDAR fix, and reports relative nav VALID once its velocity estimate has converged (a few seconds at 25 m). Until then a GO only holds attitude.
+- **The viewer shows both sides.** Its truth column is the simulation; its flight-software column is what NAV believes. They agree to 1–3 cm on approach.
+- **Star tracker heads get blinded.** Depending on where the station is in its orbit, the Sun can fall inside a head's 26° exclusion cone. The sensor switches heads; if both are blind, NAV carries attitude on the gyro with its estimated bias. The viewer shows which head is in use.
+- **After capture** the LIDAR is inside its 0.3 m minimum range, so NAV falls back to relative GPS and goes invalid. That's expected once docked.
 
-The ground console's NAV panel shows whether relative nav is valid, the position, velocity and attitude uncertainty (σ), how many LIDAR fixes were used or rejected, how far off the last one was (innovation, in σ; under about 3 is normal), and NAV's running estimate of the gyro and accelerometer biases. The Unity defaults are about 0.3–0.4 °/h and 2–3 µg per axis; NAV's numbers should drift toward those over a few minutes. To test degraded modes, tick the *Fault injection* boxes on the `ChaserSensors` component (added to the UdpTelemetrySender object at runtime) in Play mode.
+The ground console's NAV panel shows validity, the σ's, LIDAR fixes used/rejected, the last innovation (under about 3 σ is normal), and NAV's bias estimates. The sim's true biases are about 0.3–0.4 °/h and 2–3 µg; NAV's estimates drift toward them over a few minutes. To test degraded modes, fail a sensor in the running sim (see [Fault injection](#fault-injection)).
 
 ---
 
@@ -265,65 +307,50 @@ python3 tools/fdr_decode.py build-native_std/exe/cpu1/cf/fdr_gnc00000001.dat
 # -> .gnc_state.csv, .nav_solution.csv, .thruster_cmd.csv, .gnc_hk.csv, .nav_hk.csv  (fdr_evs -> .events.txt)
 ```
 
+- **Simulation truth** goes to `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (Trick binary recording at 5 Hz: port-to-port state, attitude errors, RCS forces, sensor readings, ISS controller, propellant, link status). Read it with `tools/trk.py` (list channels, or dump chosen channels as CSV), or in Python with `from trk import read_trk`. `tools/run_summary.py <sim log>` prints a one-line JSON verdict for a run.
+
 ---
 
-## Keyboard Controls (Unity)
+## Testing
 
-The flight keys are the **crew hand controllers**. They don't fire thrusters directly: every GNC cycle Unity sends the stick state to cFS, and pressing any of them hands control to the crew (GNC → **MANUAL**) from any undocked phase, even before GO. Translation keys are an acceleration command. Rotation keys are a rate command with **rate hold**: when you let go, flight software damps the rotation to zero. Send `GO` to hand control back to the autopilot. Manual flight requires cFS to be running.
+| Test | Command | Takes |
+|---|---|---|
+| SimLink smoke test (cFS + Python world stand-in, 13 FDIR / mode scenarios) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
+| Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | ~1 min |
+| Monte Carlo | `tools/monte_carlo.sh 1 20` | ~1 min per case |
+| Profiling (Trick per-job timing) | `tools/closed_loop.sh RUN_profile 1100`, then read `RUN_profile/log_frame_userjobs_main.trk` | ~1 min |
 
-| Key | Action |
-|-----|--------|
-| W / S | THC forward / back (+Z / −Z) |
-| A / D | THC left / right (−X / +X) |
-| Space | THC up (+Y) |
-| Ctrl | THC down (−Y) |
-| R / F | RHC pitch up / down |
-| E / Q | RHC yaw right / left |
-| Z / X | RHC roll CW / CCW |
-| T | Toggle force suppression (debug) |
-| H | Toggle legacy Unity rate damping (inactive while cFS is connected) |
-| Backspace | Reset scenario (zeroes velocities, returns to start position) |
-| 1 / 2 / 3 / 4 | Switch camera (nose/docking, ISS cam A/B, chase cam) |
-| Arrow keys | Articulate active camera |
-| Enter | Center camera |
-| `` ` `` (backtick) | Toggle single-thruster test mode (bench test, bypasses cFS) |
-| F8 | Run the thruster hardware bench test (run with cFS stopped) |
+`closed_loop.sh` exits 0 when GNC reports DOCKED, 2 on an ABORT, 1 on a timeout. Monte Carlo results land in `run_logs/mc_<stamp>/results.jsonl`, with each case's logs and truth recording beside it.
 
 ---
 
 ## Troubleshooting
 
-### Unity never logs "lock-step ENGAGED" after pressing Play
+### The sim never prints "lock-step engaged"
+It is holding at t = 0, resending its first frame until cFS answers (`SimLinkBridge: still waiting for cFS`).
+1. Is cFS up? Its log should show `SIM_IO: listening for SimLink frames on port 5005`.
+2. Is the container mapping port 5005? `docker ps` should show `0.0.0.0:5005->5005/udp`.
+3. Look for `SIM_IO: rejected ... frame` in the cFS log: the two sides were built from different SimLink versions. Rebuild both.
+4. Is something else bound to UDP 5006 on the Mac (an older sim)? `lsof -nP -iUDP:5006`.
 
-1. Check that Unity is playing **Scene2** (not SampleScene).
-2. Check that port 5005 is not blocked — another cFS instance or process may hold the port. Run `docker rm -f cfs-dev` and restart.
-3. Look for `SIM_IO: rejected ... frame` or `rx error` in the EVS log. A rejected frame means the Unity and cFS builds disagree on the SimLink version.
-4. Check that `UdpTelemetrySender.cs` has the correct destination IP (`127.0.0.1`) and port (`5005`) in the Unity Inspector.
+### The sim won't start: "Could not bind ... 7777" or 5006
+An earlier simulation is still running. `pkill -f "S_main_.*exe"` (the closed-loop and Monte Carlo scripts do this for you).
+
+### Settings in the input file seem to have no effect, or recorded values look like another variable
+Trick's generated member offsets are stale after a header change. Run `sim/build.sh --clean`. (`sim/build.sh` normally detects this itself.)
+
+### Docker Desktop stops responding during the cFS build
+It happened once on this Intel Mac with the full unit-test build: the engine returned HTTP 500 afterwards. Quit Docker Desktop completely, start it again, and rerun.
 
 ### Commands not reaching cFS
+1. Is cFS running? The container must be up with port 1234 mapped.
+2. Send `python3 gnc_cmd.py noop` and look for `GNC_APP: NOOP` in the EVS log.
 
-1. Confirm the container is running: `docker ps` should show `cfs-dev`.
-2. Confirm port 1234 is mapped: `docker port cfs-dev` should show `1234/udp -> 0.0.0.0:1234`.
-3. Send a NOOP and check EVS: `python3 gnc_cmd.py noop`. If you see EID 12 in the log, the link is up.
-4. If using a firewall, allow UDP on port 1234 from localhost.
+### No telemetry in the console
+The console sends the TO_LAB enable once at start. If cFS started later, press `t` on the console (or restart it). `run-mac.sh` resends it until telemetry flows.
 
-### cFS → Unity commands not reaching Unity
+### The viewer says "Waiting for the simulation"
+The console's viewer bridge can't reach the Trick variable server on port 7777. Is the sim running? It reconnects by itself every two seconds.
 
-1. Check the `SIM_IO initialized ... tx host.docker.internal:5006` event. A `cannot resolve` error means DNS resolution of `host.docker.internal` failed — restart Docker Desktop.
-2. Check that `UdpCommandReceiver.cs` is attached to a GameObject in the scene and has `rcsModel` assigned in the Inspector.
-3. Confirm port 5006 is open in the Unity script (`listenPort = 5006`).
-
-### Vehicle oscillates / overshoots after GO
-
-The GNC gains (`AxialKp`, `LatKp`, etc.) and mass properties (`VehicleMass`, `Inertia_kgm2`) live in `GNC_ParamTbl_t` (`gnc_param_tbl.c`). Thrust and thruster geometry live in the RCS table (`rcs_thr_tbl.c`). They are flight software's *model* of the vehicle. Small differences from the Unity scene are absorbed by the closed loop, but large ones (for example, after moving thrusters) should be fixed: regenerate the RCS table with RCSModel's "Log cFS thruster table" context menu and rebuild, or uplink a corrected table image to a running system.
-
-### Rebuilding after a code change
-
-Inside the container:
-```bash
-make native_std.install
-cd /build-native_std/exe/cpu1
-./core-cpu1
-```
-
-You do not need to restart the container or re-run `./cfs-dev.sh` between rebuilds.
+### Vehicle behaves differently from its tables
+Flight software's model of the vehicle (`gnc_param_tbl.c`, `rcs_thr_tbl.c`, `nav_cfg_tbl.c`) is deliberately separate from the sim's as-built values (`sim/SIM_rpod/Modified_data/geometry.py`, `hardware.py`). Small differences are realistic and absorbed by the closed loop. After deliberately changing the vehicle (moving a thruster, a new port location), update both, then rebuild cFS (or uplink a new table image).

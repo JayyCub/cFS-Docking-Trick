@@ -6,24 +6,25 @@ Offline working guide for the navigation and autopilot subsystem. Covers every f
 
 ## Quick Orientation
 
-The autopilot is split across two codebases that talk over UDP:
+The system is split across two codebases that talk over UDP:
 
 ```
-Unity (Mac)                                  cFS (Docker)
+NASA Trick + JEOD (Mac, sim/)                cFS (Docker)
 ───────────────────────────────────          ─────────────────────────────────
-ChaserSensors.cs → IMU, star tracker, LIDAR  sim_io       → SimLink UDP ⇄ Software Bus
-VehicleState.cs  → Rigidbody wrapper         nav          → Kalman filter: sensors → nav solution
-RCSModel.cs      → 16 thruster valves        gnc_app.c    → SelectPhase(), ComputeControl()
-HandController.cs→ crew sticks (keyboard)    rcs          → allocation + PWM (thruster table)
-ClohessyWiltshire.cs → orbital drift         *_tbl.h      → geometry, gains, mass, thruster table
-RelativeNav.cs   → TRUTH (HUD, capture only)
+JEOD dynamics → ISS, Dragon, capture ring    sim_io       → SimLink UDP ⇄ Software Bus
+ChaserSensors → IMU, star tracker, LIDAR,    nav          → LVLH from ISS broadcast, MEKF,
+                GPS, ISS broadcast                          Kalman filter → nav solution
+DracoRcs      → 16 thruster valves           gnc_app.c    → SelectPhase(), ComputeControl()
+DockingMechanism → ring, latches, hooks      rcs          → allocation + PWM (thruster table)
+IssAttitudeControl → CMG attitude hold       *_tbl.h/.c   → geometry, gains, mass, thruster table
+RpodTruth     → TRUTH (viewer, logs only)
                       ←──────────────────────────────────
-                         SIM_STATE (port 5005, every 0.2 s sim time, 116 B, raw sensors)
+                         SIM_STATE (port 5005, every 0.2 s sim time, 260 B, raw sensors)
                       ──────────────────────────────────→
                          THRUSTER_CMD (port 5006, answers each SIM_STATE — lock-step, 100 B)
 ```
 
-**Each SIM_STATE (5 Hz of sim time, lock-step with Unity's 50 Hz physics) runs one chain on the Software Bus: `nav` turns the raw sensor readings into a navigation solution, then GNC runs once on that solution. `GNC_APP_ComputeControl()` outputs the impulse it wants this cycle: P = m·Δv and L = I·Δω, body frame. The cFS `rcs` app allocates that across the thrusters with NNLS over its thruster table and converts it to per-valve on-times, honoring the minimum impulse bit and the per-cycle maximum. Unity just opens each valve for its on-time at full thrust. See [SIMLINK_ICD.md](SIMLINK_ICD.md) and [RCS_THRUSTER_REFERENCE.md](RCS_THRUSTER_REFERENCE.md).**
+**Each SIM_STATE (5 Hz of sim time; JEOD integrates at 200 Hz in between) runs one chain on the Software Bus: `nav` turns the raw sensor readings into a navigation solution, then GNC runs once on that solution. `GNC_APP_ComputeControl()` outputs the impulse it wants this cycle: P = m·Δv and L = I·Δω, body frame. The cFS `rcs` app allocates that across the thrusters with NNLS over its thruster table and converts it to per-valve on-times, honoring the minimum impulse bit and the per-cycle maximum. The sim's Draco model opens each valve for its on-time. See [SIMLINK_ICD.md](SIMLINK_ICD.md) and [RCS_THRUSTER_REFERENCE.md](RCS_THRUSTER_REFERENCE.md).**
 
 ---
 
@@ -34,8 +35,8 @@ RelativeNav.cs   → TRUTH (HUD, capture only)
 | File | What it does | Edit when |
 |------|-------------|-----------|
 | `cFS/apps/gnc_app/fsw/src/gnc_app.c` | Phase state machine, control law, wakeup handler | Adding phases, changing guidance logic |
-| `cFS/apps/sim_io/` | Device I/O app — owns the Unity sockets, SimLink framing, lock-step `SIM_STATE`/`THRUSTER_CMD` SB messages | Changing packet format or network topology (see `Docs/SIMLINK_ICD.md`) |
-| `cFS/apps/nav/` | Navigation — attitude MEKF (gyro + bias, star tracker, LIDAR pose) and a 9-state CW Kalman filter (IMU-propagated with accelerometer bias, LIDAR-updated), docking-frame port position/velocity, quaternion attitude error; geometry + sensor model in `nav_cfg_tbl.c`. `nav_filter.c` is cFE-free, with a stand-alone harness in `unit-test/` | Changing sensors, the estimator, or vehicle/port geometry |
+| `cFS/apps/sim_io/` | Device I/O app — owns the SimLink sockets, SimLink framing, lock-step `SIM_STATE`/`THRUSTER_CMD` SB messages | Changing packet format or network topology (see `Docs/SIMLINK_ICD.md`) |
+| `cFS/apps/nav/` | Navigation — attitude MEKF (gyro + bias, star tracker, LIDAR pose) and a 9-state CW Kalman filter (IMU-propagated with accelerometer bias, LIDAR-updated), docking-frame port position/velocity, quaternion attitude error; geometry + sensor model in `nav_cfg_tbl.c`. `nav_filter.c` is cFE-free. Builds LVLH from the ISS broadcast; attitude is estimated inertially | Changing sensors, the estimator, or vehicle/port geometry |
 | `cFS/apps/rcs/` | RCS manager — NNLS thruster allocation + PWM (min impulse bit, per-cycle max, saturation scaling) from `rcs_thr_tbl.c` | Changing thruster geometry, thrust, pulse limits, or the allocation algorithm |
 | `cFS/apps/gnc_app/fsw/src/gnc_app.h` | Internal enums, structs, constants, event IDs, prototypes | Adding new state or event IDs |
 | `cFS/apps/gnc_app/fsw/inc/gnc_app_msg.h` | Public interface: command codes, HK and per-cycle STATE packets (size-asserted) | Adding a telemetry field or command (then update LC tables / ground tools that read it) |
@@ -43,22 +44,25 @@ RelativeNav.cs   → TRUTH (HUD, capture only)
 | `cFS/apps/gnc_app/fsw/inc/gnc_app_tbl.h` | `GNC_ParamTbl_t` — tunable gains, mass properties, `LatVelAtPort` | Adding new gains you want in the table |
 | `cFS/apps/gnc_app/fsw/tables/gnc_param_tbl.c` | Default values for the gain table | Changing defaults at compile time |
 
-### Unity Side (C#)
+### Simulation Side (Trick / JEOD, C++ and Python)
 
 | File | What it does | Edit when |
 |------|-------------|-----------|
-| `cFS_DockingSim/Assets/ChaserSensors.cs` | Sensor hardware: gyro, accelerometer Δv, star tracker, LIDAR, capture switch, with noise and fault injection; "Log cFS NAV table" context menu (Play mode) regenerates `nav_cfg_tbl.c` geometry. Added at runtime by `UdpTelemetrySender` | Changing a sensor, its noise or mounting |
-| `cFS_DockingSim/Assets/RelativeNav.cs` | **Truth** range, closing speed, lateral offset, attitude errors — HUD, `DockingDetector` and truth log only; flight software never sees it | Changing what the HUD shows or the capture check |
-| `cFS_DockingSim/Assets/RCSModel.cs` | Thruster valve hardware: `SetThrusterOnTimes()` opens each valve for its cFS on-time at full thrust; "Log cFS thruster table" context menu regenerates `rcs_thr_tbl.c` | Changing thruster layout or thrust |
-| `cFS_DockingSim/Assets/HandController.cs` | Crew hand controllers (keyboard) → `Thc`/`Rhc` in every SIM_STATE; GNC flies them in MANUAL | Changing manual-flight inputs |
-| `cFS_DockingSim/Assets/VehicleState.cs` | Rigidbody wrapper — mass set directly on Rigidbody; inertia auto-computed from mass + shape | Changing vehicle physical properties |
-| `cFS_DockingSim/Assets/ClohessyWiltshire.cs` | Applies orbital differential gravity every FixedUpdate | Changing mean motion or orbital altitude |
-| `cFS_DockingSim/Assets/ApproachCorridor.cs` | 15° cone; `inCorridor` flag, `corridorAngle` | Changing approach geometry |
-| `cFS_DockingSim/Assets/DockingDetector.cs` | Latches `isDocked` when 4 thresholds met; fires `onDock` event | Changing docking contact thresholds |
-| `cFS_DockingSim/Assets/RateDamping.cs` | Proportional rate-null controller (H key toggle); suppressed when cFS has authority | Changing attitude hold behavior |
-| `cFS_DockingSim/Assets/ThrusterDiagnostic.cs` | F8 hardware bench test: fires thruster groups and single thrusters, logs measured vs geometry-predicted ΔV/Δω | Suspected dead/mis-canted thruster |
-| `cFS_DockingSim/Assets/UdpTelemetrySender.cs` | Lock-step master: samples `ChaserSensors` + hand controllers into `SIM_STATE` each GNC cycle, waits for the answer | Cycle rate, lock-step behaviour |
-| `cFS_DockingSim/Assets/UdpCommandReceiver.cs` | Validates `THRUSTER_CMD` frames; applies them via `RCSModel.SetThrusterOnTimes()` | Changing command format or timeout |
+| `sim/SIM_rpod/S_define` | Sim objects (JEOD environment, ISS, Dragon, ring, propellant, hardware, contact, docking), job rates and ordering, force collection | Adding a model, changing rates or job order |
+| `sim/SIM_rpod/Modified_data/geometry.py` | As-built geometry: mass properties, thrusters, sensor mounts, ports, docking interface, hulls, start pose, ISS orbit. Also served to the viewer | Changing the vehicles or the scenario |
+| `sim/SIM_rpod/Modified_data/hardware.py` | Sensor specs, RCS dispersions, ISS controller gains, SimLink endpoint | Changing a sensor, its noise or mounting |
+| `sim/SIM_rpod/Modified_data/docking.py` | Ring body, contact materials and stiffness, mechanism gains, latch windows, sequencing | Changing the docking system |
+| `sim/SIM_rpod/Modified_data/time_environment.py` | Epoch, time scales, gravity degree, atmosphere, integrator | Changing the environment |
+| `sim/SIM_rpod/Modified_data/dispersions.py` | Monte Carlo dispersions (`RPOD_SEED`) | Changing what the Monte Carlo varies |
+| `sim/models/rpod/sensors/` | `ChaserSensors`: gyro, accelerometer (lever arm), two-head star tracker, LIDAR, GPS, ISS broadcast, fault switches | Changing a sensor model |
+| `sim/models/rpod/rcs/` | `DracoRcs`: valve timing, rise/tail-off, unit errors, step-average force/torque, propellant flow | Changing thruster hardware behaviour |
+| `sim/models/rpod/docking/` | `DockingMechanism`: attenuators, latches, retraction, hard-mate attach, contact enable | Changing the capture sequence |
+| `sim/models/rpod/iss/` | `IssAttitudeControl`: equilibrium-attitude CMG hold, desaturation | Changing ISS attitude behaviour |
+| `sim/models/rpod/simlink/` | `SimLinkBridge`: SIM_STATE packing, lock-step, timeouts | Changing lock-step behaviour |
+| `sim/models/rpod/truth/` | `RpodTruth`: port-to-port truth, LVLH poses, Sun direction — viewer and logs only; flight software never sees it | Changing what the viewer or recorder shows |
+| `viewer/`, `viewer_bridge.py` | three.js view and its variable-server feed; `viewer/model_align.js` places the models | Changing the 3D view |
+
+After editing anything under `sim/`, run `sim/build.sh` (it cleans by itself when a header changed). Input-file changes need no rebuild.
 
 ---
 
@@ -196,7 +200,7 @@ ends (→ IDLE) when delivered ≥ CamDeltaV_ms and the drift is safe (or NAV ca
 
 **Passive safety** (`GNC_APP_DriftSafeRange`): every cycle GNC propagates NAV's CoM state with the closed-form Clohessy-Wiltshire (Hill) solution, attitude held. It reports the closest the port would come to the target port between `PassiveSafeStart_s` (120 s) and `PassiveSafeHorizon_s` (one orbit) if all thrusters stopped now. This goes out as STATE `DriftSafeRange_m`, and it's "safe" at ≥ `PassiveSafeRange_m`.
 
-**MANUAL — crew hand controllers** (`HandController.cs` → `Thc`/`Rhc` in SIM_STATE)
+**MANUAL — crew hand controllers** (viewer keys → sim → `Thc`/`Rhc` in SIM_STATE)
 
 ```
 Δv = Thc × ManualAccel_mss × dt                  (translation: acceleration command)
@@ -212,9 +216,9 @@ Any stick deflection over 0.5 enters MANUAL from any undocked phase, including I
 
 The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SIMLINK_ICD.md](SIMLINK_ICD.md)**. Short version:
 
-- Unity sends a 132-byte `SIM_STATE` frame (raw sensor readings + crew hand controllers + capture switch) to port 5005 once per GNC cycle (0.2 s of sim time), then holds that physics step.
-- cFS `sim_io` validates the frame and publishes it on the Software Bus. `nav` publishes a navigation solution; `gnc_app` runs one cycle on it and publishes an impulse request; `rcs` allocates it and publishes `THRUSTER_CMD` (valve on-times); `sim_io` frames that back to Unity on port 5006 with the same Seq.
-- Unity applies the command in the same physics step and continues. With no answer within 500 ms it drops to free-running, and it re-engages automatically.
+- The sim sends a 260-byte `SIM_STATE` frame (raw sensor readings, GPS, ISS broadcast, hand controllers, mechanism switches) to port 5005 once per GNC cycle (0.2 s of sim time), then waits.
+- cFS `sim_io` validates the frame and publishes it on the Software Bus. `nav` publishes a navigation solution; `gnc_app` runs one cycle on it and publishes an impulse request; `rcs` allocates it and publishes `THRUSTER_CMD` (valve on-times); `sim_io` frames that back to the sim on port 5006 with the same Seq.
+- The sim opens the valves and JEOD integrates the next 0.2 s. With no answer within 500 ms the sim closes the valves, free-runs, and re-engages automatically.
 - If no command arrives for 3 s, `UdpCommandReceiver` clears cFS authority and zeros the thrusters.
 
 ---
@@ -256,13 +260,13 @@ Fault thresholds (sim link loss after 2 s, 3-cycle axial under-delivery) are not
 
 ## Navigation State Available to the GNC
 
-Flight software navigates for itself (realism phase 4). Unity's `ChaserSensors` sends raw readings; the cFS `nav` app estimates the state each cycle and publishes `NAV_SOLUTION` (`nav_msg.h`):
+Flight software navigates for itself. The sim's `ChaserSensors` sends raw readings, and NAV builds LVLH from the ISS broadcast; the cFS `nav` app estimates the state each cycle and publishes `NAV_SOLUTION` (`nav_msg.h`):
 
 | Group | Source | Fields |
 |-------|--------|--------|
-| Attitude | MEKF: bias-corrected gyro propagation, star tracker and LIDAR-pose updates; valid while its σ ≤ `MaxAttSigma_rad` | `AttQuat_L`, `AttErr_B` (rotation vector to the docking attitude, from the table's `DockedQuat_TP`), `AttSigma_rad` |
-| Rates | gyro minus the estimated bias | `AngRate_B` |
-| Translation | 9-state Kalman filter in LVLH: CW dynamics + bias-corrected IMU Δv, LIDAR position fixes; states r, v, accelerometer bias | `CmPos_L`, `CmVel_L` (chaser CoM − ISS reference), `ConsecRpsRejects` |
+| Attitude | Inertial MEKF: bias-corrected gyro propagation, star tracker and LIDAR-pose updates; reported in LVLH; valid while its σ ≤ `MaxAttSigma_rad` | `AttQuat_L`, `AttErr_B` (rotation vector to the docking attitude, from the table's `DockedQuat_TP`), `AttSigma_rad` |
+| Rates | gyro minus the estimated bias minus the LVLH rate (rate relative to LVLH) | `AngRate_B` |
+| Translation | 9-state Kalman filter in LVLH: CW dynamics + bias-corrected IMU Δv, LIDAR position fixes; states r, v, accelerometer bias; relative GPS when no LIDAR | `CmPos_L`, `CmVel_L` (chaser CoM − ISS CoM), `ConsecRpsRejects` |
 | Docking port | filter + attitude + table geometry, docking frame D | `PortPos_D`, `PortVel_D` (v_cm + ω×r), `Range_m`, `ClosingSpeed_ms`, `LateralOffset_m` |
 | Health | covariance and gates | `Status` (`NAV_STATUS_*`), `PosSigma_m`, `VelSigma_ms` |
 
@@ -274,23 +278,25 @@ GNC builds its per-cycle input (`GNC_APP_Input_t`) from that, plus the hand cont
 - `DeltaV_B` (IMU) for the actuator-health check
 - `NAV_STATUS_RELNAV_VALID`: while it is clear, translation coasts and phase gates hold; attitude control continues on the star tracker and gyro
 
-The truth equivalents (`RelativeNav.cs`) still drive the Unity HUD and the capture check, so the HUD and the ground console can disagree by the navigation error.
+The truth equivalents (`RpodTruth` in the sim) drive the viewer's truth column and the recorded truth, so the two HUD columns disagree by the navigation error.
 
 ---
 
 ## Key Coupling Constraints
 
-The Unity scene is the real hardware and cFS tables are flight software's model of it, so most values no longer have to match exactly. A difference is a realistic modeling error that the closed loop absorbs, not a silent bug. The rows marked **must match** are interface definitions, and a mismatch breaks the link.
+The sim's vehicle models are the real hardware and cFS tables are flight software's model of it, so most values don't have to match exactly. A difference is a realistic modeling error that the closed loop absorbs, not a silent bug. The rows marked **must match** are interface definitions, and a mismatch breaks the link.
 
-| Value | cFS location | Unity location | |
+| Value | cFS location | Sim location | |
 |-------|-------------|----------------|--|
-| SimLink frame layouts | `simlink_icd.h` (sim_io), static-asserted sizes | `SimLinkProtocol.cs` | **must match** |
-| Thruster count / index order (16, T00–T15) | `RCS_ThrTbl` rows | `RCSModel.thrusterTransforms` order | **must match** |
-| Thruster geometry | `rcs_thr_tbl.c` | thruster transforms + CoM override | model (regenerate via context menu) |
-| Thrust 400 N | `RCS_ThrTbl.Thrust_N` | `RCSModel.thrusterForce` | model |
-| Mass 12000 kg / inertia (48000, 48000, 24000) kg·m² | `ParamTbl.VehicleMass`, `Inertia_kgm2` | Rigidbody mass; `VehicleState` shape | model |
-| Mean motion 0.00113 rad/s | `GNC_CW_MEAN_MOTION` in `gnc_app.h` | `ClohessyWiltshire.meanMotion` | model |
-| Approach corridor half-angle 15° | `ParamTbl.ConeHalfAngle_deg` | `ApproachCorridor.coneHalfAngle` | model |
+| SimLink frame layouts | `simlink_icd.h` (sim_io), static-asserted | the same header, compiled into `SimLinkBridge` | **one definition** |
+| Thruster count / index order (16, T00–T15) | `RCS_ThrTbl` rows | `DRACO` list in `geometry.py` | **must match** |
+| Frames (right-handed body, NASA LVLH, ISS structural) | NAV / GNC code, tables | JEOD and `geometry.py` | **must match** |
+| Thruster geometry | `rcs_thr_tbl.c` (relative to the CoM FSW believes) | `DRACO` (structural) + per-unit errors | model |
+| Thrust 400 N | `RCS_ThrTbl.Thrust_N` | `hw.rcs.thrust_N` (± 2 % per unit) | model |
+| Mass 12000 kg / inertia (48000, 48000, 24000) kg·m² | `ParamTbl.VehicleMass`, `Inertia_kgm2` | dry + propellant bodies in `geometry.py`; changes as propellant burns | model |
+| ISS port position / axes | `nav_cfg_tbl.c` (relative to ISS CoM) | `ISS_PORT_POS`, `ISS_PORT_T`, `ISS_CM` | model |
+| Mean motion | broadcast-derived in NAV; `GNC_CW_MEAN_MOTION` in `gnc_app.h` for the feed-forward | the actual orbit | model |
+| Approach corridor half-angle 15° | `ParamTbl.ConeHalfAngle_deg` | viewer drawing only | model |
 
 ---
 
@@ -315,7 +321,7 @@ GNC measures, LC decides, SC responds. GNC publishes what it observes (`TlmStale
 | 4 | Ground (`gnc_cmd.py rearm`, console **RE-ARM FDIR**) | LC SET_AP_STATE(all, ACTIVE) |
 
 - **Re-arm after every response.** A fired actionpoint goes PASSIVE so a persisting fault can't restart its RTS every sample. That also means a second fault goes unanswered until you run RTS 4.
-- **Link-loss latency is about 4 s**, not 2 s. The watchpoint trips at 2 s of silence, and the 1 Hz LC sample and the SC wakeup each add up to about 1 s. In lock-step this doesn't matter physically: a silent Unity is either paused (physics stopped) or free-running with the valves closed. The abort only keeps guidance from resuming on its own.
+- **Link-loss latency is about 4 s**, not 2 s. The watchpoint trips at 2 s of silence, and the 1 Hz LC sample and the SC wakeup each add up to about 1 s. In lock-step this doesn't matter physically: a silent sim is either stopped (dynamics frozen) or free-running with the valves closed. The abort only keeps guidance from resuming on its own.
 - **Files:** `lc_def_wdt.c` (watchpoints: packet, offset via `offsetof`, comparison), `lc_def_adt.c` (actionpoints: RPN, persistence, event text, RTS), `sc_rts001-004.c` (sequences; command checksums are computed at compile time because SC validates them). All of them are cpu1-only overrides: cpu2 shares the build but has no GNC.
 - **HS** (`hs_amt.c`) watches the execution counters of GNC_APP, RCS, SIM_IO, LC, SC and DS, and sends an event if one stops for 10 s. That catches a hung app, not a paused sim, because every app still wakes on its 1 Hz HK.
 
@@ -340,7 +346,7 @@ Edit `AxialKp`, `MaxCloseSpeed` (outer cap), and/or `MaxCloseSpeed_Inner` (inner
 2. Add transition logic in `GNC_APP_SelectPhase()` in `gnc_app.c`
 3. Add a case in `GNC_APP_ComputeControl()` to define the control law for that phase
 4. Add an EVS event ID and string for the phase transition in `gnc_app.h`
-5. Update the `PHASE_NAMES[]` array in `GNC_APP_ProcessSimState()` and the `GncPhase` doc comment in `UdpCommandReceiver.cs`
+5. Update the `PHASE_NAMES[]` array in `GNC_APP_ProcessSimState()` the `GncPhase` comment in `simlink_icd.h`, and `PHASES` in `viewer/viewer.js` and `tools/simlink_smoke.py`
 
 ### Add a new ground command
 
@@ -352,9 +358,9 @@ Edit `AxialKp`, `MaxCloseSpeed` (outer cap), and/or `MaxCloseSpeed_Inner` (inner
 ### Add a sensor reading to SIM_STATE
 
 1. Add the field to `SIMLINK_SimState_t` in `sim_io/fsw/inc/simlink_icd.h` and update its size `_Static_assert`
-2. Mirror it in `SimLinkProtocol.SimState` + `BuildSimStateFrame()` (same order), and produce it in `ChaserSensors.Sample()`
-3. Update `SimStateBytes` in `SimLinkProtocol.cs`, the `STATE` format in `tools/simlink_smoke.py` and the table in `Docs/SIMLINK_ICD.md` — SIM_IO rejects any frame whose size or CRC does not match
-4. Use it in `nav_filter.c` (`NAV_Step`); run the harness in `apps/nav/unit-test/` after changing the estimator
+2. Produce it in `ChaserSensors::sample()` and pack it in `SimLinkBridge::send_state()` (the sim compiles the same header, so the layout follows automatically); rebuild with `sim/build.sh`
+3. Update the `STATE` format in `tools/simlink_smoke.py` and the table in `Docs/SIMLINK_ICD.md` — SIM_IO rejects any frame whose size or CRC does not match
+4. Use it in `nav_filter.c` (`NAV_Step`); run the smoke test, then `tools/closed_loop.sh`
 
 ### Enable / retune autonomous hold waypoints
 
@@ -366,26 +372,19 @@ The feedforward is hardcoded in `GNC_APP_ComputeControl()` using `GNC_CW_MEAN_MO
 
 ### Run the docking Monte Carlo
 
-`cFS/apps/gnc_app/unit-test/dock_mc.c` flies the real `gnc_app.c`, `nav_filter.c` and `rcs_alloc.c` (with their default tables, cFE stubbed out) in closed loop against a 6-DOF truth model. Each run disperses the start pose and rates, sensor biases, thruster thrust and alignment, the true CoM, mass and inertia. Run it in the cfs-dev container from `cFS/` after any GNC, NAV or RCS change:
+`tools/monte_carlo.sh <first> <last>` flies the real cFS against the Trick/JEOD world once per seed, with `RPOD_SEED` dispersing the start pose, mass properties, orbit geometry and hardware errors (`Modified_data/dispersions.py`). Each case gets a JSON verdict in `run_logs/mc_<stamp>/results.jsonl` and a summary at the end. Run it after any GNC, NAV or RCS change. Trade studies: change a table value in cFS (or a sim parameter in `Modified_data/`), rebuild, and rerun the same seeds.
 
-```bash
-bash apps/gnc_app/unit-test/run_mc.sh build-native_std -- -n 200            # docking: capture rate + contact stats
-bash apps/gnc_app/unit-test/run_mc.sh build-native_std -- -n 100 -m abort   # ABORT at a random range: never hit the station
-bash apps/gnc_app/unit-test/run_mc.sh build-native_std -- -n 60 -p LatKp_Approach=0.02   # trade study on a gain
-bash apps/gnc_app/unit-test/run_mc.sh build-native_std -- -n 5 -v 2         # run 2 with GNC events printed
-```
+December 2026 (20 cases): 20/20 hard mates, no aborts; contact lateral 1.0 cm mean, 2.3 cm worst; propellant 19.7 kg mean.
 
-Phase 5 numbers (200 + 100 runs): 100 % capture; contact lateral 1.0 cm mean, 2.3 cm worst (limit 10); 11 kg propellant mean (19 kg before phase 5); 100 % of aborts clear of the station (68 % before, when ABORT just coasted).
+### Check the thruster hardware
 
-### Check the thruster hardware / regenerate the RCS table
-
-With cFS stopped, press **F8** in Unity to run `ThrusterDiagnostic.cs`. It fires each thruster group and each thruster alone, then logs measured vs geometry-predicted ΔV/Δω (`[DIAG]`, with a `*** MEASURED != PREDICTED ***` flag). After moving or re-canting thrusters, run RCSModel's **"Log cFS thruster table"** context-menu item and paste the rows into `cFS/apps/rcs/fsw/tables/rcs_thr_tbl.c`. There are no GNC acceleration constants to recalibrate any more.
+Each Draco's as-built errors are drawn at initialization: `hw.rcs.thrust_scale[i]` and `hw.rcs.dir_actual[i]` (read them with `tools/sim_set.py` while the sim runs). The truth recording logs `hw.rcs.force_struct` / `torque_struct` every cycle next to `hw.sensors.true_dv_B`, so delivered versus commanded impulse can be checked from `log_rpod.trk` with `tools/trk.py`. After moving or re-canting thrusters, change `DRACO` in `geometry.py` and the matching rows in `cFS/apps/rcs/fsw/tables/rcs_thr_tbl.c` (body frame relative to the CoM: subtract `DRAGON_DRY_CM`).
 
 ---
 
-## Scenario Reset (Unity)
+## Restarting a Scenario
 
-Press **Backspace** to reset the scenario. `ScenarioReset.cs` returns the chaser to its initial position/rotation and zeroes all velocities (and tells `ChaserSensors` not to report the teleport as an acceleration). NAV notices the jump: its LIDAR fixes fail the innovation gate for 2 s, then it re-initialises (event NAV 10) — or send `python3 gnc_cmd.py nav-reset` to do it at once. The cFS GNC phase is not reset — send `python3 gnc_cmd.py abort` then `go` if you want to restart from IDLE (this also re-arms both autonomous hold points). If an FDIR response fired during the run, also send `python3 gnc_cmd.py rearm`.
+Stop the sim and start it again (the dispersed start comes back with the same `RPOD_SEED`). cFS doesn't need restarting: SIM_IO counts the sequence restart, NAV re-initialises on the jump (event NAV 10), and GNC keeps its phase — send `python3 gnc_cmd.py abort` then `go` to start over from IDLE (this also re-arms both hold points), and `rearm` if an FDIR response fired.
 
 ---
 
@@ -451,11 +450,8 @@ cd /build-native_std/exe/cpu1 && ./core-cpu1
 # Mac terminal — send ground commands
 python3 gnc_cmd.py go
 
-# Unity: open cFS_DockingSim/ → Play → Scene2
-# Backspace: reset scenario
-# H: toggle rate damping
-# W/S/A/D/Space/Ctrl/R/F/E/Q/Z/X: manual thruster control
-# 1/2/3/4: switch camera
-# ` (backtick): single-thruster test mode
-# F8: automated thruster calibration diagnostic
+# Simulation (Mac)
+source env.sh && sim/build.sh
+cd sim/SIM_rpod && ./S_main_*.exe RUN_nominal/input.py   # or: ./run-mac.sh for everything
+# Viewer: http://localhost:8080/viewer/  (1-5 cameras, G geometry, WASD/RF + arrows/QE sticks)
 ```

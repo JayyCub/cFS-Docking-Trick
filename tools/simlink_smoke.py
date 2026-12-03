@@ -356,9 +356,11 @@ def wait_phase(L, phase, cycles, pace=0.0):
 
 
 def approach(L):
-    """Cycle until GNC reaches APPROACH (settle gate: 15 steady cycles)."""
+    """Cycle until GNC reaches APPROACH (settle gate: 15 steady cycles). 80 cycles
+    allows NAV to re-converge first when a previous step left a large velocity
+    reset (e.g. after step 10's no-NAV abort, which retreats at the full 0.3 m/s)."""
     c = None
-    for _ in range(40):
+    for _ in range(80):
         c = L.cycle()
         if c and c["phase"] == 2:
             return c

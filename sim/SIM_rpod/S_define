@@ -354,7 +354,7 @@ public:
     {
         P1 (DYNAMICS, "scheduled") mech.update(exec_get_sim_time(), DYNAMICS, dragon_body, ring_body, iss_body,
                                                contact_obj.ring_surface.contact_force, contact_obj.contact,
-                                               dyn_manager, mate_attach, ring_attach);
+                                               contact_obj.ring_surface, dyn_manager, mate_attach, ring_attach);
         P1 (DYNAMICS, "scheduled") publish_switches();
         P_DYN("derivative") mech.compute_forces(dragon_body, ring_body, iss_body);
     }
