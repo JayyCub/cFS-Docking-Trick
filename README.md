@@ -177,7 +177,7 @@ After a response fires, its actionpoint goes passive; `gnc_cmd.py rearm` arms th
 
 **Typical docking** (nominal case, closed loop): contact at 0.100 m/s, under 1 cm lateral and under 1° misalignment; soft capture on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. Navigation error against truth stays at 1–3 cm on the whole approach.
 
-**Monte Carlo** (20 dispersed cases): 20/20 hard-mated with no aborts; contact lateral miss 1.0 cm mean, 2.3 cm worst; misalignment 0.81° worst; propellant 19.7 kg mean, 22.5 kg worst.
+**Monte Carlo** (20 dispersed cases): 20/20 hard-mated with no aborts; contact lateral miss 1.1 cm mean, 1.9 cm worst; misalignment 0.92° worst; propellant 18.8 kg mean, 21.4 kg worst.
 
 ---
 
