@@ -116,6 +116,8 @@ public:
     /* Truth bookkeeping (for logging / plots) */
     double true_dv_B[3];        //!< trick_units(m/s) noiseless delta-v of the last cycle
     double true_range;          //!< trick_units(m)
+    double true_az;             //!< trick_units(rad)
+    double true_el;             //!< trick_units(rad)
 
     /* Draw biases etc. Call once, after configuration. */
     void initialize();

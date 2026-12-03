@@ -60,6 +60,8 @@ ChaserSensors::ChaserSensors()
       gps_time(0.0),
       iss_time(0.0),
       true_range(0.0),
+      true_az(0.0),
+      true_el(0.0),
       next_iss_bcast(-1.0e30),
       last_gps_t(-1.0e30),
       last_iss_t(-1.0e30),
@@ -258,6 +260,8 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
         mt_xv(rps_T_struct_sensor, los_B, los_S); // T_sensor_struct = T_struct_sensor^T
         const double range = v_mag(los_S);
         true_range = range;
+        true_az = std::atan2(los_S[0], los_S[2]);
+        true_el = (range > 0.0) ? std::asin(los_S[1] / range) : 0.0;
         const double off_axis = (range > 0.0) ? std::acos(std::max(-1.0, std::min(1.0, los_S[2] / range))) : M_PI;
 
         if(!rps_fail && range >= rps_range_min && range <= rps_range_max && off_axis <= rps_fov_half)

@@ -265,7 +265,7 @@ A small binary protocol with real-avionics framing. The full layout is in [Docs/
 | Model | Setting |
 |---|---|
 | Epoch and time scales | 2026-12-01 18:00 UTC; TAI, UTC (37 leap seconds), UT1, TT, GMST |
-| Earth gravity | GGM05C spherical harmonics, **8×8** on both vehicles (the usual prox-ops truncation; identical on both, so no artificial relative acceleration), with gravity gradient for the torque |
+| Earth gravity | GGM05C spherical harmonics, **8×8** on every body (the usual prox-ops truncation; identical on all, so no artificial relative acceleration or torque), with gravity gradient for the torque |
 | Third bodies | Sun and Moon point masses from the JPL DE ephemeris |
 | Earth orientation | Precession, nutation, sidereal rotation (RNP); polar motion off |
 | Atmosphere | MET (Marshall Engineering Thermosphere), F10.7 = 130, Ap = 15, co-rotating wind |
@@ -622,13 +622,28 @@ Testing happens in layers, from fast and narrow to slow and complete:
 
 ```mermaid
 flowchart BT
+    L0["⓪ World-model checks<br/>dynamics vs closed form, momentum, sensor statistics"]
     L1["① Compile gates<br/>-std=c99 -pedantic -Wall -Werror · _Static_assert layouts<br/>sim compiles the cFS ICD header itself"]
     L2["② SimLink smoke test<br/>real cFS (all apps, LC/SC) + Python world stand-in, 13 steps, ~4 min"]
     L3["③ Closed loop<br/>real cFS + full Trick/JEOD world + stand-in operator, ~1 min per docking"]
     L4["④ Monte Carlo<br/>closed loop × N dispersed seeds, JSON verdict per case"]
     L5["⑤ Flight test<br/>run-mac.sh + viewer + console, by hand"]
-    L1 --> L2 --> L3 --> L4 --> L5
+    L0 --> L1 --> L2 --> L3 --> L4 --> L5
 ```
+
+### 13.0 World-model checks: `tools/check_world.py`
+Runs `RUN_checks`, the Trick/JEOD world for 10 minutes with no flight software and Dragon spinning with its external torques off, then checks the physics and the sensors against independent expectations:
+
+| Check | Expectation | Result |
+|---|---|---|
+| Free drift | closed-form Clohessy-Wiltshire from the same initial state | 0.37 m difference over 600 s (J2, ISS drag, eccentricity), threshold 0.5 m |
+| Angular momentum of the Dragon + ring pair | changes only by the gravity-gradient torque across the ring's offset, integrated from the recorded positions | 5e-4 N·m·s unexplained of 966 N·m·s (5e-7) |
+| Gyro, accelerometer | bias within 4 standard errors of spec, noise within 10 % | all axes pass |
+| Star tracker | roll / cross-boresight noise within 15 % | 3.99e-4 / 5.07e-5 rad |
+| LIDAR | range noise (normalized) and az / el noise within 10 % | pass |
+| GPS | error size consistent with the correlated model | 4.8 m rms (3D) |
+
+The momentum check earned its keep: it showed that giving the ring a coarser gravity field than Dragon (a speed shortcut) put a spurious ~5e-3 N·m torque on the vehicle, so every body now uses the same field.
 
 ### 13.1 Compile gates
 The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the build. Every interface struct has size asserts, and the Trick sim compiles the cFS SimLink header (the v6 GPS and ISS blocks also have offset asserts), so a mismatched layout can't build on either side.
@@ -761,7 +776,7 @@ cFS_Project/
 │   │   ├── Modified_data/        geometry.py (as-built geometry, shared with the viewer),
 │   │   │                         time_environment.py, vehicles.py, hardware.py, docking.py,
 │   │   │                         dispersions.py, logging.py
-│   │   └── RUN_nominal/, RUN_profile/   run inputs
+│   │   └── RUN_nominal/, RUN_profile/, RUN_checks/   run inputs
 │   └── models/rpod/
 │       ├── rcs/                  DracoRcs
 │       ├── sensors/              ChaserSensors
@@ -778,6 +793,7 @@ cFS_Project/
 │   ├── simlink_smoke.py          cFS-only end-to-end test (Python world stand-in)
 │   ├── closed_loop.sh, auto_go.py   unattended cFS + sim run
 │   ├── monte_carlo.sh, run_summary.py   Monte Carlo and verdicts
+│   ├── check_world.py            world-model checks (dynamics, momentum, sensor statistics)
 │   ├── sim_set.py                set / read sim variables live (fault injection)
 │   ├── trk.py                    Trick recording reader
 │   └── fdr_decode.py             flight data recorder → CSV
