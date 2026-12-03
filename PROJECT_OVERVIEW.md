@@ -690,18 +690,18 @@ The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/disper
 
 Flight software keeps its nominal tables throughout, so every dispersion is a modelling error it has to absorb.
 
-**Results, 20 dispersed cases (December 2026):**
+**Results, 20 dispersed cases (December 2026, final build):**
 
 | Metric | Result |
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
 | Closing speed at contact | 0.100 m/s mean (0.099–0.101) |
-| Lateral miss at contact | 1.0 cm mean, 2.3 cm worst |
-| Misalignment at contact | 0.60° mean, 0.81° worst |
+| Lateral miss at contact | 1.1 cm mean, 1.9 cm worst |
+| Misalignment at contact | 0.64° mean, 0.92° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.3 mm lateral and 0.6° worst |
-| Propellant, 25 m to contact | 19.7 kg mean, 22.5 kg worst |
-| Lock-step | 7 single-cycle timeouts in ~110,000 cycles (host/Docker stalls; each re-engaged on the next cycle) |
+| Hard-mate alignment | 0.2 mm lateral and 0.57° worst |
+| Propellant, 25 m to contact | 18.8 kg mean, 21.4 kg worst |
+| Lock-step | no timeouts (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
 
 ```bash
 tools/monte_carlo.sh 1 20        # seeds 1..20, ~1 minute each

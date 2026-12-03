@@ -374,7 +374,7 @@ The feedforward is hardcoded in `GNC_APP_ComputeControl()` using `GNC_CW_MEAN_MO
 
 `tools/monte_carlo.sh <first> <last>` flies the real cFS against the Trick/JEOD world once per seed, with `RPOD_SEED` dispersing the start pose, mass properties, orbit geometry and hardware errors (`Modified_data/dispersions.py`). Each case gets a JSON verdict in `run_logs/mc_<stamp>/results.jsonl` and a summary at the end. Run it after any GNC, NAV or RCS change. Trade studies: change a table value in cFS (or a sim parameter in `Modified_data/`), rebuild, and rerun the same seeds.
 
-December 2026 (20 cases): 20/20 hard mates, no aborts; contact lateral 1.0 cm mean, 2.3 cm worst; propellant 19.7 kg mean.
+December 2026 (20 cases): 20/20 hard mates, no aborts; contact lateral 1.1 cm mean, 1.9 cm worst; propellant 18.8 kg mean.
 
 ### Check the thruster hardware
 
