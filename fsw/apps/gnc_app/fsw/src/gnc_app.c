@@ -846,8 +846,14 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     {
         /* Retreat: whatever is left of the nominal CAM Δv; once that's done,
         ** keep stepping while the free drift isn't passively safe (and NAV can
-        ** tell), up to CamMaxDeltaV_ms. GNC_APP_ProcessNavSolution ends DEPART. */
-        float want = p->CamDeltaV_ms - GNC_APP_Data.CamDv_ms;
+        ** tell), up to CamMaxDeltaV_ms. Without a relative solution GNC can't
+        ** check passive safety at all, so it takes the conservative choice and
+        ** opens the range with the full CamMaxDeltaV_ms (a 0.10 m/s retreat
+        ** from a 0.10 m/s approach just stops the chaser, and orbital motion
+        ** then carries it past the station; found flying against JEOD).
+        ** GNC_APP_ProcessNavSolution ends DEPART. */
+        float target = tlm->RelNavValid ? p->CamDeltaV_ms : p->CamMaxDeltaV_ms;
+        float want   = target - GNC_APP_Data.CamDv_ms;
         float dir_B[3];
         /* Never ask for less than a step: a remainder below the minimum
         ** impulse bit would be dropped by RCS and the retreat would stall */
@@ -1135,8 +1141,11 @@ void GNC_APP_ProcessThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg)
 {
     if (GNC_APP_Data.HavePrevSeq && Msg->Seq == GNC_APP_Data.PrevSeq)
     {
-        GNC_APP_Data.PrevAchievedPz_Ns = Msg->AchievedLinImpulse_Ns[2];
-        GNC_APP_Data.PrevBurnValid     = true;
+        GNC_APP_Data.PrevAchievedPz_Ns   = Msg->AchievedLinImpulse_Ns[2];
+        GNC_APP_Data.PrevAchievedP_Ns[0] = Msg->AchievedLinImpulse_Ns[0];
+        GNC_APP_Data.PrevAchievedP_Ns[1] = Msg->AchievedLinImpulse_Ns[1];
+        GNC_APP_Data.PrevAchievedP_Ns[2] = Msg->AchievedLinImpulse_Ns[2];
+        GNC_APP_Data.PrevBurnValid       = true;
     }
 }
 
@@ -1385,12 +1394,19 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
             if (along > 0.0f)
                 GNC_APP_Data.CamDv_ms += along;
         }
-        else
+        else if (GNC_APP_Data.PrevBurnValid)
         {
-            /* No accelerometer: count what was asked for (open loop) */
-            GNC_APP_Data.CamDv_ms += GNC_APP_Data.CamLastCmd_ms;
+            /* No accelerometer: count what RCS could actually command along the
+            ** retreat direction (after saturation and pulse limits). Counting the
+            ** request instead credited 0.30 m/s after two cycles, when one cycle
+            ** of the brake group delivers ~0.04 m/s. */
+            float along = (GNC_APP_Data.PrevAchievedP_Ns[0] * dir_B[0] + GNC_APP_Data.PrevAchievedP_Ns[1] * dir_B[1] +
+                           GNC_APP_Data.PrevAchievedP_Ns[2] * dir_B[2]) /
+                          p->VehicleMass;
+            if (along > 0.0f)
+                GNC_APP_Data.CamDv_ms += along;
         }
-        if ((GNC_APP_Data.CamDv_ms >= p->CamDeltaV_ms && (GNC_APP_Data.DriftSafe || !tlm.RelNavValid)) ||
+        if ((tlm.RelNavValid && GNC_APP_Data.CamDv_ms >= p->CamDeltaV_ms && GNC_APP_Data.DriftSafe) ||
             GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || GNC_APP_Data.CamCycles >= GNC_CAM_MAX_CYCLES)
         {
             CFE_EVS_SendEvent(GNC_APP_CAM_INF_EID,
