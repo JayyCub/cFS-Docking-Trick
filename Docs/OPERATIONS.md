@@ -315,6 +315,7 @@ python3 tools/fdr_decode.py build-native_std/exe/cpu1/cf/fdr_gnc00000001.dat
 
 | Test | Command | Takes |
 |---|---|---|
+| World-model checks (no cFS): free drift vs closed-form CW, angular momentum vs predicted tidal torque, every sensor's bias and noise vs spec | `tools/check_world.py` | ~1 min |
 | SimLink smoke test (cFS + Python world stand-in, 13 FDIR / mode scenarios) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
 | Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | ~1 min |
 | Monte Carlo | `tools/monte_carlo.sh 1 20` | ~1 min per case |

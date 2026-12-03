@@ -80,10 +80,13 @@ for _ctl, _src, _sph in ((ring.earth_grav_control, "Earth", False), (ring.sun_gr
     _ctl.active = True
     _ctl.spherical = _sph
     if not _sph:
-        # The ring is spring-tied to Dragon 4 m away: a lower-degree field only
-        # changes its acceleration by ~1e-4 m/s^2, a micrometre on the springs.
-        _ctl.degree = 4
-        _ctl.order = 4
+        # Same field as Dragon. A lower degree only moves the ring a micrometre
+        # on its springs, but the force difference on its 4 m lever arm is a
+        # spurious ~5e-3 N m torque on the vehicle, as large as Dragon's real
+        # gravity-gradient torque (tools/check_world.py's momentum check
+        # caught it).
+        _ctl.degree = VEHICLE_GRAVITY_DEGREE
+        _ctl.order = VEHICLE_GRAVITY_DEGREE
     _ctl.gradient = False
     ring.dyn_body.grav_interaction.add_control(_ctl)
 ring.dyn_body.integ_frame_name = "Earth.inertial"

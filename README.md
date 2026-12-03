@@ -168,11 +168,12 @@ After a response fires, its actionpoint goes passive; `gnc_cmd.py rearm` arms th
 
 ## Testing and Verification
 
-1. **Compile gates.** `-std=c99 -pedantic -Wall -Werror` for the flight code; `_Static_assert` on every interface struct, and the sim compiles the cFS interface header itself, so a layout mismatch can't build.
-2. **SimLink smoke test** (`tools/simlink_smoke.py`). A fast Python stand-in for the world speaks SimLink v6 to the **real cFS executable** (all apps, LC, SC, real tables) and runs 13 sequenced scenarios with automatic pass/fail: crew sticks, GO, ABORT, a corrupt frame, link loss, re-arm, and fault injection for dead thrusters, a failed IMU, a LIDAR jump, overspeed and leaving the corridor.
-3. **Closed loop** (`tools/closed_loop.sh`). cFS plus the full Trick/JEOD world, with a stand-in operator sending GO at each hold point. A docking from 25 m runs in about a minute.
-4. **Monte Carlo** (`tools/monte_carlo.sh`). The closed loop again, once per seed, with dispersed start pose and attitude, mass and CoM, propellant load, orbit phase and plane (so Sun, eclipse and star-tracker blinding vary) and sensor/thruster unit errors. Each case gets a JSON verdict (`tools/run_summary.py`).
-5. **Flight test.** `./run-mac.sh`, the viewer and the console, flown by hand.
+1. **World-model checks** (`tools/check_world.py`). The Trick/JEOD world without flight software: free drift matches the closed-form Clohessy-Wiltshire solution (0.37 m over 10 minutes, the rest being J2, drag and eccentricity); the angular momentum of the spinning Dragon + ring pair changes only by the predicted gravity-gradient torque (5e-7 unexplained); every sensor's bias and noise matches its spec. 12/12 checks.
+2. **Compile gates.** `-std=c99 -pedantic -Wall -Werror` for the flight code; `_Static_assert` on every interface struct, and the sim compiles the cFS interface header itself, so a layout mismatch can't build.
+3. **SimLink smoke test** (`tools/simlink_smoke.py`). A fast Python stand-in for the world speaks SimLink v6 to the **real cFS executable** (all apps, LC, SC, real tables) and runs 13 sequenced scenarios with automatic pass/fail: crew sticks, GO, ABORT, a corrupt frame, link loss, re-arm, and fault injection for dead thrusters, a failed IMU, a LIDAR jump, overspeed and leaving the corridor.
+4. **Closed loop** (`tools/closed_loop.sh`). cFS plus the full Trick/JEOD world, with a stand-in operator sending GO at each hold point. A docking from 25 m runs in about a minute.
+5. **Monte Carlo** (`tools/monte_carlo.sh`). The closed loop again, once per seed, with dispersed start pose and attitude, mass and CoM, propellant load, orbit phase and plane (so Sun, eclipse and star-tracker blinding vary) and sensor/thruster unit errors. Each case gets a JSON verdict (`tools/run_summary.py`).
+6. **Flight test.** `./run-mac.sh`, the viewer and the console, flown by hand.
 
 **Typical docking** (nominal case, closed loop): contact at 0.100 m/s, under 1 cm lateral and under 1° misalignment; soft capture on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. Navigation error against truth stays at 1–3 cm on the whole approach.
 
