@@ -297,6 +297,8 @@ typedef struct
     ** only measures (UnderDeliveryStreak, published in STATE); LC decides when
     ** that is an anomaly and SC responds — see GNC_APP_CheckActuatorHealth. */
     float              PrevAchievedPz_Ns;   /* axial impulse RCS actually commanded last cycle (N·s) */
+    float              PrevAchievedP_Ns[3]; /* full linear impulse RCS commanded last cycle, body (N·s):
+                                             ** the open-loop CAM Δv count when the IMU is out */
     bool               PrevBurnValid;       /* PrevAchievedPz_Ns is valid for the previous Seq       */
     uint32             UnderDeliveryStreak; /* consecutive cycles where the measured axial Δv came in
                                              ** well under what PrevAchievedPz_Ns predicted */
