@@ -5,7 +5,7 @@
 #
 # Usage: ./run-mac.sh [--fast]
 #   --fast   don't pace the simulation to wall-clock time (it then runs as fast
-#            as cFS answers, ~30x real time; the viewer still follows along)
+#            as cFS answers, ~18x real time; the viewer still follows along)
 #   RPOD_NO_BROWSER=1 ./run-mac.sh   don't open the console / viewer tabs
 #
 # Each stage waits for a real signal from the one before it, because the order

@@ -1,13 +1,15 @@
 # Dragon 2 RCS — Sim Thruster Reference
 
-**Where thruster data lives (since realism phase 2):**
+**Where thruster data lives:**
 
 | Role | Location |
 |---|---|
-| Hardware, the "real" thrusters | `Scene2.unity`: `ChaserVehicle` → `RCSModel.thrusterTransforms`, `thrusterForce` = 400 N |
+| Hardware, the "real" thrusters | `sim/SIM_rpod/Modified_data/geometry.py` (`DRACO`: nozzle position in Dragon structural axes, force direction, enable), driven by the sim's `DracoRcs` model (400 N, plus a per-unit 2 % thrust and 0.3° pointing error) |
 | Flight software's model of them | `cFS/apps/rcs/fsw/tables/rcs_thr_tbl.c` (`RCS.ThrTbl`), used by the cFS RCS app for allocation and PWM |
 
-After moving or re-canting a thruster in the scene, run RCSModel's **"Log cFS thruster table (rcs_thr_tbl.c)"** context-menu item and paste its rows into the table. Any difference between the two is effectively a thruster-misalignment error that flight software has to fly through. Run `ThrusterDiagnostic` (F8) to confirm the hardware does what its geometry predicts.
+After moving or re-canting a thruster, update both. Any difference between the two is effectively a thruster-misalignment error that flight software has to fly through.
+
+**Frame change (December 2026).** The tables below are from the Unity era, in Unity's left-handed body frame. Since SimLink v6 the body frame is right-handed (+Z out the docking port, +Y up, +X = Y × Z), which negates every **X** component of position and direction; in the torque columns X keeps its sign and Y and Z change sign (torque is a pseudovector). The current values are in `rcs_thr_tbl.c` and `geometry.py`; the thruster numbering and groups are unchanged.
 
 Values below were extracted from the scene on 2026-09-26, after the 2026-07-25 cant fix. They're in the RCSModel body frame, relative to the CoM (override (0, 0, −4) local). All force and torque values are at **unit thrust**; multiply by 400 N for newtons. Only T04–T15 are used for docking. T00–T03 are aft-facing deorbit thrusters, disabled in the RCS table.
 

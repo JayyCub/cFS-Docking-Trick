@@ -46,6 +46,7 @@ LIBRARY DEPENDENCY:
 #include "dynamics/dyn_body/include/dyn_body.hh"
 #include "dynamics/dyn_manager/include/dyn_manager.hh"
 #include "interactions/contact/include/contact.hh"
+#include "interactions/contact/include/contact_surface.hh"
 
 namespace rpod
 {
@@ -99,8 +100,9 @@ public:
 
     /* ---- sequencing ---- */
     double contact_detect_N;          //!< trick_units(N) ring load that switches to compliant
-    double contact_enable_range_m;    //!< trick_units(m) run the contact model once the ring is this close
-                                      //!<   to the ISS interface (until retraction starts)
+    double contact_enable_range_m;    //!< trick_units(m) evaluate the ring's petal / rim contact once it is this
+                                      //!<   close to the ISS interface (until retraction starts); hull
+                                      //!<   contact is evaluated all the time
     double settle_time_s;             //!< trick_units(s) wait after soft capture before retracting
     double settle_rate_mps;           //!< trick_units(m/s) ...or once relative motion is below this
     double settle_max_s;              //!< trick_units(s) ...but no longer than this
@@ -129,6 +131,7 @@ public:
     double contact_lateral_m;         //!< trick_units(m) lateral miss at first contact
     double contact_angle_rad;         //!< trick_units(rad) misalignment at first contact
     unsigned int mech_flags;          //!< trick_units(--) SIMLINK_MECH_* bits
+    int ring_contact_on;              //!< trick_units(--) ring petal / rim facets being evaluated
 
     /* Forces / torques for the coming evaluation, each in its body's structural
     ** frame, torques about that body's composite CoM. */
@@ -148,6 +151,7 @@ public:
                 jeod::DynBody & iss,
                 const double ring_contact_force[3],
                 jeod::Contact & contact,
+                jeod::ContactSurface & ring_surface,
                 jeod::DynManager & dyn_manager,
                 jeod::BodyAttachMatrix & mate_attach,
                 jeod::BodyAttachMatrix & ring_attach);

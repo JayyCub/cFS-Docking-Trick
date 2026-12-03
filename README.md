@@ -2,46 +2,49 @@
 
 *A project by Jacob Thomsen*
 
-A spacecraft rendezvous-and-docking simulator in which a Crew Dragon–style chaser docks to the International Space Station, flown by **real flight software** running on NASA's Core Flight System (cFS). Unity simulates the physical world and the vehicle's hardware; custom C flight apps inside cFS do the navigation, guidance, control, thruster selection, and fault protection; the two run in lock-step over a framed, CRC-checked UDP link.
+A spacecraft rendezvous-and-docking simulator in which a Crew Dragon–style chaser docks to the International Space Station, flown by **real flight software** running on NASA's Core Flight System (cFS). The world it flies in is **NASA Trick** with **NASA JEOD** orbital dynamics: both vehicles in a real Earth orbit, with Earth's gravity field, the atmosphere, the Sun and Moon. Custom C flight apps inside cFS do the navigation, guidance, control, thruster selection and fault protection. The two run in lock-step over a framed, CRC-checked UDP link, and a three.js page shows what's happening.
 
-The rule that governs everything: **Unity is only the physical world. All decision-making is flight software.** Unity produces noisy sensor readings and opens valves; cFS has to work out where it is, decide what to do, pick thrusters, and notice when something is wrong.
+The rule that governs everything: **the simulation is only the physical world. All decision-making is flight software.** The sim produces noisy sensor readings and opens valves; cFS has to work out where it is, decide what to do, pick thrusters, and notice when something is wrong.
 
-This is a learning project. Every design decision is made to mirror how real flight software works.  
+This is a learning project. Every design decision is made to mirror how real flight software, and the simulations it is tested against, work.  
 *(Well also I don't have an orbital spacecraft available to me)*
 
 > **Want the full tour?** [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) is the master guide to how every subsystem works. This README is the short version.
 
 **Technologies used:**
 - **C** — four custom cFS flight apps: `sim_io`, `nav`, `gnc_app`, `rcs`
-- **NASA cFS / cFE 7 (Draco)** — Software Bus, scheduler, events, table manager, plus NASA's LC, SC, DS, and HS apps for fault protection, flight recording, and health monitoring
-- **C#** — Unity scripts for 6-DOF physics, Clohessy-Wiltshire orbital mechanics, sensor models, RCS valves, and the SimLink interface
-- **Python** — browser ground console, command uplink, flight-data-recorder decoder, and an end-to-end hardware-in-the-loop test harness (standard library only)
-- **Unity 6** — physics simulation and scene rendering
-- **Docker / WSL** — containerized cFS build and runtime environment
-- **Blender** — tweaking 3D models of the International Space Station and SpaceX Crew Dragon capsule
+- **NASA cFS / cFE 7 (Draco)** — Software Bus, scheduler, events, table manager, plus NASA's LC, SC, DS and HS apps for fault protection, flight recording and health monitoring
+- **NASA Trick 25** — the simulation executive: scheduling, integration, data recording, Monte Carlo, the variable server that feeds the viewer
+- **NASA JEOD 5.4** — orbital and rigid-body dynamics: GGM05C gravity, MET atmosphere, DE ephemerides, Earth rotation, mass trees, contact
+- **C++** — the vehicle hardware models on top of JEOD: Draco thrusters, sensors, the docking mechanism, ISS attitude control, the SimLink bridge
+- **Python** — Trick input files, browser ground console, command uplink, test drivers and analysis tools (standard library only)
+- **JavaScript / three.js** — the 3D viewer (no physics; it draws what the simulation says is true)
+- **Docker** — containerized cFS build and runtime environment
+
+![Dragon retracting onto the ISS forward port, with simulation truth and flight-software belief side by side](Docs/Viewer_Wide_Retracting.png)
 
 ---
 
 ## Real-World Context
 
-Spacecraft rendezvous and proximity operations (RPOD) require a flight computer to read its sensors, estimate where it is, run a control law, fire thrusters, and protect the vehicle when something fails, all while being commanded and monitored from the ground. SpaceX Dragon, Boeing Starliner, and NASA Orion all follow this pattern on final approach to a station.
+Spacecraft rendezvous and proximity operations (RPOD) require a flight computer to read its sensors, estimate where it is, run a control law, fire thrusters and protect the vehicle when something fails, all while being commanded and monitored from the ground. SpaceX Dragon, Boeing Starliner and NASA Orion all follow this pattern on final approach to a station. NASA's own engineering simulations for this work are built on Trick and JEOD.
 
-This project maps that architecture to accessible tools:
-
-| Real Spacecraft | This Project |
+| Real program | This project |
 |-----------------|--------------|
+| The universe (orbit, gravity, atmosphere, contact) | NASA Trick + JEOD: both vehicles as 6-DOF bodies in Earth orbit |
 | Flight computer running an RTOS | Docker container running NASA cFS on Linux |
-| Gyro, accelerometer, star tracker, docking LIDAR | `ChaserSensors.cs`: truth degraded with noise, bias, field of view, range limits, and dropouts |
+| Gyro, accelerometer, star tracker, docking LIDAR, GPS | `ChaserSensors`: JEOD truth degraded with noise, bias, fields of view, exclusion angles, range limits, correlated GPS errors |
+| ISS state vector over the proximity link | 1 Hz broadcast of the ISS's own navigated state and attitude |
 | Avionics bus and device driver | SimLink protocol (sync word, sequence numbers, CRC-16) owned by one device-I/O app, `sim_io` |
-| Onboard navigation filter | `nav`: attitude MEKF + 9-state translation Kalman filter |
-| Thruster control electronics | `rcs` computes valve on-times; Unity's `RCSModel.cs` just opens and closes 16 valves |
+| Onboard navigation filter | `nav`: inertial attitude MEKF + 9-state translation Kalman filter in LVLH |
+| Thruster control electronics | `rcs` computes valve on-times; the sim's Draco model opens and closes 16 valves |
+| Docking system (IDSS / NDS) | Soft-capture ring with guide petals, load attenuation and three latches, then retraction and hard capture, all on JEOD's contact model |
+| ISS attitude control | Control-moment-gyro hold of the gravity-gradient equilibrium attitude, with thruster desaturation |
 | Onboard fault detection and response | LC (Limit Checker) watchpoints trigger SC (Stored Command) sequences: HOLD or a collision-avoidance ABORT |
 | Flight data recorder | DS (Data Storage) recorder files, decoded on the ground by `tools/fdr_decode.py` |
-| Onboard parameter tables (uplinked in-flight) | `CFE_TBL` tables with load-time validators for every gain, limit, noise model, and geometry value |
-| Mission control | `ground_console.py` browser console + `gnc_cmd.py` CCSDS command uplink |
+| Onboard parameter tables (uplinked in-flight) | `CFE_TBL` tables with load-time validators for every gain, limit, noise model and geometry value |
+| Mission control | `ground_console.py` browser console + `gnc_cmd.py` CCSDS command uplink + the 3D viewer |
 | Dragon hold-and-proceed waypoints | Autonomous hold points at 20 m and 3 m, released by GO |
-
-Clohessy-Wiltshire differential gravity runs continuously in Unity, producing the relative-motion drift a real chaser experiences at ISS altitude (n = 0.00113 rad/s). Flight software uses the same equations in its navigation filter, its drift feed-forward, and its abort passive-safety check.
 
 ---
 
@@ -49,12 +52,16 @@ Clohessy-Wiltshire differential gravity runs continuously in Unity, producing th
 
 ```mermaid
 flowchart LR
-    subgraph UNITY["Unity: the physical world + vehicle hardware"]
-        PHYS["6-DOF physics<br/>CW orbital gravity"]
-        SENS["Sensors<br/>gyro · accel · star tracker · LIDAR"]
-        RCSM["RCSModel<br/>16 Draco valves"]
-        PHYS --> SENS
-        RCSM --> PHYS
+    subgraph SIM["NASA Trick + JEOD: the world + vehicle hardware"]
+        DYN["JEOD dynamics<br/>ISS · Dragon · capture ring<br/>GGM05C · MET drag · Sun/Moon"]
+        SENS["Sensors<br/>gyro · accel · star tracker<br/>LIDAR · GPS · ISS link"]
+        RCSM["Draco RCS<br/>16 valves"]
+        DOCK["Docking mechanism<br/>JEOD contact · latches · hooks"]
+        ACS["ISS CMG attitude hold"]
+        DYN --> SENS
+        RCSM --> DYN
+        DOCK --> DYN
+        ACS --> DYN
     end
 
     subgraph CFS["cFS flight computer (Docker)"]
@@ -71,43 +78,55 @@ flowchart LR
 
     subgraph GROUND["Ground (host)"]
         CONSOLE["ground_console.py<br/>browser console"]
+        VIEW["three.js viewer"]
         CMD["gnc_cmd.py"]
     end
 
     SENS -- "SIM_STATE · UDP 5005" --> SIMIO
     SIMIO -- "THRUSTER_CMD · UDP 5006" --> RCSM
     CFS -- "telemetry · UDP 2234" --> CONSOLE
+    SIM -- "truth · Trick variable server 7777" --> VIEW
     CMD -- "CCSDS commands · UDP 1234" --> CFS
 ```
 
 Once every 0.2 s of simulation time:
 
-1. Unity samples its sensors, sends one `SIM_STATE` frame, and **pauses its physics** until cFS answers.
+1. The sim samples its sensors, sends one `SIM_STATE` frame, and **waits** until cFS answers.
 2. `sim_io` validates the frame (sync, version, length, CRC) and publishes it on the Software Bus.
-3. `nav` estimates attitude and relative position and velocity, and publishes a `NAV_SOLUTION`.
+3. `nav` builds the LVLH frame from the ISS broadcast, estimates attitude and relative position and velocity, and publishes a `NAV_SOLUTION`.
 4. `gnc_app` runs its phase logic and control law and requests an impulse.
 5. `rcs` decides which thrusters fire and for how long.
-6. `sim_io` sends the valve on-times back to Unity, which fires them and resumes physics.
+6. `sim_io` sends the valve on-times back; the sim fires them and integrates the next 0.2 s (40 JEOD steps).
 
-Because the arrival of `SIM_STATE` *is* the clock tick, runs are deterministic and repeatable, and a slow frame or a paused editor never desynchronizes the two sides. The round trip inside cFS typically takes under a millisecond.
+Because the arrival of `SIM_STATE` *is* the clock tick, runs are deterministic and repeatable. The sim runs as fast as cFS answers (about 18× real time), or paced to the wall clock for watching.
 
 ---
 
 ## Components
 
+### The world: NASA Trick + JEOD (`sim/`)
+
+`sim/SIM_rpod` is a Trick simulation built on JEOD. Both vehicles are full 6-DOF bodies integrated in J2000 at 200 Hz:
+
+- **Environment:** GGM05C spherical-harmonic Earth gravity (8×8), Sun and Moon third-body gravity from the JPL DE ephemeris, Earth rotation (precession, nutation, sidereal), MET atmosphere drag with the solar flux of the day, gravity-gradient torque.
+- **ISS:** JEOD's verification ISS mass properties (400 t), 1400 m² drag area, a control-moment-gyro attitude controller that holds the gravity-gradient equilibrium of the current stack (re-trimming after Dragon docks) and desaturates with thrusters.
+- **Dragon:** 11 t dry plus propellant as its own JEOD mass body at the tank centroid, so the CoM and inertia move as it burns. 16 Draco thrusters with rise and tail-off, per-unit thrust and pointing errors, and step-exact impulse.
+- **Sensors:** see [Docs/SIMLINK_ICD.md](Docs/SIMLINK_ICD.md). The star tracker has two heads that the Sun and Earth can blind; GPS errors are correlated in time and partly shared with the ISS receiver.
+- **Docking:** the soft-capture ring is its own body. It touches the ISS only through JEOD contact geometry, IDSS-style guide petals and rims on both sides, so a misaligned chaser is physically cammed into line or knocked away. Contact load switches the ring from stowed to compliant attenuation; three latches engage only when their strikers enter the latch window; then the ring retracts and the hooks close (a JEOD mass-tree attach).
+
+Flight software keeps its **own** copy of every geometry and sensor parameter in its tables. Where the two differ (the true CoM moves as propellant burns, every thruster is slightly off, the ISS attitude is only known to 0.02°), flight software has to cope, as on a real vehicle.
+
 ### Flight software (cFS / C)
 
 | App | Origin | Job |
 |-----|--------|-----|
-| `sim_io` | this project | The only app that touches sockets, like a 1553 or SpaceWire driver app. Validates SimLink frames, counts bad CRCs, sequence gaps, and stale answers |
-| `nav` | this project | Attitude multiplicative EKF (with gyro-bias estimation) and a 9-state translation Kalman filter (CW dynamics, accelerometer bias). Fuses gyro, accelerometer, star tracker, and LIDAR range/bearing/pose. Chi-square gating, automatic re-initialisation, validity flags |
-| `gnc_app` | this project | Phase state machine, docking-frame guidance, phase-plane attitude control, approach monitors, and the abort manoeuvre |
+| `sim_io` | this project | The only app that touches sockets, like a 1553 or SpaceWire driver app. Validates SimLink frames, counts bad CRCs, sequence gaps and stale answers |
+| `nav` | this project | Builds LVLH from the ISS broadcast. Inertial attitude MEKF with gyro-bias estimation; 9-state translation Kalman filter (CW dynamics, accelerometer bias). Fuses gyro, accelerometer, star tracker, LIDAR range/bearing/pose and relative GPS. Chi-square gating, automatic re-initialisation, validity flags |
+| `gnc_app` | this project | Phase state machine, docking-frame guidance, phase-plane attitude control, approach monitors and the abort manoeuvre |
 | `rcs` | this project | Non-negative least squares thruster allocation over its own thruster table, then pulse-width modulation with a 20 ms minimum impulse bit |
 | LC / SC | NASA | Limit Checker decides when a measurement is a fault; Stored Command responds with the same GO/HOLD/ABORT commands an operator would send |
 | DS / HS | NASA | Onboard flight-data recorder; health monitor that alerts if a flight app stops running |
-| CI_LAB / TO_LAB / SCH_LAB | NASA samples | Command uplink, telemetry downlink, and 1 Hz housekeeping |
-
-The navigation and allocation maths live in cFE-free files (`nav_filter.c`, `rcs_alloc.c`), so the exact flight code can also be compiled into test harnesses (see [Testing](#testing-and-verification)).
+| CI_LAB / TO_LAB / SCH_LAB | NASA samples | Command uplink, telemetry downlink and 1 Hz housekeeping |
 
 **GNC phases** (modelled on Dragon RPOD):
 
@@ -117,11 +136,9 @@ The navigation and allocation maths live in cFE-free files (`nav_filter.c`, `rcs
 | `CORRECT` | Holds range and drives the docking port onto the approach axis |
 | `APPROACH` | Closes along the axis: 0.30 m/s cap before the 20 m hold point, 0.10 m/s after, never above 90 % of the approach envelope |
 | `HOLD` | Station-keeps at the 20 m and 3 m hold points or on command; released by GO |
-| `MANUAL` | Crew flies with the hand controllers (keyboard), with rate hold on the rotation stick |
+| `MANUAL` | Crew flies with the hand controllers (keyboard in the viewer), with rate hold on the rotation stick |
 | `DEPART` | Abort: retreats along the docking axis until the free drift is passively safe, then coasts to IDLE |
-| `DOCKED` | Captured. Nothing fires |
-
-If navigation isn't valid yet, GNC coasts in translation and keeps attitude control on the star tracker and gyro. Every phase change raises one EVS event; per-cycle state goes out as a `GNC_STATE` telemetry packet.
+| `DOCKED` | Soft capture sensed. Nothing fires; the mechanism retracts and hard-mates |
 
 **Aborts are a manoeuvre, not a stop.** A chaser that just cuts thrust near a station can still drift into it. On ABORT, GNC backs away, then propagates its own state with the closed-form Clohessy-Wiltshire solution every cycle to confirm the free drift stays at least 10 m clear for a full orbit before it stops thrusting.
 
@@ -140,67 +157,34 @@ Flight apps only *measure* and publish counters; LC *decides* when a counter is 
 
 After a response fires, its actionpoint goes passive; `gnc_cmd.py rearm` arms them all again.
 
-### Unity simulation
-
-Unity plays two roles: **the universe** and **the vehicle's hardware**.
-
-- **Physics:** 12,000 kg chaser with a solid-cylinder inertia model, Clohessy-Wiltshire gravity every 20 ms physics step, 16 Draco thrusters (400 N, on/off) that each produce force *and* torque.
-- **Sensors (`ChaserSensors.cs`):** reads truth from the physics engine and degrades it the way the real device would: gyro and accelerometer noise and bias, star tracker noise, LIDAR range/bearing noise with field-of-view and range limits, and a LIDAR pose solution inside 30 m. Noise is seeded so lock-stepped runs repeat exactly. Inspector toggles fail the IMU, star tracker, or LIDAR mid-run.
-- **Capture:** `DockingDetector.cs` latches when the ports are within 5 cm axially, 10 cm laterally, closing at 0–0.30 m/s, and within 10° of cone and roll. The latch reaches flight software as a mechanism switch bit.
-- **Truth stays on the Unity side.** `RelativeNav.cs` computes the exact relative state for the HUD only, so the HUD (truth) and the ground console (what flight software believes) can disagree. The gap between them is the navigation error.
-
-The full byte layout of the Unity ⇄ cFS link (SimLink v5) is in [Docs/SIMLINK_ICD.md](Docs/SIMLINK_ICD.md). Every structure that crosses a boundary is mirrored in C, C#, and Python and size-checked at compile time.
-
 ### Ground segment
 
-- **`ground_console.py`** — a browser console at http://localhost:8080 that decodes TO_LAB telemetry live: phase, range, closing speed, attitude errors, a navigation panel (filter status, sigmas, bias estimates, LIDAR accept/reject counts), an FDIR panel (each actionpoint armed/fired, fault streaks, predicted free-drift closest approach), the event log, and GO/HOLD/ABORT buttons. Every STATE packet is logged to `run_logs/` as CSV.
-- **`gnc_cmd.py`** — CCSDS command uplink:
-
-  | Command | Effect |
-  |---------|--------|
-  | `go` / `hold` / `abort` | Start or resume guidance / station-keep / collision-avoidance retreat |
-  | `rearm` | Re-arm the fault-protection actionpoints (SC RTS 4) |
-  | `nav-reset` | Re-initialise the navigation filter from the next LIDAR fix |
-  | `trace-on` / `trace-off` | Per-cycle GNC debug line in the cFS console |
-  | `noop` / `reset` | Heartbeat / zero housekeeping counters |
-
-- **`tools/fdr_decode.py`** — splits DS flight-recorder files into per-packet CSVs (GNC state, NAV solution, valve commands, housekeeping) and an events log for post-run analysis.
+- **`ground_console.py`** — a browser console at http://localhost:8080 that decodes TO_LAB telemetry live: phase, range, closing speed, attitude errors, a navigation panel (filter status, sigmas, bias estimates, LIDAR accept/reject counts), an FDIR panel (each actionpoint armed/fired, fault streaks, predicted free-drift closest approach), the event log, and GO/HOLD/ABORT buttons.
+- **The 3D viewer** — http://localhost:8080/viewer/: a three.js view of the ISS, Dragon, the moving capture ring, per-thruster plumes, the approach corridor and the Earth below, lit by the real Sun direction (with eclipses). Five cameras including Dragon's docking camera. Its HUD shows **simulation truth beside what cFS believes**; the gap is the navigation error. Keyboard sticks fly Dragon through cFS. `G` shows the actual contact geometry.
+- **`gnc_cmd.py`** — CCSDS command uplink: `go`, `hold`, `abort`, `rearm`, `nav-reset`, `trace-on`/`trace-off`, `noop`, `reset`.
+- **`tools/fdr_decode.py`** — splits DS flight-recorder files into per-packet CSVs for post-run analysis.
 
 ---
 
 ## Testing and Verification
 
-Testing runs in layers, from fast and narrow to slow and complete:
+1. **Compile gates.** `-std=c99 -pedantic -Wall -Werror` for the flight code; `_Static_assert` on every interface struct, and the sim compiles the cFS interface header itself, so a layout mismatch can't build.
+2. **SimLink smoke test** (`tools/simlink_smoke.py`). A fast Python stand-in for the world speaks SimLink v6 to the **real cFS executable** (all apps, LC, SC, real tables) and runs 13 sequenced scenarios with automatic pass/fail: crew sticks, GO, ABORT, a corrupt frame, link loss, re-arm, and fault injection for dead thrusters, a failed IMU, a LIDAR jump, overspeed and leaving the corridor.
+3. **Closed loop** (`tools/closed_loop.sh`). cFS plus the full Trick/JEOD world, with a stand-in operator sending GO at each hold point. A docking from 25 m runs in about a minute.
+4. **Monte Carlo** (`tools/monte_carlo.sh`). The closed loop again, once per seed, with dispersed start pose and attitude, mass and CoM, propellant load, orbit phase and plane (so Sun, eclipse and star-tracker blinding vary) and sensor/thruster unit errors. Each case gets a JSON verdict (`tools/run_summary.py`).
+5. **Flight test.** `./run-mac.sh`, the viewer and the console, flown by hand.
 
-1. **Compile gates.** `-std=c99 -pedantic -Wall -Werror`; `_Static_assert` on every interface struct, so a layout mismatch can't build.
-2. **NAV filter harness** (`cFS/apps/nav/unit-test/nav_filter_sim.c`). Runs `nav_filter.c` against a simulated truth model through five scenarios (long approach, close-in rotation, LIDAR dropout, teleport, star tracker outage) and reports accuracy and filter consistency.
-3. **Monte Carlo** (`cFS/apps/gnc_app/unit-test/dock_mc.c`). Flies the *unmodified* flight sources (`gnc_app.c`, `nav_filter.c`, `rcs_alloc.c`) in closed loop against a 6-DOF truth model, with dispersed start states, sensor biases, thruster thrust and alignment, and mass properties. Pass/fail is graded on capture limits, or for abort runs, on never touching the station. `-p Name=value` overrides any GNC parameter for trade studies.
-4. **End-to-end smoke test** (`tools/simlink_smoke.py`). A Python stand-in for Unity speaks SimLink to the **real cFS executable** (all apps, LC, SC, real tables) and runs 13 sequenced scenarios with automatic pass/fail: crew sticks, GO, ABORT, a corrupt frame, link loss, re-arm, and fault injection for dead thrusters, a failed IMU, a LIDAR jump, overspeed, and leaving the corridor. Every reply must echo its sequence number and pass CRC.
-5. **Flight test.** Unity + cFS + ground console, flown by hand.
+**Typical docking** (nominal case, closed loop): contact at 0.100 m/s, under 1 cm lateral and under 1° misalignment; soft capture on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. Navigation error against truth stays at 1–3 cm on the whole approach.
 
-**Monte Carlo results** (200 docking + 100 abort runs), before and after realism phase 5:
-
-| Metric | Before | After |
-|--------|--------|-------|
-| Capture success | 100 % | 100 % |
-| Contact lateral offset (limit 10 cm) | 5.2 cm mean, 9.2 cm worst | **1.0 cm mean, 2.3 cm worst** |
-| Propellant per docking | 19.3 kg | **11.1 kg** |
-| Aborts that stay clear of the station | **68 %** | **100 %** |
+**Monte Carlo** (20 dispersed cases): 20/20 hard-mated with no aborts; contact lateral miss 1.0 cm mean, 2.3 cm worst; misalignment 0.81° worst; propellant 19.7 kg mean, 22.5 kg worst.
 
 ---
 
-## The Realism Overhaul
+## How It Got Here
 
-The project started with Unity doing most of the flight software's job: computing navigation from truth, choosing thrusters, raising mode flags. A design review on 2026-09-26 set out to move every one of those jobs into cFS, one phase at a time, each phase flight-tested before the next.
-
-| Phase | Before | After |
-|-------|--------|-------|
-| **1 — Lock-step** | GNC ran on a wall-clock timer; plain UDP structs | Simulation time is the clock; framed, CRC-checked, sequence-numbered SimLink; `sim_io` owns the sockets |
-| **2 — Actuators** | Unity allocated thrusters; GNC sent a wrench | GNC requests an impulse; `rcs` allocates (NNLS) and pulse-modulates; Unity just opens valves; keyboard flies through cFS |
-| **3 — Fault protection** | Auto-abort hard-coded in GNC | Measure in GNC → decide in LC → act in SC; DS flight recorder; HS; ground console FDIR panel |
-| **4a — Navigation** | Unity sent range and attitude errors from truth | Unity sends raw sensor readings; `nav` estimates everything |
-| **4b — Better navigation** | Raw star tracker attitude; no bias handling | Attitude MEKF with gyro bias; accelerometer bias; LIDAR pose; NAV fault responses |
-| **5 — Guidance & control** | ABORT coasted (32 % hit the station) | Collision-avoidance manoeuvre with passive-safety check; docking-frame commands; phase-plane attitude; approach envelope; Monte Carlo-tuned gains |
+1. **Unity era (spring–summer 2026).** Unity did physics and rendering, and quietly a lot of the flight software's job.
+2. **The realism overhaul (September–October 2026).** Five phases moved every decision into cFS: lock-step SimLink, the `rcs` allocator, LC/SC fault protection, the `nav` filters, the abort manoeuvre. Unity was reduced to sensors and valves.
+3. **The Trick/JEOD overhaul (December 2026).** Unity is gone. The world is now NASA Trick + JEOD, the frames are right-handed NASA conventions, the sensors report what real ones do (inertial attitude, orbit-rate gyro, GPS, the ISS broadcast), docking is real contact physics, and flight software was adapted to the more realistic world rather than the other way round. See [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md#14-how-we-got-here).
 
 ---
 
@@ -208,64 +192,29 @@ The project started with Unity doing most of the flight software's job: computin
 
 ### Prerequisites
 
-| Tool | Purpose |
-|------|---------|
-| Docker Desktop | Runs the cFS build and runtime environment |
-| WSL 2 (Ubuntu) | Windows only: the run scripts build inside WSL for speed |
-| Unity 6 | Runs the physics simulation |
-| Python 3 | Ground console, command uplink, and test tools (standard library only) |
+- macOS (Intel or Apple silicon) with Xcode command-line tools
+- **Docker Desktop** (cFS runs in a container)
+- **NASA Trick 25.1+** and **NASA JEOD 5.4+** built natively (Trick needs LLVM/clang ≥ 14, SWIG, Python 3, udunits); see [Docs/OPERATIONS.md](Docs/OPERATIONS.md#installing-trick-and-jeod)
+- Python 3.10+ (standard library only)
+- A modern browser for the console and viewer
 
-No external Unity packages.
+`env.sh` points the build at Trick and JEOD (`~/Documents/NASA_Trick_Playground/{trick,jeod}` by default; override `TRICK_HOME` / `JEOD_HOME`).
 
-### 1. Clone with submodules
+### Run it
 
 ```bash
 git clone --recurse-submodules https://github.com/JayyCub/cFS_Project.git
 cd cFS_Project
+./run-mac.sh            # cFS (Docker) + Trick/JEOD sim + console + viewer
 ```
 
-### 2. Build and run cFS
+`run-mac.sh` builds cFS and the sim if needed (the first JEOD build takes about 15 minutes), starts everything in order, waits for lock-step and a valid navigation solution, and opens the console and the viewer. Then:
 
-```bash
-./run-sim.sh
-```
+1. **Press GO** on the console (or `python3 gnc_cmd.py go`). GNC corrects onto the axis, approaches, stops at the 20 m and 3 m hold points (press GO at each) and docks. Watch the capture ring take the load, the latches close and the ring retract in the viewer.
+2. **Take the sticks** at any point: WASD/RF and the arrow keys in the viewer put GNC in MANUAL; GO hands control back.
+3. **Break something** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1` fails the IMU in the running sim; two seconds later flight software declares navigation lost and LC/SC command the retreat. Set it back to 0, then `rearm` and `go`.
 
-This syncs the source into WSL, builds inside the Docker container, starts `core-cpu1`, and logs the whole run to `run_logs/`. (On Linux, run `./cfs-dev.sh`, then `make native_std.install` and `./core-cpu1` from `build-native_std/exe/cpu1`.)
-
-**On macOS, `./run-mac.sh` replaces steps 2 to 4.** It starts cFS, the ground console and the `cFS_DockingSim/SimulatorScene.app` build in order, waiting for each to be ready, then tells you when to press GO. Build the app from Unity first. Ctrl+C or quitting the app stops everything.
-
-Look for each app's startup event, for example:
-
-```
-SIM_IO initialized: SimLink v5, rx port 5005, ...
-NAV initialized: attitude MEKF + CW Kalman filter (IMU, star tracker, LIDAR), ...
-RCS initialized: NNLS allocation + PWM over table ...
-GNC_APP initialized (lock-step on NAV_SOLUTION). ...
-```
-
-### 3. Start the ground console
-
-```bash
-python3 ground_console.py
-```
-
-Open http://localhost:8080. If no telemetry appears, press `t` to enable the TO_LAB downlink.
-
-### 4. Start Unity
-
-Open `cFS_DockingSim/` in the Unity Editor and press **Play** on **Scene2**. Wait for `lock-step ENGAGED` in the Unity console, then for the console's NAV panel to read **VALID** (a few seconds).
-
-### 5. Fly
-
-Press **GO** on the console (or `python3 gnc_cmd.py go`). GNC corrects onto the axis, approaches, stops at the 20 m and 3 m hold points (press GO at each), and docks. Touching the keyboard hands control to the crew (MANUAL); GO gives it back.
-
-### 6. Break something
-
-- Pause Unity for more than 4 s: link loss → retreat.
-- Tick **Fault injection → imuFailed** on `ChaserSensors` during approach: navigation is lost → retreat.
-- Then send `rearm` and `go`.
-
-For the full operations guide, events, and troubleshooting, see [Docs/OPERATIONS.md](Docs/OPERATIONS.md).
+`./run-mac.sh --fast` runs the sim as fast as cFS answers instead of in real time.
 
 ---
 
@@ -273,13 +222,13 @@ For the full operations guide, events, and troubleshooting, see [Docs/OPERATIONS
 
 | Document | Contents |
 |----------|----------|
-| [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) | The master guide: architecture, design patterns, every subsystem, testing, and history |
-| [Docs/OPERATIONS.md](Docs/OPERATIONS.md) | How to run it, commands, events, troubleshooting |
-| [Docs/DEV_REFERENCE.md](Docs/DEV_REFERENCE.md) | Control-law detail, parameters, and "how do I change X" recipes |
-| [Docs/SIMLINK_ICD.md](Docs/SIMLINK_ICD.md) | The Unity ⇄ cFS interface, byte by byte |
-| [Docs/RCS_THRUSTER_REFERENCE.md](Docs/RCS_THRUSTER_REFERENCE.md) | Per-thruster geometry |
-| [Docs/PROJECT.md](Docs/PROJECT.md) | Original design reference and early build history |
-| [Docs/ATTITUDE_AUTOPILOT_GUIDE.md](Docs/ATTITUDE_AUTOPILOT_GUIDE.md) | Retrospective learning guide for the original attitude controller |
+| [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) | The master guide: architecture, frames, every subsystem, testing, history |
+| [Docs/OPERATIONS.md](Docs/OPERATIONS.md) | Installing Trick/JEOD, running, commands, events, troubleshooting |
+| [Docs/DEV_REFERENCE.md](Docs/DEV_REFERENCE.md) | Control-law detail, parameters, how to change things |
+| [Docs/SIMLINK_ICD.md](Docs/SIMLINK_ICD.md) | The simulation ⇄ cFS interface, byte by byte, and the sensor models |
+| [Docs/RCS_THRUSTER_REFERENCE.md](Docs/RCS_THRUSTER_REFERENCE.md) | Thruster geometry |
+| [Docs/ATTITUDE_AUTOPILOT_GUIDE.md](Docs/ATTITUDE_AUTOPILOT_GUIDE.md) | Attitude control walkthrough |
+| [Docs/PROJECT.md](Docs/PROJECT.md) | Roadmap and phase history |
 
 ---
 
@@ -287,44 +236,30 @@ For the full operations guide, events, and troubleshooting, see [Docs/OPERATIONS
 
 ```
 cFS_Project/
-├── README.md / PROJECT_OVERVIEW.md   ← start here
-├── Docs/                             ← operations, dev reference, ICD, thruster reference
-├── run-mac.sh                        ← macOS: start cFS, ground console, and the Unity app in order
-├── run-sim.sh                        ← sync to WSL, build, and run cFS (logs to run_logs/)
-├── wsl-dev.sh / sync-to-wsl.sh       ← WSL dev container helpers
-├── cfs-dev.sh / Dockerfile           ← Docker dev container
-├── ground_console.py + console.html  ← browser ground console
-├── gnc_cmd.py                        ← command uplink
-├── tools/
-│   ├── simlink_smoke.py              ← end-to-end HIL test (Unity stand-in)
-│   └── fdr_decode.py                 ← flight-data recorder → CSV
-├── cFS/                              ← NASA cFS (git submodule)
-│   ├── apps/
-│   │   ├── sim_io/                   ← device I/O; simlink_icd.h is the C interface
-│   │   ├── nav/                      ← navigation; nav_filter.c + unit-test/ harness
-│   │   ├── gnc_app/                  ← guidance & control; unit-test/ Monte Carlo
-│   │   ├── rcs/                      ← thruster allocation + PWM
-│   │   └── lc, sc, ds, hs, ...       ← NASA apps
-│   └── sample_defs/                  ← app lineup, LC/SC/DS/HS and TO_LAB/SCH_LAB tables
-└── cFS_DockingSim/Assets/            ← Unity project
-    ├── SimLinkProtocol.cs            ← C# interface (mirrors simlink_icd.h)
-    ├── UdpTelemetrySender.cs         ← lock-step master
-    ├── UdpCommandReceiver.cs         ← valve-command receiver
-    ├── ChaserSensors.cs              ← sensor models
-    ├── RCSModel.cs                   ← thruster valves
-    ├── HandController.cs             ← crew hand controllers
-    ├── ClohessyWiltshire.cs          ← orbital gravity
-    ├── VehicleState.cs               ← rigid-body wrapper, inertia
-    ├── DockingDetector.cs, SoftCaptureController.cs, DockingContactConstraint.cs  ← capture
-    ├── RelativeNav.cs                ← truth (HUD only)
-    └── UI, cameras, plumes, diagnostics
+├── run-mac.sh                one-command launch
+├── env.sh                    TRICK_HOME / JEOD_HOME
+├── sim/
+│   ├── build.sh              build SIM_rpod (auto-clean when headers change)
+│   ├── SIM_rpod/             the Trick simulation: S_define, Modified_data/, RUN_*/
+│   └── models/rpod/          vehicle hardware models: rcs, sensors, docking, iss, simlink, truth
+├── viewer/                   three.js viewer (models, vendored three.js)
+├── viewer_bridge.py          Trick variable server -> viewer
+├── ground_console.py + console.html   browser ground console
+├── gnc_cmd.py                command uplink
+├── tools/                    smoke test, closed loop, Monte Carlo, run summary, .trk reader, FDR decoder
+├── cfs-dev.sh, Dockerfile    cFS container
+└── cFS/                      NASA cFS (submodule) with the sim_io, nav, gnc_app and rcs apps
 ```
 
 ---
 
 ## What's Next
 
-**Phase 6: Unity physics realism.** Make the physical world as honest as the flight software: spring-damper contact and a real capture sequence, inertia products and centre-of-mass shift, ISS attitude motion, thruster valve dynamics and failure injection, and propellant use. Also on the list: an undocking phase (DOCKED is currently terminal) and UT-Assert unit tests for the cFS apps.
+- An undocking and departure phase (DOCKED is currently terminal).
+- Plume impingement loads on the station; thruster failure injection from the console.
+- Navigation behaviour after capture: NAV currently falls back to relative GPS once the LIDAR is inside its minimum range, which is harmless when docked but untidy.
+- Dispersion sweeps over the docking-mechanism parameters and approach speeds with the Monte Carlo.
+- UT-Assert unit tests for the cFS apps.
 
 ---
 
@@ -400,3 +335,23 @@ APPROACH phase, 3.83 m out, RCS thrusters firing on final approach:
 **September 26th – October 4th: The Realism Overhaul**
 
 Up to this point, Unity was quietly doing a lot of the flight software's job: it computed navigation from perfect truth, picked which thrusters to fire, and raised the mode flags. Over five phases I moved every one of those jobs into cFS. Unity now only produces noisy sensor readings and opens valves, and the flight software has to navigate with Kalman filters, allocate its own thrusters, and protect itself with NASA's Limit Checker and Stored Command apps. Along the way I built a Python test harness that stands in for Unity against the real cFS executable, and a Monte Carlo harness that flies the flight code hundreds of times. The Monte Carlo found that 32 % of aborts drifted back into the station, so ABORT is now a real collision-avoidance manoeuvre, and 100 % of aborts stay clear. See [The Realism Overhaul](#the-realism-overhaul) and [PROJECT_OVERVIEW.md](PROJECT_OVERVIEW.md) for the details.
+
+**December 1st: Unity Out, NASA Trick and JEOD In**
+
+Unity is gone. The world Dragon flies in is now a NASA Trick simulation built on JEOD, NASA's orbital dynamics package: both vehicles in a real orbit with Earth's gravity field, the atmosphere, the Sun and Moon. That broke a lot of comfortable assumptions. The star tracker now reports attitude relative to the stars, the gyro reads orbit rate even when the chaser is "holding still", and flight software has to work out where LVLH is from a GPS state vector the ISS broadcasts. All of it right-handed now, so the flight software and its tables were converted too.
+
+Docking is real contact physics now: the capture ring is its own body with guide petals that physically cam the vehicle into line, latches that only catch when they physically line up, then retraction and hard capture. The ISS pushes back through its control-moment gyros, and re-trims its attitude once Dragon's mass is hanging off the front.
+
+The 3D view is a three.js page fed by Trick's variable server, with the simulation's truth on one side of the HUD and what the flight software believes on the other.
+
+Final approach through Dragon's docking camera, latched on (soft capture):
+
+![Docking camera at soft capture](Docs/Viewer_DockingCam_SoftCapture.png)
+
+The models line up at the docked pose: Dragon's ring on PMA-2 / IDA-2 at Node 2 forward:
+
+![Docked alignment of the Dragon and ISS models](Docs/Viewer_Docked_Alignment.png)
+
+Debug view (`G`) with the contact geometry the simulation actually uses, and the approach corridor:
+
+![Viewer debug geometry](Docs/Viewer_Debug_Geometry.png)

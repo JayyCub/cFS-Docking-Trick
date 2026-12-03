@@ -1,5 +1,8 @@
 # Implementing Attitude Autopilot — A Learning Guide
 
+> **Historical document.** This was the step-by-step guide written before realism phase 4, when Unity computed attitude errors and sent them to cFS in a hand-built packet; the files and structs it names no longer exist. Unity was replaced by NASA Trick + JEOD in December 2026; for the current system see [PROJECT_OVERVIEW.md](../PROJECT_OVERVIEW.md) (§9.4 navigation, §9.5 attitude control) and [DEV_REFERENCE.md](DEV_REFERENCE.md).
+
+
 > **Status: historical.** This was written as a self-guided learning exercise *before* the attitude autopilot existed. The work described here is now complete — it shipped as Phase 5F (see [PROJECT.md](PROJECT.md)): the telemetry packet carries per-axis `PitchError_deg`/`YawError_deg`/`RollError_deg`, and Channel 3 of `GNC_APP_ComputeControl()` runs the full PD law (`AttKp`/`MaxAttRate` in the parameter table) described below. Kept as a record of the reasoning process and as a template for tackling the next open item (Phase 6-6, stuck-thruster fault injection) the same way — not as a live TODO.
 
 This guide gives you the map, the right questions, and pointers to the relevant code. It does not give you the implementation. The goal is for you to reason through each decision yourself.

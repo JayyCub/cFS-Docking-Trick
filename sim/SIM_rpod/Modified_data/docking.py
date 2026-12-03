@@ -91,8 +91,10 @@ ring.dyn_body.translational_dynamics = True
 ring.dyn_body.rotational_dynamics = True
 
 # ---- contact parameters and interactions -------------------------------------------
-# Off until the mechanism enables it near the port. (JEOD evaluates derivatives
-# once during initialization, before the relative states are meaningful.)
+# Off until the mechanism's first update turns it on. (JEOD evaluates
+# derivatives once during initialization, before the relative states are
+# meaningful.) From then on hull contact is always evaluated; the ring's
+# petal / rim facets only near the port.
 contact.contact.active = False
 # Every facet pair without a registered interaction (most of them, by design)
 # produces this warning at initialization.

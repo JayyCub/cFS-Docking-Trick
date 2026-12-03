@@ -56,6 +56,7 @@ DockingMechanism::DockingMechanism()
       contact_lateral_m(0.0),
       contact_angle_rad(0.0),
       mech_flags(0),
+      ring_contact_on(-1),
       retract_requested(false)
 {
     for(int i = 0; i < 3; ++i)
@@ -179,6 +180,7 @@ void DockingMechanism::update(double t,
                               jeod::DynBody & iss,
                               const double ring_contact_force[3],
                               jeod::Contact & contact,
+                              jeod::ContactSurface & ring_surface,
                               jeod::DynManager & dyn_manager,
                               jeod::BodyAttachMatrix & mate_attach,
                               jeod::BodyAttachMatrix & ring_attach)
@@ -191,12 +193,25 @@ void DockingMechanism::update(double t,
     ring_load_N = v_mag(ring_contact_force);
     peak_ring_load_N = std::max(peak_ring_load_N, ring_load_N);
 
-    /* Run the contact model only where contact can happen: from just before
-    ** the ring reaches the ISS interface until the latches carry it (retraction
-    ** onward). It is by far the most expensive part of the sim: every facet
-    ** pair at every integration stage. */
+    /* Contact is always on: the hull pairs (a few dozen) catch a collision
+    ** anywhere on the station. The ring's petal / rim facets (hundreds of
+    ** pairs, the most expensive part of the sim) are only evaluated from just
+    ** before the ring reaches the ISS interface until the latches carry it
+    ** (retraction onward). A pair is active only if both its facets are, and
+    ** JEOD skips pairs inside one mass tree, so after hard mate the stack
+    ** doesn't collide with itself. */
+    contact.active = true;
     const bool near_port = (std::fabs(axial) < contact_enable_range_m + ring_extend_m) && (lateral < 5.0);
-    contact.active = near_port && (mode == DOCK_STOWED || mode == DOCK_COMPLIANT || mode == DOCK_SOFT_CAPTURE);
+    const bool want_ring =
+        near_port && (mode == DOCK_STOWED || mode == DOCK_COMPLIANT || mode == DOCK_SOFT_CAPTURE);
+    if((want_ring ? 1 : 0) != ring_contact_on)
+    {
+        ring_contact_on = want_ring ? 1 : 0;
+        for(unsigned int i = 0; i < ring_surface.facets_size; ++i)
+        {
+            ring_surface.contact_facets[i]->active = want_ring;
+        }
+    }
 
     /* Latch engagement: striker inside the latch window, slow enough. */
     if(mode == DOCK_COMPLIANT || mode == DOCK_SOFT_CAPTURE)
