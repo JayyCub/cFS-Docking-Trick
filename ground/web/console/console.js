@@ -2,7 +2,7 @@
 // ground console's /events stream and sends commands to /cmd.
 
 import { LC, FLAGS, BAD_FLAGS, LAYOUT, PHASE_SEV, PLAIN } from './layout.js';
-import { SPARK_SAMPLES, samples, changes, nowS, pushSample } from './history.js';
+import { SPARK_SAMPLES, samples, changes, clock, nowS, pushSample, setSimTime } from './history.js';
 import { makeChartView } from './charts.js';
 import { setText, summarize, fmtDur, fmtSgn, esc } from './util.js';
 import { DEFS, LIMITS as L, envelopeLimit, coneAllowedLateral, CLOSING_BAR_MAX } from './defs.js';
@@ -141,6 +141,7 @@ function track(id, value, sev) {
   const t = nowS();
   const num = Number(value);
   if (Number.isFinite(num)) {
+    if (clock.sim === null) return;     // no time base before the first GNC STATE
     const h = samples[id];
     if (!h || t - h[h.length - 1].t >= 0.19) pushSample(id, num, t);
     return;
@@ -200,7 +201,11 @@ evtSource.addEventListener('gnc', e => {
   const msg = JSON.parse(e.data);
   Object.assign(gncState, msg);
   const isState = msg.range_m !== undefined && !!msg.last_rx;
-  if (isState) recordState(msg);
+  if (isState) {
+    if (setSimTime(msg.sim_time)) simRate.length = 0;
+    updateMet(msg);
+    recordState(msg);
+  }
   updateGnc(gncState);
   if (isState) renderTrends();
   renderDetail();
@@ -235,6 +240,22 @@ function updateGnc(d) {
     updateApproach(d);
     updateLink(d);
   }
+}
+
+// Mission elapsed time (sim time) and how fast it is running against the
+// wall clock, from the server's receive time of each STATE packet
+const simRate = [];     // [rx_epoch, sim_time], the last few seconds
+function updateMet(msg) {
+  const s = Math.max(msg.sim_time, 0);
+  const hh = Math.floor(s / 3600), mm = Math.floor(s / 60) % 60, ss = Math.floor(s % 60);
+  setText(document.getElementById('met'), `MET ${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`);
+  if (!msg.rx_epoch) return;
+  simRate.push([msg.rx_epoch, msg.sim_time]);
+  while (simRate.length > 2 && msg.rx_epoch - simRate[0][0] > 5) simRate.shift();
+  const dWall = msg.rx_epoch - simRate[0][0];
+  if (dWall < 1) return;
+  const rate = (msg.sim_time - simRate[0][1]) / dWall;
+  setText(document.getElementById('tacc'), rate < 0.05 ? 'PAUSED' : `×${rate.toFixed(rate < 10 ? 1 : 0)}`);
 }
 
 function updateTimeline(phase, rx) {

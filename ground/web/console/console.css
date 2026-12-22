@@ -60,7 +60,6 @@ header {
 header h1 { font-size: 15px; font-weight: 600; white-space: nowrap; }
 .hdr-sub { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 #conn-badge {
-  margin-left: auto;
   font-size: 12px;
   font-weight: 600;
   padding: 3px 10px;
@@ -138,6 +137,8 @@ body.stale #tiles { opacity: 0.55; filter: saturate(0.4); }
 .cmd-result.ok  { color: var(--green); }
 .cmd-result.err { color: var(--red); }
 .rail-timeline { min-height: 0; }
+.met { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#met { margin-left: auto; font-weight: 600; color: var(--ink); }
 #phase-history { display: grid; gap: 3px; font-size: 11px; }
 .tl-row { display: flex; justify-content: space-between; gap: 6px; }
 .tl-time { color: var(--ink-3); font-variant-numeric: tabular-nums; }
