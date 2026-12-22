@@ -115,6 +115,10 @@ export const LAYOUT = [
         tip: { d: 'State of the relative navigation solution.', src: NAV, th: 'Green: valid. Yellow: converging, degraded or no LIDAR fix.' } },
       { id: 'navatt', label: 'Attitude Source', wordy: true,
         tip: { d: 'Sensors currently feeding the attitude solution.', src: NAV, th: 'Green: star tracker. Yellow: LIDAR pose or gyro only. Red: lost.' } },
+      { id: 'navlvlh', label: 'LVLH Frame', wordy: true,
+        tip: { d: 'Whether NAV holds a fresh ISS state vector, so the LVLH frame and the orbit rate are known. ' +
+                  'A relative-GPS fix (shown when one was used this cycle) needs it.', src: NAV,
+               th: 'Green: known. Yellow: no fresh ISS state vector.' } },
       { id: 'sigatt', label: 'σ Attitude', unit: '°', limits: [{ v: L.nav_max_att_sigma_rad * 180 / Math.PI, sev: 'red' }],
         tip: { d: 'Filter 1-sigma attitude uncertainty.', src: NAV, th: `Red: over ${(L.nav_max_att_sigma_rad * 180 / Math.PI).toFixed(2)}°, NAV's attitude-valid limit.` } },
       { id: 'sigpos', label: 'σ Position', unit: 'cm', limits: [{ v: L.nav_max_pos_sigma_m * 100, sev: 'red' }],

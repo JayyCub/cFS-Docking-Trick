@@ -327,6 +327,8 @@ function updateNav(d) {
   tile('navatt', !d.nav_att ? 'LOST' : d.nav_st ? (d.nav_pose ? 'STAR TRACKER + LIDAR POSE' : 'STAR TRACKER')
                  : d.nav_pose ? 'LIDAR POSE ONLY' : 'GYRO PROPAGATED',
        !d.nav_att ? 'red' : d.nav_st ? 'green' : 'yellow');
+  tile('navlvlh', d.nav_lvlh ? (d.nav_gps ? 'KNOWN + REL-GPS FIX' : 'KNOWN') : 'NO ISS STATE',
+       d.nav_lvlh ? 'green' : 'yellow');
   if (d.nav_gyro_bias) {
     tile('sigatt', (d.nav_att_sigma * 180 / Math.PI).toFixed(4), d.nav_att_sigma > L.nav_max_att_sigma_rad ? 'red' : '');
     tile('gbias', d.nav_gyro_bias.map(b => (b * 180 / Math.PI * 3600).toFixed(2)).join(' / '));
