@@ -420,6 +420,10 @@ const char *NAV_CheckConfig(const NAV_CfgTbl_t *Cfg)
         return "GateSigma or MaxConsecRejects not positive";
     if (!(Cfg->MaxPosSigma_m > 0.0f) || !(Cfg->MaxVelSigma_ms > 0.0f) || !(Cfg->MaxAttSigma_rad > 0.0f))
         return "a validity sigma limit is not positive";
+    if (!(Cfg->QuatNormTol > 0.0f && Cfg->QuatNormTol <= 0.1f))
+        return "QuatNormTol outside (0, 0.1]";
+    if (!(Cfg->NoGyroRateSigma_rads > 0.0 && Cfg->NoGyroRateSigma_rads <= 1.0))
+        return "NoGyroRateSigma_rads outside (0, 1]";
     return NULL;
 }
 
@@ -467,7 +471,7 @@ static void AttInit(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q[4
 **   Φ = [ I - [θ×]   -I·dt ]      θ = ω·dt
 **       [ 0           I    ]
 ** Process noise: gyro noise on the angle, random walk on the bias. With no
-** gyro the attitude is held and its uncertainty grows at NAV_NO_GYRO_RATE_SIGMA.
+** gyro the attitude is held and its uncertainty grows at NoGyroRateSigma_rads.
 */
 static void AttPropagate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, double dt, bool imu, const float gyro[3])
 {
@@ -503,7 +507,7 @@ static void AttPropagate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, double dt,
     }
     else
     {
-        qa = NAV_NO_GYRO_RATE_SIGMA * NAV_NO_GYRO_RATE_SIGMA * dt * dt;
+        qa = Cfg->NoGyroRateSigma_rads * Cfg->NoGyroRateSigma_rads * dt * dt;
     }
 
     CovPropagate(&A->P[0][0], Phi, NAV_NA);
@@ -739,7 +743,7 @@ static void IssUpdate(NAV_Iss_t *Iss, const NAV_CfgTbl_t *Cfg, const SIMLINK_Sim
                   isfinite(In->IssVel_I[0]) && isfinite(In->IssVel_I[1]) && isfinite(In->IssVel_I[2]);
 
         memcpy(q_I_T, In->IssQuat, sizeof(q_I_T));
-        ok = ok && NAV_QuatNormalize(q_I_T, 0.01f) && LvlhFromState(In->IssPos_I, In->IssVel_I, q_I_Lb, w);
+        ok = ok && NAV_QuatNormalize(q_I_T, Cfg->QuatNormTol) && LvlhFromState(In->IssPos_I, In->IssVel_I, q_I_Lb, w);
         if (ok)
         {
             memcpy(Iss->Pos_I, In->IssPos_I, sizeof(Iss->Pos_I));
@@ -815,7 +819,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
     if (In->SensorValid & SIMLINK_SENSOR_ST)
     {
         memcpy(q_st, In->StQuat, sizeof(q_st));
-        st = NAV_QuatNormalize(q_st, 0.01f);
+        st = NAV_QuatNormalize(q_st, Cfg->QuatNormTol);
         if (!st)
             Out->Events |= NAV_EVT_SENSOR_REJECT;
     }
@@ -823,7 +827,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
     {
         float q_S_TP[4];
         memcpy(q_S_TP, In->RpsQuat, sizeof(q_S_TP));
-        if (NAV_QuatNormalize(q_S_TP, 0.01f))
+        if (NAV_QuatNormalize(q_S_TP, Cfg->QuatNormTol))
         {
             /* inertial body attitude implied by the pose:
             ** q_I_B = q_I_L ⊗ q_L_T ⊗ q_T_TP ⊗ q_TP_S ⊗ q_S_B */
