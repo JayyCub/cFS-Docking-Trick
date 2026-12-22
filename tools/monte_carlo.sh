@@ -26,7 +26,7 @@ RUN_DIR="$ROOT/sim/SIM_rpod/RUN_nominal"
 
 # Build both sides once up front (a no-op when current); the cases then skip
 # it, so every case flies the same build even if sources change mid-run.
-# shellcheck source=../scripts/lib.sh
+# shellcheck source=scripts/lib.sh
 source "$ROOT/scripts/lib.sh"
 "$ROOT/sim/build.sh" >"$OUT/sim_build.log" 2>&1 || {
     echo "monte_carlo: the sim did not build (see $OUT/sim_build.log)"
