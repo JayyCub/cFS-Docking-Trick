@@ -130,10 +130,9 @@ typedef struct
     bool   RpsAvailable;
 } NAV_Output_t;
 
-/* Quaternion helpers, (x, y, z, w), Hamilton product */
+/* Quaternion helpers, (x, y, z, w), Hamilton product. Conjugate and vector
+** rotation are the shared RPOD_QuatConjf / RPOD_QuatRotatef (rpod_math.h). */
 void NAV_QuatMul(const float a[4], const float b[4], float out[4]);
-void NAV_QuatConj(const float q[4], float out[4]);
-void NAV_QuatRotate(const float q[4], const float v[3], float out[3]);
 bool NAV_QuatNormalize(float q[4], float tolerance);
 
 /* Table sanity check behind the CFE_TBL validator (cFE-free, so host tests can

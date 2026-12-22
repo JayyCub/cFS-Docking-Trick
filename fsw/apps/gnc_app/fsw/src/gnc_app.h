@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include "cfe.h"
+#include "rpod_math.h"
 #include "gnc_app_msgids.h"
 #include "gnc_app_msg.h"
 #include "gnc_app_tbl.h"
