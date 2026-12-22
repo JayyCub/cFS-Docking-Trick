@@ -33,6 +33,10 @@ from dataclasses import dataclass, field
 
 CI_LAB_PORT = 1234        # CI_LAB uplink, UDP (ci_lab_interface_cfg.h: DEFAULT_CI_LAB_MISSION_BASE_UDP_PORT)
 TO_LAB_TLM_PORT = 2234    # TO_LAB downlink, UDP (to_lab_interface_cfg.h: DEFAULT_TO_LAB_MISSION_TLM_PORT)
+# TO_LAB sends to one port, which the ground console owns. The console relays
+# every packet it receives to this local port, where ground tools listen while
+# it runs (ground/cfs_link.py).
+TLM_TAP_PORT = 2235
 
 # Where TO_LAB sends telemetry: this machine as seen from inside the cFS
 # container. Docker provides the name in some setups; Docker Desktop for Mac
@@ -612,6 +616,160 @@ def envelope_limit(range_m: float) -> float:
 def cone_allowed_lateral(range_m: float) -> float:
     """Lateral offset the approach cone allows at a range (gnc_app.c InCorridor)."""
     return max(range_m * math.tan(math.radians(LIMITS["cone_half_angle_deg"])), LIMITS["cone_min_lateral_m"])
+
+
+# ---------------------------------------------------------------------------
+# Onboard services: cFE TBL, CS, MM, FM, CF, DS (ground tools in tools/)
+# Native build, little-endian; CFE_MISSION_MAX_PATH_LEN = 64. The parity tests
+# check every MID, code and layout below against the NASA headers.
+# ---------------------------------------------------------------------------
+
+PATH_LEN = 64                   # CFE_MISSION_MAX_PATH_LEN
+
+# cFE Table Services: registry entry of one table (CFE_TBL_TblRegPacket_t)
+CFE_TBL_CMD_MID = 0x1804        # cfe_tbl_topicids.h (topic 4)
+CFE_TBL_REG_TLM_MID = 0x080C    # (topic 12)
+CFE_TBL_SEND_REGISTRY_CC = 7
+TBL_NAME_LEN = 40               # CFE_MISSION_TBL_MAX_FULL_NAME_LEN
+TBL_REG_OFF_SIZE, TBL_REG_OFF_ADDR, TBL_REG_OFF_NAME = 16, 32, 76   # bytes into the packet
+
+# CS: checksums (cs_topicids.h, cs_fcncode_values.h, CS_HkTlm_Payload_t)
+CS_CMD_MID = 0x189F
+CS_HK_TLM_MID = 0x08A4
+CS_REPORT_BASELINE_TABLE_CC = 30
+CS_HK_OFF_TABLES_ERR = 34       # TablesCSErrCounter, bytes into the packet
+# CS_HkPacket_Payload_t (default_cs_msgdefs.h); states are CS_ChecksumState_*
+CS_HK = TlmPacket(
+    "CS_HK", CS_HK_TLM_MID, "<12B6H2H3IQ4I",
+    ["cmd_count", "cmd_err_count", "checksum_state", "eeprom_state", "memory_state", "app_state",
+     "tables_state", "os_state", "cfe_core_state", "recompute_in_progress", "oneshot_in_progress", "filler",
+     "eeprom_err", "memory_err", "app_err", "tables_err", "cfe_core_err", "os_err",
+     "current_table", "current_entry", "eeprom_baseline", "os_baseline", "cfe_core_baseline",
+     "last_oneshot_addr", "last_oneshot_size", "last_oneshot_max_bytes", "last_oneshot_checksum", "pass_counter"],
+    total_size=80)
+CS_STATES = {0: "EMPTY", 1: "ENABLED", 2: "DISABLED", 3: "UNDEFINED"}
+
+# MM: memory peek, poke, dump and symbol lookup (mm_topicids.h, mm_fcncode_values.h)
+MM_CMD_MID = 0x1888
+MM_HK_TLM_MID = 0x0887
+MM_PEEK_CC, MM_POKE_CC, MM_DUMP_IN_EVENT_CC, MM_LOOKUP_SYM_CC = 2, 3, 7, 9
+MM_MEM_RAM = 1                  # MM_MemType_RAM
+MM_SYM_LEN = 64                 # MM_SymAddr_t.SymName: CFE_MISSION_MAX_PATH_LEN
+MM_MAX_DUMP_IN_EVENT = 15       # (CFE_MISSION_EVS_MAX_MESSAGE_LENGTH - 46) / 5
+
+
+def mm_sym_addr(symbol: str = "", offset: int = 0) -> bytes:
+    """MM_SymAddr_t {uint64 Offset; char SymName[MM_SYM_LEN]}: an empty
+    symbol makes the offset an absolute address."""
+    name = symbol.encode("ascii")[: MM_SYM_LEN - 1]
+    return struct.pack("<Q", offset) + name + bytes(MM_SYM_LEN - len(name))
+
+
+def mm_peek_payload(bits: int, symbol: str = "", offset: int = 0) -> bytes:
+    """MM_PeekCmd_Payload_t: DataSize (bits), MemType, SrcSymAddress."""
+    return struct.pack("<II", bits, MM_MEM_RAM) + mm_sym_addr(symbol, offset)
+
+
+def mm_poke_payload(bits: int, value: int, symbol: str = "", offset: int = 0) -> bytes:
+    """MM_PokeCmd_Payload_t: DataSize (bits), MemType, Data, Padding2[4], DestSymAddress."""
+    return struct.pack("<IIII", bits, MM_MEM_RAM, value, 0) + mm_sym_addr(symbol, offset)
+
+
+def mm_dump_in_event_payload(nbytes: int, symbol: str = "", offset: int = 0) -> bytes:
+    """MM_DumpInEventCmd_Payload_t: MemType, NumOfBytes, Padding[3], SrcSymAddress."""
+    return struct.pack("<IB3x", MM_MEM_RAM, nbytes) + mm_sym_addr(symbol, offset)
+
+
+def mm_lookup_payload(symbol: str) -> bytes:
+    """MM_LookupSymCmd_Payload_t: char SymName[MM_SYM_LEN]."""
+    return mm_sym_addr(symbol)[8:]
+
+
+# FM: file manager (fm_topicids.h, fm_fcncode_values.h, default_fm_msgdefs.h)
+FM_CMD_MID = 0x188C
+FM_HK_TLM_MID = 0x088A
+FM_FILE_INFO_TLM_MID = 0x088B
+FM_DIR_LIST_TLM_MID = 0x088C
+FM_GET_FILE_INFO_CC, FM_GET_DIR_LIST_PKT_CC = 10, 15
+FM_DIR_LIST_PKT_ENTRIES = 20    # FM_INTERFACE_DIR_LIST_PKT_ENTRIES
+FM_DIR_ENTRY = struct.Struct(f"<{PATH_LEN}sIII")         # EntryName, Size, ModifyTime, Permissions
+FM_DIR_LIST_HDR = struct.Struct(f"<{PATH_LEN}sIII")      # DirectoryName, TotalFiles, FilesInPacket, FirstFileIndex
+FM_FILE_INFO = struct.Struct(f"<BB2xIIII{PATH_LEN}s")    # Status, CRC_Computed, CRC, Size, LastModifiedTime, Permissions, Name
+# FileInfo Status: FM_FileNameStates_Enum_t (default_fm_extern_typedefs.h)
+FM_FILE_STATUS = {0: "invalid name", 1: "not found", 2: "open", 3: "closed", 4: "directory"}
+# FileInfoCRC: CFE_ES_CrcType_Enum_t (cfe_es_api_typedefs.h). CRC-16/ARC is the
+# only algorithm cFE implements; 0 asks for none. (The old CRC_16 = 2 is gone.)
+CFE_ES_CRC_NONE, CFE_ES_CRC_16_ARC = 0, 1
+# Permissions in FM's listings and file info are OSAL mode bits (osapi-file.h), not POSIX st_mode
+OS_FILESTAT_MODE_EXEC, OS_FILESTAT_MODE_WRITE, OS_FILESTAT_MODE_READ, OS_FILESTAT_MODE_DIR = 0x1, 0x2, 0x4, 0x10000
+
+
+def fm_mode_str(mode: int) -> str:
+    """OSAL mode bits as 'drwx'-style flags."""
+    return "".join(c if mode & bit else "-" for c, bit in (
+        ("d", OS_FILESTAT_MODE_DIR), ("r", OS_FILESTAT_MODE_READ),
+        ("w", OS_FILESTAT_MODE_WRITE), ("x", OS_FILESTAT_MODE_EXEC)))
+
+
+def _cstr(b: bytes) -> str:
+    return b.split(b"\x00")[0].decode(errors="replace")
+
+
+def _path(path: str) -> bytes:
+    enc = path.encode("ascii")[: PATH_LEN - 1]
+    return enc + bytes(PATH_LEN - len(enc))
+
+
+def fm_dir_list_payload(path: str, first: int = 0, size_time_mode: bool = True) -> bytes:
+    """FM_GetDirListPktCmd_Payload_t: Path, Offset, GetSizeTimeMode, Padding[3]."""
+    return _path(path) + struct.pack("<IB3x", first, 1 if size_time_mode else 0)
+
+
+def fm_file_info_payload(path: str, crc_type: int = 0) -> bytes:
+    """FM_GetFileInfoCmd_Payload_t: Path, CRC_Method (0 = none)."""
+    return _path(path) + struct.pack("<I", crc_type)
+
+
+def decode_fm_dir_list(data: bytes):
+    """FM_DirListPkt_t -> {directory, total, first, entries: [{name, size, mtime, mode}]}."""
+    name, total, count, first = FM_DIR_LIST_HDR.unpack_from(data, TLM_HDR_LEN)
+    off = TLM_HDR_LEN + FM_DIR_LIST_HDR.size
+    entries = []
+    for i in range(min(count, FM_DIR_LIST_PKT_ENTRIES)):
+        if off + (i + 1) * FM_DIR_ENTRY.size > len(data):
+            break
+        n, size, mtime, mode = FM_DIR_ENTRY.unpack_from(data, off + i * FM_DIR_ENTRY.size)
+        entries.append({"name": _cstr(n), "size": size, "mtime": mtime, "mode": mode})
+    return {"directory": _cstr(name), "total": total, "first": first, "entries": entries}
+
+
+def decode_fm_file_info(data: bytes):
+    status, crc_done, crc, size, mtime, mode, name = FM_FILE_INFO.unpack_from(data, TLM_HDR_LEN)
+    return {"name": _cstr(name), "status": FM_FILE_STATUS.get(status, str(status)), "size": size,
+            "mtime": mtime, "mode": mode, "crc": crc if crc_done else None}
+
+
+# CF: CFDP file transfer (cf_topicids.h, cf_fcncode_values.h, cf_def_config.c)
+CF_CMD_MID = 0x18B3
+CF_HK_TLM_MID = 0x08B0
+CF_EOT_TLM_MID = 0x08B3
+CF_CH0_TX_MID = 0x08C2          # PDUs CF sends on channel 0, wrapped in a telemetry header
+CF_TX_FILE_CC, CF_PLAYBACK_DIR_CC = 2, 3
+CF_CLASS_1, CF_CLASS_2 = 0, 1
+CF_LOCAL_EID = 25               # cf_def_config.c: the spacecraft
+CF_GROUND_EID = 23              # the ground (the polling directory's destination)
+
+
+def cf_tx_payload(src: str, dst: str, cfdp_class: int = CF_CLASS_1, keep: bool = True, chan: int = 0,
+                  priority: int = 0, dest_eid: int = CF_GROUND_EID) -> bytes:
+    """CF_TxFile_Payload_t (also the PLAYBACK_DIR payload): class, keep, chan,
+    priority, dest_id, src_filename, dst_filename."""
+    return struct.pack("<BBBBI", cfdp_class, 1 if keep else 0, chan, priority, dest_eid) + _path(src) + _path(dst)
+
+
+# DS: flight recorder (ds_topicids.h, ds_fcncode_values.h)
+DS_CMD_MID = 0x18BB
+DS_CLOSE_ALL_CC = 18
 
 
 # ---------------------------------------------------------------------------

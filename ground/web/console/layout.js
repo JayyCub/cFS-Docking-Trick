@@ -17,6 +17,7 @@ export const RCS   = 'RCS HK packet, 1 Hz';
 export const SC    = 'SC HK packet, every 6.2 s';
 export const HS    = 'HS HK packet, every 6 s';
 export const DS    = 'DS HK packet, every 6.8 s';
+export const CS    = 'CS HK packet, every 7.2 s';
 
 export const FLAGS = [
   ['LINK_UP', 'Link Up', 'At least one SIM_STATE has been received since start.'],
@@ -198,6 +199,10 @@ export const LAYOUT = [
                th: 'Green: enabled. Yellow: disabled. Red: a write error.' } },
       { id: 'dspkts', label: 'Packets Recorded', sub: 'passed the filter',
         tip: { d: 'Packets DS wrote, with the filtered and ignored counts below.', src: DS } },
+      { id: 'cstables', label: 'Table Checksums', wordy: true,
+        tip: { d: 'CS checksums the 20 tables that define the vehicle\'s behaviour in the background (cs_tablestbl.c). ' +
+                  'A table that changes in memory without a table load is a miscompare; LC actionpoint 6 alerts on it.', src: CS,
+               th: 'Green: checking, no miscompares. Yellow: table checking disabled. Red: a table no longer matches its reference.' } },
     ],
   ]},
 ];

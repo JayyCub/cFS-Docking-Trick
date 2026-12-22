@@ -9,6 +9,7 @@ tests that need them skip when the submodule is not checked out.
 
 import functools
 import re
+import struct
 import unittest
 
 import support
@@ -388,6 +389,144 @@ class Link(unittest.TestCase):
     def test_ci_lab_port(self):
         d = defines(APPS / "ci_lab" / "fsw" / "inc" / "ci_lab_interface_cfg.h")
         self.assertEqual(d["DEFAULT_CI_LAB_MISSION_BASE_UDP_PORT"], db.CI_LAB_PORT)
+
+
+def enum_values(path):
+    """{NAME: int} for every 'NAME = <integer>' enumerator in a C header."""
+    return {m.group(1): int(m.group(2), 0)
+            for m in re.finditer(r"\b(\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*[,}]", strip_comments(read(path)))}
+
+
+@needs(APPS / "mm" / "fsw", APPS / "fm" / "fsw", APPS / "cf" / "fsw", APPS / "cs" / "fsw", APPS / "ds" / "fsw",
+       FSW / "cfe" / "modules", FSW / "osal" / "src")
+class OnboardServices(unittest.TestCase):
+    """The MM, FM, CF, CS, DS and TBL entries the ground tools use
+    (tools/mm.py, fm.py, cfdp_get.py, table_integrity_check.py)."""
+
+    def test_topics(self):
+        cases = [
+            (APPS / "mm" / "fsw" / "inc" / "mm_topicids.h", {"DEFAULT_MM_MISSION_CMD_TOPICID": db.MM_CMD_MID,
+                                                            "DEFAULT_MM_MISSION_HK_TLM_TOPICID": db.MM_HK_TLM_MID}),
+            (APPS / "fm" / "fsw" / "inc" / "fm_topicids.h", {
+                "DEFAULT_FM_MISSION_CMD_TOPICID": db.FM_CMD_MID, "DEFAULT_FM_MISSION_HK_TLM_TOPICID": db.FM_HK_TLM_MID,
+                "DEFAULT_FM_MISSION_FILE_INFO_TLM_TOPICID": db.FM_FILE_INFO_TLM_MID,
+                "DEFAULT_FM_MISSION_DIR_LIST_TLM_TOPICID": db.FM_DIR_LIST_TLM_MID}),
+            (APPS / "cf" / "fsw" / "inc" / "cf_topicids.h", {
+                "DEFAULT_CFE_MISSION_CF_CMD_TOPICID": db.CF_CMD_MID,
+                "DEFAULT_CFE_MISSION_CF_HK_TLM_TOPICID": db.CF_HK_TLM_MID,
+                "DEFAULT_CFE_MISSION_CF_EOT_TLM_TOPICID": db.CF_EOT_TLM_MID,
+                "DEFAULT_CFE_MISSION_CF_CH0_TX_TOPICID": db.CF_CH0_TX_MID}),
+            (APPS / "cs" / "fsw" / "inc" / "cs_topicids.h", {"DEFAULT_CFE_MISSION_CS_CMD_TOPICID": db.CS_CMD_MID,
+                                                            "DEFAULT_CFE_MISSION_CS_HK_TLM_TOPICID": db.CS_HK_TLM_MID}),
+            (APPS / "ds" / "fsw" / "inc" / "ds_topicids.h", {"DEFAULT_CFE_MISSION_DS_CMD_TOPICID": db.DS_CMD_MID}),
+            (FSW / "cfe" / "modules" / "tbl" / "fsw" / "inc" / "cfe_tbl_topicids.h", {
+                "DEFAULT_CFE_MISSION_TBL_CMD_TOPICID": db.CFE_TBL_CMD_MID,
+                "DEFAULT_CFE_MISSION_TBL_REG_TLM_TOPICID": db.CFE_TBL_REG_TLM_MID}),
+        ]
+        for path, expected in cases:
+            d = defines(path)
+            for name, mid in expected.items():
+                with self.subTest(name):
+                    self.assertEqual(d[name], mid & 0xFF)
+                    self.assertEqual(mid & 0xFF00, 0x1800 if "CMD" in name else 0x0800)
+
+    def test_function_codes(self):
+        mm = enum_values(APPS / "mm" / "config" / "default_mm_fcncode_values.h")
+        fm = enum_values(APPS / "fm" / "config" / "default_fm_fcncode_values.h")
+        cf = enum_values(APPS / "cf" / "config" / "default_cf_fcncode_values.h")
+        cs = enum_values(APPS / "cs" / "config" / "default_cs_fcncode_values.h")
+        ds = enum_values(APPS / "ds" / "config" / "default_ds_fcncode_values.h")
+        tbl = enum_values(FSW / "cfe" / "modules" / "tbl" / "config" / "default_cfe_tbl_fcncode_values.h")
+        cases = {
+            "MM_FunctionCode_PEEK": (mm, db.MM_PEEK_CC), "MM_FunctionCode_POKE": (mm, db.MM_POKE_CC),
+            "MM_FunctionCode_DUMP_IN_EVENT": (mm, db.MM_DUMP_IN_EVENT_CC),
+            "MM_FunctionCode_LOOKUP_SYM": (mm, db.MM_LOOKUP_SYM_CC),
+            "FM_FunctionCode_GET_FILE_INFO": (fm, db.FM_GET_FILE_INFO_CC),
+            "FM_FunctionCode_GET_DIR_LIST_PKT": (fm, db.FM_GET_DIR_LIST_PKT_CC),
+            "CF_FunctionCode_TX_FILE": (cf, db.CF_TX_FILE_CC), "CF_FunctionCode_PLAYBACK_DIR": (cf, db.CF_PLAYBACK_DIR_CC),
+            "CS_FunctionCode_REPORT_BASELINE_TABLE": (cs, db.CS_REPORT_BASELINE_TABLE_CC),
+            "DS_FunctionCode_CLOSE_ALL": (ds, db.DS_CLOSE_ALL_CC),
+            "CFE_TBL_FunctionCode_SEND_REGISTRY": (tbl, db.CFE_TBL_SEND_REGISTRY_CC),
+        }
+        for name, (table, cc) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(table[name], cc)
+
+    def test_enums(self):
+        mm = enum_values(APPS / "mm" / "config" / "default_mm_extern_typedefs.h")
+        self.assertEqual(mm["MM_MemType_RAM"], db.MM_MEM_RAM)
+        fm = enum_values(APPS / "fm" / "config" / "default_fm_extern_typedefs.h")
+        self.assertEqual({fm[k]: k for k in fm if k.startswith("FM_FileNameStates_")},
+                         {0: "FM_FileNameStates_INVALID", 1: "FM_FileNameStates_NOT_IN_USE",
+                          2: "FM_FileNameStates_FILE_OPEN", 3: "FM_FileNameStates_FILE_CLOSED",
+                          4: "FM_FileNameStates_DIRECTORY"})
+        self.assertEqual(sorted(db.FM_FILE_STATUS), [0, 1, 2, 3, 4])
+        es_h = FSW / "cfe" / "modules" / "core_api" / "fsw" / "inc" / "cfe_es_api_typedefs.h"
+        es = enum_values(es_h)
+        self.assertEqual((es["CFE_ES_CrcType_NONE"], es["CFE_ES_CrcType_16_ARC"]),
+                         (db.CFE_ES_CRC_NONE, db.CFE_ES_CRC_16_ARC))
+        self.assertRegex(strip_comments(read(es_h)), r"CFE_ES_CrcType_CRC_16\s*=\s*CFE_ES_CrcType_16_ARC\b")
+        osal = enum_values(FSW / "osal" / "src" / "os" / "inc" / "osapi-file.h")
+        self.assertEqual([osal[f"OS_FILESTAT_MODE_{k}"] for k in ("EXEC", "WRITE", "READ", "DIR")],
+                         [db.OS_FILESTAT_MODE_EXEC, db.OS_FILESTAT_MODE_WRITE, db.OS_FILESTAT_MODE_READ,
+                          db.OS_FILESTAT_MODE_DIR])
+        cf = enum_values(APPS / "cf" / "config" / "default_cf_extern_typedefs.h")
+        self.assertEqual((cf["CF_CFDP_CLASS_1"], cf["CF_CFDP_CLASS_2"]), (db.CF_CLASS_1, db.CF_CLASS_2))
+
+    def test_sizes(self):
+        api = defines(FSW / "cfe" / "modules" / "core_api" / "fsw" / "inc" / "cfe_core_api_interface_cfg.h")
+        self.assertEqual(api["DEFAULT_CFE_MISSION_CORE_API_MAX_PATH_LEN"], db.PATH_LEN)
+        self.assertEqual(db.MM_SYM_LEN, db.PATH_LEN)
+        fm_cfg = defines(APPS / "fm" / "fsw" / "inc" / "fm_interface_cfg.h")
+        self.assertEqual(fm_cfg["DEFAULT_FM_INTERFACE_DIR_LIST_PKT_ENTRIES"], db.FM_DIR_LIST_PKT_ENTRIES)
+        evs = defines(FSW / "cfe" / "modules" / "evs" / "fsw" / "inc" / "cfe_evs_interface_cfg.h")
+        self.assertEqual((evs["DEFAULT_CFE_MISSION_EVS_MAX_MESSAGE_LENGTH"] - (13 + 33)) // 5, db.MM_MAX_DUMP_IN_EVENT)
+        tbl = defines(FSW / "cfe" / "modules" / "tbl" / "fsw" / "inc" / "cfe_tbl_interface_cfg.h")
+        self.assertEqual(tbl["DEFAULT_CFE_MISSION_TBL_MAX_FULL_NAME_LEN"], db.TBL_NAME_LEN)
+
+    def test_layouts(self):
+        path_len = {"CFE_MISSION_MAX_PATH_LEN": db.PATH_LEN}
+        fm_msg = APPS / "fm" / "config" / "default_fm_msgdefs.h"
+        cases = [
+            (fm_msg, "FM_DirListEntry_t", db.FM_DIR_ENTRY.format),
+            (fm_msg, "FM_FileInfoPkt_Payload_t", db.FM_FILE_INFO.format.replace("2x", "2B")),
+        ]
+        for path, ctype, ours in cases:
+            with self.subTest(ctype):
+                fmt = struct_format(path, ctype, path_len)
+                self.assertTrue(same_layout(fmt, ours), f"{ctype}: C {fmt} vs ground {ours}")
+        # command payloads: the C size against what the builders produce
+        sizes = [
+            (fm_msg, "FM_GetDirListPktCmd_Payload_t", db.fm_dir_list_payload("/cf"), {}),
+            (fm_msg, "FM_GetFileInfoCmd_Payload_t", db.fm_file_info_payload("/cf/x"), {}),
+            (APPS / "cf" / "config" / "default_cf_msgdefs.h", "CF_TxFile_Payload_t", db.cf_tx_payload("/a", "b"),
+             {"CF_EntityId_t": "uint32"}),
+        ]
+        for path, ctype, built, types in sizes:
+            with self.subTest(ctype):
+                fmt = struct_format(path, ctype, {**path_len, "CF_FILENAME_MAX_LEN": db.PATH_LEN}, types)
+                self.assertEqual(struct.calcsize(fmt), len(built), f"{ctype}: C {fmt}")
+        # MM_SymAddr_t {uint64 Offset; char SymName[64]}: peek = DataSize + MemType + SymAddr
+        self.assertEqual(len(db.mm_peek_payload(8, "X")), 4 + 4 + 8 + db.MM_SYM_LEN)
+        self.assertEqual(len(db.mm_poke_payload(8, 1, "X")), 4 + 4 + 4 + 4 + 8 + db.MM_SYM_LEN)
+        self.assertEqual(len(db.mm_dump_in_event_payload(4, "X")), 4 + 1 + 3 + 8 + db.MM_SYM_LEN)
+        self.assertEqual(len(db.mm_lookup_payload("X")), db.MM_SYM_LEN)
+
+    def test_cs_hk_layout(self):
+        fmt = struct_format(APPS / "cs" / "config" / "default_cs_msgdefs.h", "CS_HkPacket_Payload_t", {},
+                            {"CFE_ES_MemAddress_t": "uint64"})
+        self.assertTrue(same_layout(fmt, db.CS_HK.struct.format), f"C {fmt} vs ground {db.CS_HK.struct.format}")
+        # 12 uint8 then Eeprom, Memory, App miscompare counters before TablesCSErrCounter
+        self.assertEqual(db.TLM_HDR_LEN + struct.calcsize("<12B3H"), db.CS_HK_OFF_TABLES_ERR)
+        cs = enum_values(APPS / "cs" / "config" / "default_cs_extern_typedefs.h")
+        self.assertEqual({v: k.split("_")[-1] for k, v in cs.items() if k.startswith("CS_ChecksumState_")},
+                         db.CS_STATES)
+
+    def test_cf_entities(self):
+        text = strip_comments(read(APPS / "cf" / "fsw" / "tables" / "cf_def_config.c"))
+        nums = [int(n) for n in re.findall(r"^\s*(\d+),", text, re.M)]
+        self.assertEqual(nums[2], db.CF_LOCAL_EID)                 # ticks/s, CRC bytes/wakeup, local entity id
+        self.assertIn(f"{db.CF_GROUND_EID},", text.replace(" ", ""))
 
 
 if __name__ == "__main__":

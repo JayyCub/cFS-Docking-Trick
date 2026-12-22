@@ -46,7 +46,7 @@ def compile_time_asserts(path):
 
 
 C_TYPES = {"uint8": "B", "int8": "b", "uint16": "H", "int16": "h", "uint32": "I", "int32": "i",
-           "float": "f", "double": "d", "char": "s"}
+           "uint64": "Q", "float": "f", "double": "d", "char": "s"}
 
 
 def struct_format(path, name, consts=None, types=None):
