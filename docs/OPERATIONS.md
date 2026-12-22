@@ -365,6 +365,9 @@ Trick's generated member offsets are stale after a header change. Run `sim/build
 ### Docker Desktop stops responding during the cFS build
 It happened once on this Intel Mac with the full unit-test build: the engine returned HTTP 500 afterwards. Quit Docker Desktop completely, start it again, and rerun.
 
+### `make unit-test`: OSAL's `timer-test` fails with low timer counts
+The computer slept while the tests ran. Docker Desktop's VM steps its clock forward on wake, so the test measures minutes that its timers never ran through (for example "Timer 0 count >= 871" with about 60 counted). Rerun the timer tests while it stays awake: `scripts/cfs-dev.sh bash -c 'cd build-ut/native/default_cpu1 && ctest -R timer'`.
+
 ### Commands not reaching cFS
 1. Is cFS running? The container must be up with port 1234 mapped.
 2. Send `python3 ground/gnc_cmd.py noop` and look for `GNC_APP: NOOP` in the EVS log.

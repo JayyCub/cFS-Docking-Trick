@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""
-Decode a DS flight-data-recorder file (realism phase 3) into CSV / text.
+"""Decode DS flight-data-recorder files into CSV and text.
 
 DS writes each recorder file as: cFE file header (64 B, big-endian) + DS file
 header + the recorded CCSDS packets back to back. This splits the packets by
@@ -14,14 +13,14 @@ their CCSDS length field and writes one output per packet type:
   <file>.gnc_hk.csv        GNC HK (1 Hz)
   <file>.events.txt        EVS events (from the fdr_evs file)
 
-Other MIDs are counted and skipped. Recorder files land in the cFS exe dir:
-fsw/build/exe/cpu1/cf/fdr_gnc<seq>.dat and fdr_evs<seq>.dat (see
-fsw/rpod_defs/cpu1/tables/ds_file_tbl.c). Layouts mirror gnc_app_msg.h,
-nav_msg.h, sim_io_msg.h and the cFE EVS long event packet.
+Other MIDs are counted and skipped. DS writes the recorder files onboard as
+/cf/fdr_gnc<seq>.dat and fdr_evs<seq>.dat (fsw/rpod_defs/cpu1/tables/ds_file_tbl.c);
+tools/cfdp_get.py --close-ds --fdr downlinks them to run_logs/downlink/. Layouts
+mirror gnc_app_msg.h, nav_msg.h, sim_io_msg.h and the cFE EVS long event packet.
 
-Usage:
-    python3 tools/fdr_decode.py path/to/fdr_gnc00000001.dat [more files...]
+    python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat [more files...]
 """
+import argparse
 import csv
 import struct
 import sys
@@ -142,11 +141,15 @@ def decode(path: Path):
 
 
 def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        return 1
-    for arg in sys.argv[1:]:
-        decode(Path(arg))
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("files", nargs="+", type=Path, help="DS recorder files (fdr_gnc*.dat, fdr_evs*.dat)")
+    a = ap.parse_args()
+    missing = [f for f in a.files if not f.is_file()]
+    if missing:
+        ap.error("no such file: " + ", ".join(map(str, missing)))
+    for f in a.files:
+        decode(f)
     return 0
 
 

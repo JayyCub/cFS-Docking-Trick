@@ -21,6 +21,7 @@ or edits them. It
     tools/check_consistency.py            # exit status 1 if a must-match item fails
 """
 
+import argparse
 import math
 import re
 import sys
@@ -186,6 +187,9 @@ def ctor_scalars(cc_path, cls):
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.parse_args()
     ns, rec = load_sim()
     rcs_c = c_text(FSW / "rcs/fsw/tables/rcs_thr_tbl.c")
     rcs_h = c_text(FSW / "rcs/fsw/inc/rcs_tbl.h")

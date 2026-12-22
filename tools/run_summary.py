@@ -19,6 +19,7 @@ recording made before those were logged, they are parsed from the sim's
 DockingMechanism console messages instead.
 """
 
+import argparse
 import json
 import math
 import re
@@ -102,11 +103,13 @@ def summarize(sim_log, trk_path):
 
 
 def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        return 1
-    trk = sys.argv[2] if len(sys.argv) > 2 else ROOT / "sim/SIM_rpod/RUN_nominal/log_rpod.trk"
-    print(json.dumps(summarize(sys.argv[1], trk)))
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("log", help="the sim's console log")
+    ap.add_argument("trk", nargs="?", default=ROOT / "sim/SIM_rpod/RUN_nominal/log_rpod.trk",
+                    help="the truth recording (default: %(default)s)")
+    a = ap.parse_args()
+    print(json.dumps(summarize(a.log, a.trk)))
     return 0
 
 

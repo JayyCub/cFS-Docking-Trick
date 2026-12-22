@@ -20,6 +20,7 @@ World-model verification: runs (or reads) sim/SIM_rpod/RUN_checks and checks
 Exit status 0 if every check passes.
 """
 
+import argparse
 import math
 import os
 import statistics as st
@@ -97,7 +98,11 @@ def check(name, ok, detail):
 
 
 def main():
-    if "--no-run" not in sys.argv:
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("--no-run", action="store_true", help="check the last recording instead of running the sim")
+    a = ap.parse_args()
+    if not a.no_run:
         exe = next(SIM.glob("S_main_*.exe"), None)
         if exe is None:
             print("build the sim first: sim/build.sh")
