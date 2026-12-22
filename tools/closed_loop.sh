@@ -37,9 +37,12 @@ mkdir -p "$LOGS"
 CFS_CF_DIR="$ROOT/cFS/build-native_std/exe/cpu1/cf"
 
 SIM_PID=""
+CFS_STARTED=0
 cleanup() {
     [ -n "$SIM_PID" ] && kill "$SIM_PID" 2>/dev/null
-    docker stop -t 3 cfs-dev >/dev/null 2>&1
+    # Only the container this run started: an early exit (no build, Docker
+    # down, another sim running) must not stop someone else's cFS.
+    [ "$CFS_STARTED" = 1 ] && docker stop -t 3 cfs-dev >/dev/null 2>&1
 }
 trap cleanup EXIT
 
@@ -57,8 +60,19 @@ EXE="$(ls "$SIM_DIR"/S_main_*.exe 2>/dev/null | head -1)"
 [ -x "$EXE" ] || { echo "closed_loop: no sim executable; build it with sim/build.sh"; exit 3; }
 
 docker info >/dev/null 2>&1 || { echo "closed_loop: Docker is not running"; exit 3; }
-# A sim left over from an earlier run would hold the SimLink / variable-server ports.
-pkill -f "[S]_main_.*[.]exe" 2>/dev/null && sleep 1
+# A sim left over from an earlier run of this checkout would hold the SimLink /
+# variable-server ports. Match only this executable as the command itself: a
+# bare "S_main_*.exe" pattern also matched the linker writing it, editors and
+# other checkouts' sims.
+pkill -f "^${EXE} " 2>/dev/null && sleep 1
+# Any other sim (an interactive run, another checkout) holds them too: refuse,
+# as run-mac.sh does, rather than kill someone else's run.
+if pgrep -f "^[^ ]*S_main_[^ ]*[.]exe( |$)" >/dev/null 2>&1; then
+    echo "closed_loop: another Trick sim is running (it holds the SimLink / variable-server ports); stop it first"
+    pgrep -fl "^[^ ]*S_main_[^ ]*[.]exe( |$)"
+    exit 3
+fi
+CFS_STARTED=1
 docker rm -f cfs-dev >/dev/null 2>&1
 rm -f "$CFS_CF_DIR"/fdr_*.dat
 "$ROOT/cfs-dev.sh" bash -c 'cd build-native_std/exe/cpu1 && exec ./core-cpu1' </dev/null >"$CFS_LOG" 2>&1 &
