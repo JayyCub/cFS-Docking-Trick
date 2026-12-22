@@ -154,7 +154,7 @@ source "$ROOT/env.sh"
 [ -d "$JEOD_HOME/models" ] || fail "NASA JEOD not found at $JEOD_HOME (see Docs/OPERATIONS.md)."
 [ -f "$ROOT/cFS/Makefile" ] || fail "cFS/ is empty. Run: git submodule update --init --recursive"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null ||
-    fail "ground_console.py needs Python 3.10 or newer."
+    fail "ground/console_server.py needs Python 3.10 or newer."
 pgrep -f "[S]_main_.*[.]exe" >/dev/null && fail "A simulation (S_main) is already running. Stop it first."
 require_free UDP 5006 "the simulation (SimLink)"
 require_free TCP 7777 "the simulation's variable server"
@@ -188,7 +188,7 @@ say "cFS is up"
 # --- 2. Ground console -----------------------------------------------------
 
 say "Starting the ground console"
-(cd "$ROOT" && exec python3 -u ground_console.py) </dev/null >"$CONSOLE_LOG" 2>&1 &
+(cd "$ROOT" && exec python3 -u ground/console_server.py) </dev/null >"$CONSOLE_LOG" 2>&1 &
 CONSOLE_PID=$!
 wait_until "the ground console" 15 "$CONSOLE_LOG" console_up
 
@@ -242,7 +242,7 @@ fi
 
 [ -n "${RPOD_NO_BROWSER:-}" ] || open "$CONSOLE_URL/viewer/"
 echo
-say "Ready. Press GO at $CONSOLE_URL (or run: python3 gnc_cmd.py go)"
+say "Ready. Press GO at $CONSOLE_URL (or run: python3 ground/gnc_cmd.py go)"
 say "3D view: $CONSOLE_URL/viewer/"
 say "Press Ctrl+C here to stop everything."
 

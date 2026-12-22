@@ -4,15 +4,15 @@ GNC ground command sender — builds a minimal CCSDS command packet and
 sends it to the CI_LAB uplink port on the running cFS instance.
 
 Usage:
-    python3 gnc_cmd.py noop
-    python3 gnc_cmd.py reset
-    python3 gnc_cmd.py hold
-    python3 gnc_cmd.py go
-    python3 gnc_cmd.py abort
-    python3 gnc_cmd.py rearm       # SC RTS 4: re-arm the LC FDIR actionpoints
-    python3 gnc_cmd.py trace-on    # show the per-cycle "GNC #" line in the cFS console
-    python3 gnc_cmd.py trace-off
-    python3 gnc_cmd.py nav-reset   # NAV: drop the filter, re-initialise on the next LIDAR fix
+    python3 ground/gnc_cmd.py noop
+    python3 ground/gnc_cmd.py reset
+    python3 ground/gnc_cmd.py hold
+    python3 ground/gnc_cmd.py go
+    python3 ground/gnc_cmd.py abort
+    python3 ground/gnc_cmd.py rearm       # SC RTS 4: re-arm the LC FDIR actionpoints
+    python3 ground/gnc_cmd.py trace-on    # show the per-cycle "GNC #" line in the cFS console
+    python3 ground/gnc_cmd.py trace-off
+    python3 ground/gnc_cmd.py nav-reset   # NAV: drop the filter, re-initialise on the next LIDAR fix
 
 CI_LAB listens on 127.0.0.1:1234 by default (cpu1, no port offset).
 
@@ -36,7 +36,7 @@ SC_CMD_MID = 0x18A9        # SC command MID (topic 0xA9)
 CFE_EVS_CMD_MID = 0x1801   # cFE EVS command MID (topic 0x01)
 
 SC_START_RTS_CC = 4
-RTS_FDIR_REARM = 4         # cFS/sample_defs/cpu1/tables/sc_rts004.c
+RTS_FDIR_REARM = 4         # fsw/rpod_defs/cpu1/tables/sc_rts004.c
 
 EVS_ENABLE_APP_EVENT_TYPE_CC = 5
 EVS_DISABLE_APP_EVENT_TYPE_CC = 6

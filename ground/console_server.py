@@ -38,7 +38,7 @@ GNC_ABORT_CC = 0x04
 
 SC_CMD_MID = 0x18A9
 SC_START_RTS_CC = 4
-RTS_FDIR_REARM = 4          # sample_defs/cpu1/tables/sc_rts004.c
+RTS_FDIR_REARM = 4          # fsw/rpod_defs/cpu1/tables/sc_rts004.c
 
 GNC_HK_MID = 0x0893
 GNC_STATE_MID = 0x0895
@@ -48,7 +48,7 @@ EVS_LONG_MID = 0x0808
 
 # ---------------------------------------------------------------------------
 # Packet layouts (little-endian payloads after the 16-byte CCSDS tlm header)
-# Mirror cFS/apps/gnc_app/fsw/inc/gnc_app_msg.h — its _Static_asserts pin the
+# Mirror fsw/apps/gnc_app/fsw/inc/gnc_app_msg.h — its CompileTimeAsserts pin the
 # sizes these formats assume.
 # ---------------------------------------------------------------------------
 
@@ -110,7 +110,8 @@ FDIR_APS = {0: "Link loss -> ABORT", 1: "Axial anomaly -> HOLD",  # lc_def_adt.c
             2: "NAV lost on approach -> ABORT", 3: "LIDAR rejects -> HOLD",
             4: "Approach overspeed -> HOLD", 5: "Out of corridor -> ABORT"}
 
-RUN_LOG_DIR = Path(__file__).parent / "run_logs"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+RUN_LOG_DIR = REPO_ROOT / "run_logs"
 
 # CFE_EVS_LongEventTlm_t after the 16-byte tlm header: AppName[20], EventID,
 # EventType (native little-endian uint16s), SpacecraftID, ProcessorID, Message[122]
@@ -521,7 +522,7 @@ def send_to_enable(dest_ip: str | None = None) -> None:
 # HTTP
 # ---------------------------------------------------------------------------
 
-CONSOLE_HTML = Path(__file__).parent / "console.html"
+CONSOLE_HTML = Path(__file__).resolve().parent / "web" / "console" / "index.html"
 
 _CMD_MAP = {
     "gnc_noop": (GNC_CMD_MID, GNC_NOOP_CC),
@@ -590,7 +591,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         if CONSOLE_HTML.exists():
             html = CONSOLE_HTML.read_bytes()
         else:
-            html = b"<html><body>console.html missing</body></html>"
+            html = b"<html><body>web/console/index.html missing</body></html>"
 
         self.send_response(200)
         self.send_header("Content-Type", "text/html")

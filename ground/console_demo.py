@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Console demo — serves console.html fed by a canned 30-second telemetry loop, for
+Console demo — serves the console page fed by a canned 30-second telemetry loop, for
 working on the UI without cFS or the simulation running.
 
-    python3 console_demo.py        then open http://localhost:8081
+    python3 ground/console_demo.py        then open http://localhost:8081
 
-console.html is re-read on every request, so edit it and refresh the browser.
+web/console/index.html is re-read on every request, so edit it and refresh the browser.
 The loop is compressed to touch the UI's states, so its numbers aren't physical.
-Reuses ground_console's HTTP handler and SSE broadcast, but opens no telemetry
+Reuses console_server's HTTP handler and SSE broadcast, but opens no telemetry
 socket, sends no commands, and writes nothing to run_logs.
 """
 
@@ -16,7 +16,7 @@ import math
 import threading
 import time
 
-import ground_console as gc
+import console_server as gc
 
 DEMO_PORT = 8081
 LOOP_S = 30.0
