@@ -273,9 +273,20 @@ def _serve_file(h, rel):
     h.wfile.write(data)
 
 
+def _redirect(h, location):
+    h.send_response(301)
+    h.send_header("Location", location)
+    h.send_header("Content-Length", "0")
+    h.end_headers()
+
+
 def handle_get(h):
-    p = h.path.split("?", 1)[0]
-    if p in ("/viewer", "/viewer/"):
+    p, sep, query = h.path.partition("?")
+    if p == "/viewer":
+        # The page loads viewer.js, geometry.json and stream relative to
+        # itself, which only resolves under /viewer/.
+        _redirect(h, "/viewer/" + sep + query)
+    elif p == "/viewer/":
         _serve_file(h, "index.html")
     elif p == "/viewer/stream":
         _serve_stream(h)
