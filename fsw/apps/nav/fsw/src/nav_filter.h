@@ -2,8 +2,8 @@
 #define NAV_FILTER_H
 
 /*
-** NAV estimation core — pure math, no cFE calls, so it can be compiled into a
-** stand-alone test harness (apps/nav/unit-test/nav_filter_sim.c).
+** NAV estimation core — pure math, no cFE calls, so it can be built and
+** tested on the host without the cFE.
 **
 ** Two filters run each cycle (NAV_Step):
 **
@@ -12,7 +12,7 @@
 **      its angular velocity and the mean motion n. The ISS attitude in the
 **      same broadcast gives q_L_T.
 **
-**   1. Attitude — multiplicative extended Kalman filter (MEKF), realism 4b.
+**   1. Attitude — multiplicative extended Kalman filter (MEKF).
 **      State: INERTIAL attitude q_I_B (kept as a quaternion) + gyro bias; the
 **      filter's 6-state error vector is [δθ (body), δb_gyro].
 **        propagate: bias-corrected gyro (inertial rate), trapezoidal
@@ -23,11 +23,11 @@
 **      Chi-square gate on every fix; re-initialise from the star tracker
 **      after MaxConsecRejects rejections.
 **
-**   2. Translation — 9-state Kalman filter, chaser CoM relative to the target
-**      reference point in LVLH, plus the accelerometer bias (body):
-**        propagate: Clohessy-Wiltshire dynamics (same equations as
-**                   ClohessyWiltshire.cs and the GNC feed-forward) plus the
-**                   bias-corrected IMU Δv, rotated to LVLH
+**   2. Translation — 9-state Kalman filter, chaser CoM relative to the ISS
+**      CoM in LVLH, plus the accelerometer bias (body):
+**        propagate: Clohessy-Wiltshire dynamics (same equations as the GNC
+**                   feed-forward) plus the bias-corrected IMU Δv, rotated
+**                   to LVLH
 **        update:    LIDAR range / azimuth / elevation to the target port
 **                   reflector, turned into a CoM position fix through the
 **                   attitude and the table geometry; chi-square gate;
@@ -47,9 +47,6 @@
 
 #define NAV_NX 9 /* translation filter: r_L (3), v_L (3), accelerometer bias b_a (3, body) */
 #define NAV_NA 6 /* attitude filter error state: δθ (3, body), gyro bias δb (3)            */
-
-/* Attitude uncertainty growth per second with no gyro (a slow tumble we can't see) */
-#define NAV_NO_GYRO_RATE_SIGMA 0.003
 
 /* Event bits NAV_Step reports to the app (turned into EVS events there) */
 #define NAV_EVT_FILTER_INIT   0x01u /* translation: first initialisation, or after a reset command */
@@ -130,14 +127,14 @@ typedef struct
     bool   RpsAvailable;
 } NAV_Output_t;
 
-/* Quaternion helpers, (x, y, z, w), Hamilton product */
+/* Quaternion helpers, (x, y, z, w), Hamilton product. Conjugate and vector
+** rotation are the shared RPOD_QuatConjf / RPOD_QuatRotatef (rpod_math.h). */
 void NAV_QuatMul(const float a[4], const float b[4], float out[4]);
-void NAV_QuatConj(const float q[4], float out[4]);
-void NAV_QuatRotate(const float q[4], const float v[3], float out[3]);
 bool NAV_QuatNormalize(float q[4], float tolerance);
 
-/* Table sanity check shared by the CFE_TBL validator and the test harness;
-** returns NULL when OK, otherwise a short description of the first problem. */
+/* Table sanity check behind the CFE_TBL validator (cFE-free, so host tests can
+** call it too); returns NULL when OK, otherwise a short description of the
+** first problem. */
 const char *NAV_CheckConfig(const NAV_CfgTbl_t *Cfg);
 
 void NAV_Reset(NAV_State_t *S);

@@ -10,7 +10,7 @@
 #include "simlink_icd.h"
 
 /*
-** SIM_STATE — raw sensor readings, published once per received Unity frame.
+** SIM_STATE — raw sensor readings, published once per received SimLink frame.
 ** Its arrival schedules the NAV cycle, and NAV's solution schedules GNC
 ** (lock-step): there is no wall-clock GNC wakeup. GNC also reads the hand
 ** controllers and mechanism switches from it directly.
@@ -18,7 +18,7 @@
 typedef struct
 {
     CFE_MSG_TelemetryHeader_t TelemetryHeader;
-    uint32                    Seq;       /* Unity cycle counter; THRUSTER_CMD echoes it */
+    uint32                    Seq;       /* sim cycle counter; THRUSTER_CMD echoes it   */
     uint32                    Spare;
     double                    SimTime_s; /* simulation time at this cycle boundary      */
     SIMLINK_SimState_t        State;
@@ -26,8 +26,8 @@ typedef struct
 
 /*
 ** THRUSTER_CMD — published by the RCS app each cycle (GNC impulse request ->
-** allocation -> PWM). SIM_IO forwards Cmd to Unity tagged with Seq so Unity can
-** release the lock-step cycle. Achieved* is the impulse these on-times deliver
+** allocation -> PWM). SIM_IO forwards Cmd to the simulation tagged with Seq so
+** the simulation can release the lock-step cycle. Achieved* is the impulse these on-times deliver
 ** according to RCS's thruster table (after saturation scaling and minimum-
 ** impulse-bit rounding) — what GNC should expect to see, not what it asked for.
 */
@@ -60,8 +60,8 @@ typedef struct
     uint32                    RxBadFrame;     /* sync / version / type / length rejects      */
     uint32                    RxBadCrc;
     uint32                    RxSeqGaps;      /* frames that skipped one or more Seq values   */
-    uint32                    RxSeqRestarts;  /* Seq went backwards (Unity scenario restart)  */
-    uint32                    TxCount;        /* THRUSTER_CMD frames sent to Unity            */
+    uint32                    RxSeqRestarts;  /* Seq went backwards (simulation restarted)    */
+    uint32                    TxCount;        /* THRUSTER_CMD frames sent to the simulation   */
     uint32                    TxErrors;
     uint32                    TxStaleSeq;     /* commands answering an older SIM_STATE        */
     uint32                    LastRxSeq;

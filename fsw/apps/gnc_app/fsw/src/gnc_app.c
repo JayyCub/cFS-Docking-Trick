@@ -71,102 +71,168 @@ void GNC_APP_Main(void)
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
-/* GNC_APP_ValidateParamTbl — CFE_TBL load-time validator                    */
+/* GNC_CheckParams — consistency check of a GNC parameter table image        */
 /*                                                                           */
-/* Registered with CFE_TBL_Register so a bad table image (corrupt uplink,   */
-/* hand-edited .tbl with a typo) is rejected by CFE_TBL_Load/Manage instead  */
-/* of silently becoming the active table. Checks only the values every      */
-/* other calculation divides by or that would make burns nonsensical if     */
-/* zero/negative/inverted — not a full range check on every gain.           */
+/* Returns NULL if the table is usable, otherwise a short reason naming the  */
+/* first bad field. Every field is checked. All comparisons are written so   */
+/* that NaN fails them (a NaN compares false with everything), and the       */
+/* Pos/NonNeg helpers also reject +Inf. Ranges are physical sanity bounds,   */
+/* not tuning limits: they keep a corrupt uplink or a typo from becoming the */
+/* active table, and leave the tuning space open.                            */
 /*                                                                           */
+/* No cFE calls, so a unit test can call it directly.                        */
+/*                                                                           */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static bool GNC_Pos(float x)    { return x > 0.0f && x <= FLT_MAX; }  /* finite, > 0  */
+static bool GNC_NonNeg(float x) { return x >= 0.0f && x <= FLT_MAX; } /* finite, >= 0 */
+static bool GNC_Frac(float x)   { return x > 0.0f && x <= 1.0f; }     /* (0, 1]       */
+
+const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
+{
+    uint32 i;
+
+    /* Mass properties: every impulse is VehicleMass x dv or Inertia x dw */
+    if (!GNC_Pos(p->VehicleMass))
+        return "VehicleMass must be finite and > 0";
+    for (i = 0; i < 3; i++)
+    {
+        if (!GNC_Pos(p->Inertia_kgm2[i]))
+            return "Inertia_kgm2 must be finite and > 0 on every axis";
+    }
+
+    /* Axial approach law */
+    if (!GNC_Pos(p->AxialKp))
+        return "AxialKp must be finite and > 0";
+    if (!GNC_Pos(p->MinCloseSpeed))
+        return "MinCloseSpeed must be finite and > 0";
+    if (!(GNC_Pos(p->MaxCloseSpeed) && p->MaxCloseSpeed >= p->MinCloseSpeed) ||
+        !(GNC_Pos(p->MaxCloseSpeed_Inner) && p->MaxCloseSpeed_Inner >= p->MinCloseSpeed))
+        return "MaxCloseSpeed and MaxCloseSpeed_Inner must be finite and >= MinCloseSpeed";
+    if (!GNC_Pos(p->AxialBrakeAccel_mss))
+        return "AxialBrakeAccel_mss must be finite and > 0";
+
+    /* Lateral law */
+    if (!GNC_Pos(p->LatKp) || !GNC_Pos(p->LatKp_Approach))
+        return "LatKp and LatKp_Approach must be finite and > 0";
+    if (!GNC_Pos(p->MaxLatSpeed))
+        return "MaxLatSpeed must be finite and > 0";
+    if (!GNC_NonNeg(p->LatVelDeadband_ms) || !GNC_NonNeg(p->LatVelDeadband_Approach_ms))
+        return "LatVelDeadband_ms and LatVelDeadband_Approach_ms must be finite and >= 0";
+    if (p->LatVelAtPort > 1)
+        return "LatVelAtPort must be 0 or 1";
+
+    /* Approach corridor and phase gates. tanf(ConeHalfAngle) is evaluated
+    ** every cycle, so the cone must stay well short of 90 deg. */
+    if (!(p->ConeHalfAngle_deg > 0.0f && p->ConeHalfAngle_deg <= 60.0f))
+        return "ConeHalfAngle_deg outside (0, 60]";
+    if (!GNC_NonNeg(p->MinAllowedLateral_m))
+        return "MinAllowedLateral_m must be finite and >= 0";
+    if (!GNC_Frac(p->CorridorMarginOut))
+        return "CorridorMarginOut outside (0, 1]";
+    if (!GNC_Pos(p->LatEntryThreshold_m) || !GNC_Pos(p->LatEntryVelMax_ms) || !GNC_Pos(p->AttEntryRateMax_rads))
+        return "LatEntryThreshold_m, LatEntryVelMax_ms and AttEntryRateMax_rads must be finite and > 0";
+    /* SettleCounter is published as a uint16 in the STATE packet */
+    if (p->EntrySettleCycles > 0xFFFF)
+        return "EntrySettleCycles > 65535";
+    if (!(p->AttRevertThreshold_deg > 0.0f && p->AttRevertThreshold_deg <= 180.0f))
+        return "AttRevertThreshold_deg outside (0, 180]";
+    if (!GNC_NonNeg(p->CorridorCheckRange_m))
+        return "CorridorCheckRange_m must be finite and >= 0";
+
+    /* Hold points: 0 disables one; when both are in use the outer one comes first */
+    if (!GNC_NonNeg(p->HoldPoint1_m) || !GNC_NonNeg(p->HoldPoint2_m))
+        return "HoldPoint1_m and HoldPoint2_m must be finite and >= 0";
+    if (p->HoldPoint1_m > 0.0f && p->HoldPoint2_m > 0.0f && !(p->HoldPoint1_m > p->HoldPoint2_m))
+        return "HoldPoint1_m must be greater than HoldPoint2_m";
+    if (!GNC_Pos(p->AxialHoldKp) || !GNC_Pos(p->MaxHoldSpeed))
+        return "AxialHoldKp and MaxHoldSpeed must be finite and > 0";
+
+    /* Attitude law */
+    if (!GNC_Pos(p->AttKp) || !GNC_Pos(p->MaxAttRate))
+        return "AttKp and MaxAttRate must be finite and > 0";
+    if (!(p->AttDeadband_deg >= 0.0f && p->AttDeadband_deg <= 90.0f))
+        return "AttDeadband_deg outside [0, 90]";
+    if (!(p->AttDbApproachScale > 0.0f && p->AttDbApproachScale <= 10.0f) ||
+        !(p->AttDbCorrectScale > 0.0f && p->AttDbCorrectScale <= 10.0f))
+        return "AttDbApproachScale and AttDbCorrectScale outside (0, 10]";
+    if (!GNC_NonNeg(p->SpinThreshold_rads))
+        return "SpinThreshold_rads must be finite and >= 0";
+    if (!GNC_Pos(p->AttCtrlAccel_rads2) || !GNC_NonNeg(p->AttRateDeadband_rads))
+        return "AttCtrlAccel_rads2 must be > 0 and AttRateDeadband_rads >= 0 (finite)";
+    if (!GNC_Pos(p->FfReleaseDv_ms))
+        return "FfReleaseDv_ms must be finite and > 0";
+
+    /* Manual (crew hand controller) limits */
+    if (!GNC_NonNeg(p->ManualAccel_mss) || !GNC_NonNeg(p->ManualRate_rads) ||
+        !GNC_NonNeg(p->ManualRateDeadband_rads))
+        return "a manual-control limit is negative or not finite";
+    if (!(p->HcTakeoverThreshold > 0.0f && p->HcTakeoverThreshold < 1.0f))
+        return "HcTakeoverThreshold outside (0, 1)";
+
+    /* Actuator health check */
+    if (!GNC_Pos(p->HealthMinDv_ms))
+        return "HealthMinDv_ms must be finite and > 0";
+    if (!(p->HealthMinFraction > 0.0f && p->HealthMinFraction < 1.0f))
+        return "HealthMinFraction outside (0, 1)";
+
+    /* Approach speed profile: ascending ranges from >= 0, positive speeds */
+    if (p->ProfileCount < 1 || p->ProfileCount > GNC_PROFILE_MAX)
+        return "ProfileCount outside 1..GNC_PROFILE_MAX";
+    for (i = 0; i < p->ProfileCount; i++)
+    {
+        if (!GNC_NonNeg(p->ProfileRange_m[i]) || (i > 0 && !(p->ProfileRange_m[i] > p->ProfileRange_m[i - 1])))
+            return "ProfileRange_m must start >= 0 and strictly ascend";
+        if (!GNC_Pos(p->ProfileMaxClose_ms[i]))
+            return "ProfileMaxClose_ms must be finite and > 0";
+    }
+    if (!GNC_Frac(p->ProfileGuideFrac))
+        return "ProfileGuideFrac outside (0, 1]";
+
+    /* Collision-avoidance manoeuvre and passive-safety check */
+    if (!GNC_Pos(p->CamDeltaV_ms) || !(GNC_Pos(p->CamMaxDeltaV_ms) && p->CamMaxDeltaV_ms >= p->CamDeltaV_ms))
+        return "CamDeltaV_ms must be > 0 and CamMaxDeltaV_ms >= CamDeltaV_ms (finite)";
+    if (!GNC_NonNeg(p->PassiveSafeRange_m))
+        return "PassiveSafeRange_m must be finite and >= 0";
+    if (!GNC_NonNeg(p->PassiveSafeStart_s) ||
+        !(GNC_Pos(p->PassiveSafeHorizon_s) && p->PassiveSafeHorizon_s > p->PassiveSafeStart_s))
+        return "PassiveSafeStart_s must be >= 0 and PassiveSafeHorizon_s > PassiveSafeStart_s (finite)";
+    if (p->CamMaxCycles < 1)
+        return "CamMaxCycles must be at least 1";
+    if (!(GNC_Pos(p->CamStep_ms) && p->CamStep_ms <= p->CamMaxDeltaV_ms))
+        return "CamStep_ms must be > 0 and <= CamMaxDeltaV_ms";
+    /* The drift check runs every cycle: bound its sample count */
+    if (!(GNC_Pos(p->DriftStep_s) &&
+          (p->PassiveSafeHorizon_s - p->PassiveSafeStart_s) / p->DriftStep_s <= GNC_DRIFT_MAX_SAMPLES))
+        return "DriftStep_s must be > 0 and give at most GNC_DRIFT_MAX_SAMPLES drift samples";
+
+    return NULL;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* CFE_TBL validator: a bad image is rejected and the last good one kept    */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static int32 GNC_APP_ValidateParamTbl(void *TblPtr)
 {
-    const GNC_ParamTbl_t *p = (const GNC_ParamTbl_t *)TblPtr;
+    const char *Why = GNC_CheckParams((const GNC_ParamTbl_t *)TblPtr);
 
-    if (p->VehicleMass <= 0.0f)
+    if (Why != NULL)
     {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — VehicleMass %g <= 0", (double)p->VehicleMass);
+        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR, "GNC_APP: table rejected — %s", Why);
         return GNC_APP_TBL_VALIDATE_ERR;
     }
-    {
-        int i;
-        for (i = 0; i < 3; i++)
-        {
-            if (!(p->Inertia_kgm2[i] > 0.0f))
-            {
-                CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                                  "GNC_APP: table rejected — Inertia_kgm2[%d] %g <= 0", i,
-                                  (double)p->Inertia_kgm2[i]);
-                return GNC_APP_TBL_VALIDATE_ERR;
-            }
-        }
-    }
-    if (!(p->AxialBrakeAccel_mss > 0.0f))
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — AxialBrakeAccel_mss %g <= 0", (double)p->AxialBrakeAccel_mss);
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    if (p->ManualAccel_mss < 0.0f || p->ManualRate_rads < 0.0f || p->ManualRateDeadband_rads < 0.0f)
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — negative manual-control limit");
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    /* SettleCounter is published as a uint16 in the STATE packet */
-    if (p->EntrySettleCycles > 0xFFFF)
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — EntrySettleCycles %lu > 65535",
-                          (unsigned long)p->EntrySettleCycles);
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    if (p->LatVelAtPort > 1)
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — LatVelAtPort %lu is not 0 or 1",
-                          (unsigned long)p->LatVelAtPort);
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    if (p->ProfileCount < 1 || p->ProfileCount > GNC_PROFILE_MAX)
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — ProfileCount %lu outside 1..%d",
-                          (unsigned long)p->ProfileCount, GNC_PROFILE_MAX);
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    {
-        uint32 i;
-        for (i = 0; i < p->ProfileCount; i++)
-        {
-            if (!(p->ProfileMaxClose_ms[i] > 0.0f) || (i > 0 && !(p->ProfileRange_m[i] > p->ProfileRange_m[i - 1])))
-            {
-                CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                                  "GNC_APP: table rejected — approach profile point %lu (ranges must ascend, "
-                                  "speeds be positive)", (unsigned long)i);
-                return GNC_APP_TBL_VALIDATE_ERR;
-            }
-        }
-    }
-    if (!(p->AttCtrlAccel_rads2 > 0.0f) || !(p->AttRateDeadband_rads >= 0.0f) || !(p->FfReleaseDv_ms > 0.0f) ||
-        !(p->ProfileGuideFrac > 0.0f && p->ProfileGuideFrac <= 1.0f))
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — attitude accel / rate deadband / ff release / guide fraction");
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    if (!(p->CamDeltaV_ms > 0.0f) || !(p->CamMaxDeltaV_ms >= p->CamDeltaV_ms) ||
-        !(p->PassiveSafeStart_s >= 0.0f) || !(p->PassiveSafeHorizon_s > p->PassiveSafeStart_s))
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — abort manoeuvre / passive-safety parameters");
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-
     return CFE_SUCCESS;
 }
+
+/*
+** EVS binary filters for the error events that can repeat on every cycle
+** while their condition lasts (bad CycleDt_s, parameter table unavailable).
+** EVS sends the first 8 of each and then drops them, so a persistent fault
+** cannot flood EVS and the DS event log. RESET_COUNTERS re-arms them.
+*/
+static const CFE_EVS_BinFilter_t GNC_APP_EventFilters[] = {
+    {GNC_APP_BAD_DT_EID,  CFE_EVS_FIRST_8_STOP},
+    {GNC_APP_TBL_ERR_EID, CFE_EVS_FIRST_8_STOP},
+};
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 CFE_Status_t GNC_APP_Init(void)
@@ -180,7 +246,8 @@ CFE_Status_t GNC_APP_Init(void)
     GNC_APP_Data.HoldPt2Armed = true;  /* arm inner hold-point waypoint            */
 
     /* 1. Register with Event Services */
-    status = CFE_EVS_Register(NULL, 0, CFE_EVS_EventFilter_BINARY);
+    status = CFE_EVS_Register(GNC_APP_EventFilters, sizeof(GNC_APP_EventFilters) / sizeof(GNC_APP_EventFilters[0]),
+                              CFE_EVS_EventFilter_BINARY);
     if (status != CFE_SUCCESS)
     {
         CFE_ES_WriteToSysLog("GNC_APP: CFE_EVS_Register failed, RC=0x%08lX\n", (unsigned long)status);
@@ -260,13 +327,18 @@ CFE_Status_t GNC_APP_Init(void)
     ** CFE_TBL_Register allocates a slot in the table registry.  The table name
     ** is scoped to this app: "GNC_APP.ParamTbl" as seen by ground tools.
     ** CFE_TBL_OPT_DEFAULT = single-buffer, load from file.
-    ** GNC_APP_ValidateParamTbl range-checks the values every control-law
-    ** division depends on (mass, thruster force, accel constants, burn
-    ** duration bounds) — a bad image is rejected rather than silently loaded.
+    ** GNC_APP_ValidateParamTbl runs GNC_CheckParams over every field (finite,
+    ** physically sensible, consistently ordered) — a bad image is rejected
+    ** and the last good table stays active.
     **
     ** CFE_TBL_Load fills the buffer from the compiled binary installed to /cf/.
-    ** CFE_TBL_GetAddress hands us a pointer to the live buffer — this pointer
-    ** remains valid until the next CFE_TBL_Manage call that swaps in a new image.
+    ** GNC holds the table address only for the length of one control cycle
+    ** (GNC_APP_ProcessNavSolution) and calls CFE_TBL_Manage from the 1 Hz HK
+    ** wakeup, so a new image can only be activated between cycles, never
+    ** while the control law is reading it. The GetAddress/ReleaseAddress pair
+    ** here checks the table is usable before reporting a good init, and
+    ** consumes the "updated" status of the initial load so the first cycle
+    ** does not report a table update.
     */
     status = CFE_TBL_Register(&GNC_APP_Data.ParamTblHandle,
                                GNC_APP_PARAM_TBL_NAME,
@@ -299,6 +371,8 @@ CFE_Status_t GNC_APP_Init(void)
                           "GNC_APP: CFE_TBL_GetAddress failed, RC=0x%08lX", (unsigned long)status);
         return status;
     }
+    CFE_TBL_ReleaseAddress(GNC_APP_Data.ParamTblHandle);
+    GNC_APP_Data.ParamTblPtr = NULL;
 
     CFE_EVS_SendEvent(GNC_APP_INIT_INF_EID, CFE_EVS_EventType_INFORMATION,
                       "GNC_APP initialized (lock-step on NAV_SOLUTION). "
@@ -313,8 +387,9 @@ CFE_Status_t GNC_APP_Init(void)
 /*                                                                           */
 /* Evaluates the current telemetry snapshot against phase transition rules  */
 /* and returns the phase that should be active this cycle.  Hysteresis is   */
-/* built into the gate pair (GNC_LAT_APPROACH_GATE / GNC_LAT_CORRECT_GATE)  */
-/* so a single noisy telemetry sample cannot flip the phase back and forth.  */
+/* built into the gates (LatEntryThreshold_m + settle gate to enter          */
+/* APPROACH, CorridorMarginOut of the corridor radius to revert) so a single */
+/* noisy telemetry sample cannot flip the phase back and forth.              */
 /*                                                                           */
 /* Called once per wakeup cycle BEFORE ComputeControl so the control law    */
 /* always operates on a consistent, up-to-date phase value.                  */
@@ -333,7 +408,7 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
 
     /*
     ** Crew manual takeover. Any hand-controller deflection past
-    ** GNC_HC_TAKEOVER_THRESHOLD hands control to the crew from ANY other
+    ** HcTakeoverThreshold hands control to the crew from ANY other
     ** undocked phase — including IDLE with the abort latch set, so the crew can
     ** always fly — and MANUAL stays latched (releasing the sticks just holds
     ** rates) until the ground sends GO (autopilot resumes at CORRECT) or ABORT.
@@ -341,10 +416,11 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     if (current == GNC_PHASE_MANUAL)
         return GNC_PHASE_MANUAL;
     {
-        int i;
+        const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
+        int                   i;
         for (i = 0; i < 3; i++)
         {
-            if (fabsf(tlm->Thc[i]) > GNC_HC_TAKEOVER_THRESHOLD || fabsf(tlm->Rhc[i]) > GNC_HC_TAKEOVER_THRESHOLD)
+            if (fabsf(tlm->Thc[i]) > p->HcTakeoverThreshold || fabsf(tlm->Rhc[i]) > p->HcTakeoverThreshold)
             {
                 GNC_APP_Data.SettleCounter = 0;
                 return GNC_PHASE_MANUAL;
@@ -397,28 +473,17 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     ** Lateral offset gate with hysteresis.
     **
     ** Entry (CORRECT -> APPROACH) uses a fixed absolute threshold: initial
-    ** convergence should mean actually near the axis, not just "within some
-    ** fraction of however forgiving the corridor happens to be at this range"
-    ** (a corridor-relative entry gate let LAT_CORR hand off to APPROACH 4.46 m
-    ** off-axis at 33 m range).
+    ** convergence should mean actually near the axis, not just inside however
+    ** forgiving the corridor happens to be at this range. A position check
+    ** alone is a single sample, so entry also needs lateral speed and attitude
+    ** rate under their own thresholds, all held for EntrySettleCycles
+    ** consecutive cycles (SettleCounter): "stopped and steady", so axial
+    ** closure doesn't start while residual motion is still settling.
     **
-    ** RETUNED 2026-07-18: position-only was a single-sample check — the instant
-    ** LateralOffset_m ticked under the threshold, APPROACH committed and started
-    ** axial closure (Channel 1 floors at MinCloseSpeed) even though lateral
-    ** velocity and attitude rate were often still actively changing at that
-    ** exact moment (a 2026-07-18 run entered APPROACH at Lat=0.10m while attitude
-    ** was still visibly drifting on all three axes). That's what "slow and smooth
-    ** to the centerline, get still, THEN approach" was asking for and position-only
-    ** couldn't deliver — closure and residual attitude motion ended up fighting
-    ** each other from the first APPROACH cycle. Entry now also requires lateral
-    ** speed and attitude rate under their own thresholds, held for
-    ** EntrySettleCycles consecutive cycles (SettleCounter below) — a real
-    ** "stopped and steady," not just "position happened to cross a line."
-    **
-    ** Revert (APPROACH -> CORRECT) stays corridor-relative: "allowed" is the
-    ** radius of the real docking corridor cone at the current range, so once
-    ** underway, the gate tightens automatically as the vehicle closes in
-    ** instead of using one constant across the whole approach.
+    ** Revert (APPROACH -> CORRECT) is corridor-relative: "allowed" is the
+    ** radius of the docking corridor cone at the current range, so once
+    ** underway the gate tightens automatically as the vehicle closes in.
+    ** The history behind both gates is in Docs/GNC_TUNING_LOG.md.
     */
     {
         const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
@@ -484,8 +549,7 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
         ** v²/(2a) at AxialBrakeAccel_mss — a guidance-planning estimate of the
         ** axial deceleration the RCS can sustain (it sizes no burns; the RCS app
         ** does that from its thruster table) — plus two cycles of travel for the
-        ** decision and the first pulse. Realism phase 5; the 1 Hz-era empirical
-        ** v²/a braked early (twice the distance) at today's 5 Hz cycle. */
+        ** decision and the first pulse. */
         float brake_dist = (v * v) / (2.0f * p->AxialBrakeAccel_mss) + 2.0f * v * dt;
 
         if (GNC_APP_Data.HoldPt1Armed && p->HoldPoint1_m > 0.0f &&
@@ -516,39 +580,16 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
-/* Small quaternion helpers (x, y, z, w; Hamilton product, v' = q v q*) —    */
-/* the same conventions as NAV and Unity.                                    */
+/* Docking-frame vector -> body frame: v_B = q_B_L q_L_D v_D                 */
+/* (quaternion helpers: rpod_math.h, the same conventions as NAV)            */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-static void GNC_QuatRotate(const float q[4], const float v[3], float out[3])
-{
-    float t[3], ut[3];
-    t[0]  = 2.0f * (q[1] * v[2] - q[2] * v[1]);
-    t[1]  = 2.0f * (q[2] * v[0] - q[0] * v[2]);
-    t[2]  = 2.0f * (q[0] * v[1] - q[1] * v[0]);
-    ut[0] = q[1] * t[2] - q[2] * t[1];
-    ut[1] = q[2] * t[0] - q[0] * t[2];
-    ut[2] = q[0] * t[1] - q[1] * t[0];
-    out[0] = v[0] + q[3] * t[0] + ut[0];
-    out[1] = v[1] + q[3] * t[1] + ut[1];
-    out[2] = v[2] + q[3] * t[2] + ut[2];
-}
-
-static void GNC_QuatConj(const float q[4], float out[4])
-{
-    out[0] = -q[0];
-    out[1] = -q[1];
-    out[2] = -q[2];
-    out[3] = q[3];
-}
-
-/* Docking-frame vector -> body frame: v_B = q_B_L q_L_D v_D */
 static void GNC_DockToBody(const GNC_APP_Input_t *tlm, const float v_D[3], float v_B[3])
 {
     float v_L[3], q_B_L[4];
-    GNC_QuatRotate(tlm->DockQuat_L, v_D, v_L);
-    GNC_QuatConj(tlm->AttQuat_L, q_B_L);
-    GNC_QuatRotate(q_B_L, v_L, v_B);
+    RPOD_QuatRotatef(tlm->DockQuat_L, v_D, v_L);
+    RPOD_QuatConjf(tlm->AttQuat_L, q_B_L);
+    RPOD_QuatRotatef(q_B_L, v_L, v_B);
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -580,7 +621,7 @@ static float GNC_APP_ProfileLimit(float range, const GNC_ParamTbl_t *p)
 /*                                                                           */
 /* Where would the docking port go if every thruster stopped now? Closed-    */
 /* form Clohessy-Wiltshire (Hill) free drift from NAV's CoM state, attitude  */
-/* held, sampled every GNC_DRIFT_STEP_S between PassiveSafeStart_s and       */
+/* held, sampled every DriftStep_s between PassiveSafeStart_s and            */
 /* PassiveSafeHorizon_s. Returns the closest approach of the chaser port to  */
 /* the target port over that window (0 if NAV can't support the estimate).  */
 /*   Hill x radial (up) = -Z_L, y along-track = +X_L, z orbit normal = -Y_L  */
@@ -601,7 +642,7 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
         return 0.0f;
 
     /* port relative to the target port = CoM drift + this fixed offset */
-    GNC_QuatRotate(tlm->DockQuat_L, tlm->PortPos_D, port_L);
+    RPOD_QuatRotatef(tlm->DockQuat_L, tlm->PortPos_D, port_L);
     off[0] = (double)port_L[0] - tlm->RelPos_X;
     off[1] = (double)port_L[1] - tlm->RelPos_Y;
     off[2] = (double)port_L[2] - tlm->RelPos_Z;
@@ -613,7 +654,7 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
     vy = tlm->RelVel_X;
     vz = -tlm->RelVel_Y;
 
-    for (t = p->PassiveSafeStart_s; t <= p->PassiveSafeHorizon_s; t += GNC_DRIFT_STEP_S)
+    for (t = p->PassiveSafeStart_s; t <= p->PassiveSafeHorizon_s; t += p->DriftStep_s)
     {
         double nt = n * t, sn = sin(nt), cn = cos(nt), x, y, z, w[3], d2 = 0.0;
         x    = (4.0 - 3.0 * cn) * x0 + (sn / n) * vx + (2.0 / n) * (1.0 - cn) * vy;
@@ -637,9 +678,9 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
 /* Target velocity from continuous position feedback (gain differs by        */
 /* phase — gentler in APPROACH), minus current velocity. Inside the velocity */
 /* deadband the axis coasts; outside it, the request is the part of the      */
-/* error beyond the deadband. The CW feed-forward is no longer folded in     */
-/* here (phase 5): it is accumulated and released on its own in             */
-/* ComputeControl, so the deadband can't swallow it.                         */
+/* error beyond the deadband. The CW feed-forward is not folded in here: it  */
+/* is accumulated and released on its own in ComputeControl, so the          */
+/* deadband can't swallow it.                                                */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static float GNC_APP_LateralAxis(float pos, float vel, GNC_Phase_t phase, const GNC_ParamTbl_t *p)
@@ -665,7 +706,7 @@ static float GNC_APP_LateralAxis(float pos, float vel, GNC_Phase_t phase, const 
 /*                                                                           */
 /* GNC_APP_PhasePlaneAxis — rate change wanted on one attitude axis          */
 /*                                                                           */
-/* Phase-plane control (realism phase 5). With e = |error| beyond the angle  */
+/* Phase-plane control. With e = |error| beyond the angle                    */
 /* deadband, the target rate toward zero error is the slowest of            */
 /*   AttKp·e           linear near the deadband edge                         */
 /*   sqrt(2·α·e)       the braking curve: the fastest rate the RCS can still */
@@ -731,7 +772,7 @@ static void GNC_APP_CamDirection(const GNC_APP_Input_t *tlm, float dir_B[3])
 /* GNC_APP_SanitizeControl — last-chance NaN/Inf guard before a control      */
 /* output is logged or sent to the RCS.                                      */
 /*                                                                           */
-/* Backstops GNC_APP_ValidateParamTbl: a table value passing that check can  */
+/* Backstops GNC_CheckParams: a table value passing that check can           */
 /* still combine with a particular telemetry state to divide out to Inf/NaN */
 /* somewhere in the control law. Rather than let a non-finite request reach  */
 /* the allocator, zero the whole request for this cycle and let the next     */
@@ -764,8 +805,7 @@ static void GNC_APP_SanitizeControl(GNC_Control_t *ctrl)
 /*        released = coast (no automatic translation hold).                  */
 /*   RHC (rotation): rate command with rate hold — target rate =            */
 /*        ManualRate_rads × deflection; released = target 0, so the vehicle */
-/*        damps its own rotation (what the Unity-side RateDamping hack used  */
-/*        to fake by writing Rigidbody velocities directly).                 */
+/*        damps its own rotation.                                            */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void GNC_APP_ManualControl(const GNC_APP_Input_t *tlm, const GNC_ParamTbl_t *p, float dt,
@@ -803,8 +843,7 @@ static void GNC_APP_ManualControl(const GNC_APP_Input_t *tlm, const GNC_ParamTbl
 /* the RCS app's job (allocation + PWM against its thruster table).          */
 /*                                                                           */
 /* Translation is worked out in the docking frame D (X/Y lateral, +Z toward  */
-/* the port) and rotated into body axes with NAV's attitude (realism phase  */
-/* 5; before, body and world axes were assumed to coincide).                 */
+/* the port) and rotated into body axes with NAV's attitude.                 */
 /*   Channel 1 — Axial (D Z)                                                 */
 /*     APPROACH : v_tgt = clamp(AxialKp × range, MinCloseSpeed, cap), and   */
 /*                at most ProfileGuideFrac of the approach envelope;         */
@@ -857,9 +896,9 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
         float dir_B[3];
         /* Never ask for less than a step: a remainder below the minimum
         ** impulse bit would be dropped by RCS and the retreat would stall */
-        if ((want > 0.0f && want < GNC_CAM_STEP_MS) ||
-            (want < GNC_CAM_STEP_MS && !GNC_APP_Data.DriftSafe && tlm->RelNavValid))
-            want = GNC_CAM_STEP_MS;
+        if ((want > 0.0f && want < p->CamStep_ms) ||
+            (want < p->CamStep_ms && !GNC_APP_Data.DriftSafe && tlm->RelNavValid))
+            want = p->CamStep_ms;
         if (GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || want < 0.0f)
             want = 0.0f;
         GNC_APP_CamDirection(tlm, dir_B);
@@ -907,8 +946,8 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     /* === Channel 2 — Lateral position + velocity (D X and Y) ========== */
     /* Steers on the docking-PORT-relative LatOffset_X/Y (not the chaser  */
     /* origin), so rotation that sweeps the port off-axis is seen. The    */
-    /* velocity term is the port point velocity v_cm + ω×r from NAV       */
-    /* (realism phase 4), or the CoM velocity if LatVelAtPort = 0.        */
+    /* velocity term is the port point velocity v_cm + ω×r from NAV,      */
+    /* or the CoM velocity if LatVelAtPort = 0.                           */
     dv_D[0] = GNC_APP_LateralAxis(tlm->LatOffset_X, tlm->LatVel_X, phase, p);
     dv_D[1] = GNC_APP_LateralAxis(tlm->LatOffset_Y, tlm->LatVel_Y, phase, p);
 
@@ -920,9 +959,9 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     /* JEOD's full gravity field; this only has to cancel the bulk of the   */
     /* drift. The per-cycle Δv (~1e-5 m/s) is far below the minimum impulse */
     /* bit, so it is accumulated per docking-frame axis and released as one */
-    /* request at FfReleaseDv_ms (realism phase 5: before, it was added     */
-    /* inside the deadbanded lateral error and the V-bar Coriolis drift     */
-    /* was never cancelled).                                                */
+    /* request at FfReleaseDv_ms. Added inside the deadbanded lateral error */
+    /* instead, it would be swallowed and the V-bar Coriolis drift never    */
+    /* cancelled.                                                           */
     if (tlm->RelNavValid)
     {
         const float n  = GNC_CW_MEAN_MOTION;
@@ -935,8 +974,8 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
         ff_L[0] = -ax * dt;
         ff_L[1] = -ay * dt;
         ff_L[2] = -az * dt;
-        GNC_QuatConj(tlm->DockQuat_L, q_D_L);
-        GNC_QuatRotate(q_D_L, ff_L, ff_D);
+        RPOD_QuatConjf(tlm->DockQuat_L, q_D_L);
+        RPOD_QuatRotatef(q_D_L, ff_L, ff_D);
         for (i = 0; i < 3; i++)
         {
             GNC_APP_Data.FfAccum_D[i] += ff_D[i];
@@ -959,10 +998,10 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
 attitude:
     /* === Channel 3 — Attitude (all active phases) ====================== */
     /* Phase-scaled angle deadband: the deadband breaks the lateral↔attitude */
-    /* limit cycle.  CORRECT 2× (wide: lateral burns disturb attitude),      */
-    /* APPROACH 0.5× (tight: nose-on-port precision), HOLD / DEPART 1×.      */
-    if      (phase == GNC_PHASE_APPROACH) att_db_deg = p->AttDeadband_deg * 0.5f;
-    else if (phase == GNC_PHASE_CORRECT)  att_db_deg = p->AttDeadband_deg * 2.0f;
+    /* limit cycle.  CORRECT wide (lateral burns disturb attitude), APPROACH */
+    /* tight (nose-on-port precision), HOLD / DEPART unscaled.               */
+    if      (phase == GNC_PHASE_APPROACH) att_db_deg = p->AttDeadband_deg * p->AttDbApproachScale;
+    else if (phase == GNC_PHASE_CORRECT)  att_db_deg = p->AttDeadband_deg * p->AttDbCorrectScale;
     else                                   att_db_deg = p->AttDeadband_deg;
 
     if (!tlm->RateValid)
@@ -1003,12 +1042,12 @@ to_impulse:
 /* *previous* cycle (its THRUSTER_CMD AchievedLinImpulse — after saturation  */
 /* and minimum-impulse-bit effects, so a legitimately clipped burn isn't a   */
 /* false alarm) against the body +Z Δv the IMU accelerometer measured over  */
-/* the cycle that burn covered (realism phase 4; before, the closing-speed   */
-/* change, which rotation and gravity also move). A commanded burn with      */
+/* the cycle that burn covered (not the closing-speed change, which          */
+/* rotation and gravity also move). A commanded burn with                    */
 /* almost no corresponding Δv is the signature of a failed/weak thruster or  */
 /* a table-vs-vehicle mismatch.                                              */
 /*                                                                           */
-/* Measurement only (realism phase 3): GNC publishes the consecutive-cycle   */
+/* Measurement only: GNC publishes the consecutive-cycle                     */
 /* streak in the STATE packet and takes no action itself. The decision —     */
 /* how long a streak counts as an anomaly, in which phases, and what to do   */
 /* about it — is LC actionpoint 1 → SC RTS 3 (HOLD), all table-driven, so    */
@@ -1030,7 +1069,7 @@ static void GNC_APP_CheckActuatorHealth(const GNC_APP_Input_t *tlm, const GNC_Pa
 
     /* Burn too small to expect a measurable effect above telemetry/physics
        noise — skip rather than risk a false positive. */
-    if (fabsf(predicted_dv) < 0.005f)
+    if (fabsf(predicted_dv) < p->HealthMinDv_ms)
     {
         GNC_APP_Data.UnderDeliveryStreak = 0;
         return;
@@ -1039,7 +1078,7 @@ static void GNC_APP_CheckActuatorHealth(const GNC_APP_Input_t *tlm, const GNC_Pa
     float observed_dv        = tlm->DeltaV_B[2];
     float delivered_fraction = observed_dv / predicted_dv;  /* same-sign & near 1.0 is healthy */
 
-    if (delivered_fraction < 0.5f)
+    if (delivered_fraction < p->HealthMinFraction)
     {
         if (GNC_APP_Data.UnderDeliveryStreak < 0xFFFF)
             GNC_APP_Data.UnderDeliveryStreak++;
@@ -1247,9 +1286,48 @@ static void GNC_APP_BuildInput(const NAV_SolutionMsg_t *Msg, GNC_APP_Input_t *in
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
+/* Parameter-table access                                                    */
+/*                                                                           */
+/* The address is held only while it is being read: AcquireParams at the     */
+/* start of a control cycle (or for one ground command), ReleaseParams at    */
+/* the end. CFE_TBL_Manage runs from the HK wakeup, between cycles, so the   */
+/* table service can swap in a new image without the control law ever       */
+/* seeing half of one. AcquireParams reports an activated update once, and  */
+/* returns NULL (with an error event) if the table cannot be read.           */
+/*                                                                           */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static const GNC_ParamTbl_t *GNC_APP_AcquireParams(void)
+{
+    const GNC_ParamTbl_t *p  = NULL;
+    CFE_Status_t          st = CFE_TBL_GetAddress((void **)&p, GNC_APP_Data.ParamTblHandle);
+
+    if (st == CFE_TBL_INFO_UPDATED)
+    {
+        CFE_EVS_SendEvent(GNC_APP_TBL_UPD_INF_EID, CFE_EVS_EventType_INFORMATION,
+                          "GNC_APP: parameter table updated — new gains active");
+    }
+    else if (st != CFE_SUCCESS)
+    {
+        CFE_EVS_SendEvent(GNC_APP_TBL_ERR_EID, CFE_EVS_EventType_ERROR,
+                          "GNC_APP: CFE_TBL_GetAddress RC=0x%08lX — parameter table unavailable",
+                          (unsigned long)st);
+        return NULL;
+    }
+    return p;
+}
+
+static void GNC_APP_ReleaseParams(void)
+{
+    CFE_TBL_ReleaseAddress(GNC_APP_Data.ParamTblHandle);
+}
+
+static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg);
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                           */
 /* GNC_APP_ProcessNavSolution — one lock-step control cycle                  */
 /*                                                                           */
-/* Runs once per NAV_SOLUTION (NAV runs once per SIM_STATE). Unity is        */
+/* Runs once per NAV_SOLUTION (NAV runs once per SIM_STATE). The sim is      */
 /* blocked waiting for the answer, so this is the whole control cycle:       */
 /* 1. Validate the cycle and assemble the input (single task — no mutex).    */
 /* 2. Run the phase state machine.                                           */
@@ -1260,8 +1338,31 @@ static void GNC_APP_BuildInput(const NAV_SolutionMsg_t *Msg, GNC_APP_Input_t *in
 /* (GNC_APP_SendHk) — it must keep going when no SIM_STATE arrives at all,   */
 /* since its TlmStaleSec is what LC watches for sim-link loss.               */
 /*                                                                           */
+/* The parameter table is held for exactly this cycle. If it cannot be read, */
+/* GNC answers with a coast so the lock-step isn't left waiting.             */
+/*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
+{
+    GNC_APP_Data.HkTlm.CycleCount++;
+
+    GNC_APP_Data.ParamTblPtr = GNC_APP_AcquireParams();
+    if (GNC_APP_Data.ParamTblPtr == NULL)
+    {
+        GNC_Control_t coast = {0};
+        GNC_APP_PublishCommand(&coast, Msg->Seq);
+        GNC_APP_Data.PrevBurnValid = false;
+        return;
+    }
+
+    GNC_APP_ControlCycle(Msg);
+
+    GNC_APP_ReleaseParams();
+    GNC_APP_Data.ParamTblPtr = NULL;
+}
+
+/* Body of the control cycle; GNC_APP_Data.ParamTblPtr is valid throughout */
+static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
 {
     static const char *const PHASE_NAMES[] = {"IDLE", "LAT_CORR", "APPROACH", "DOCKED", "HOLD", "MANUAL", "DEPART"};
 
@@ -1269,45 +1370,9 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
     GNC_Control_t   ctrl = {0};
     float           dt   = Msg->CycleDt_s;
 
-    GNC_APP_Data.HkTlm.CycleCount++;
-
-    /*
-    ** Manage the parameter table.
-    **
-    ** CFE_TBL_Manage must be called periodically so the table service can process
-    ** any pending requests from the ground (validate, activate, dump).  Without it,
-    ** uplinked table images would queue but never get applied.
-    **
-    ** After Manage, re-acquire the pointer: if a new image was activated, the old
-    ** pointer is stale and GetAddress returns CFE_TBL_INFO_UPDATED with the new one.
-    */
-    CFE_TBL_Manage(GNC_APP_Data.ParamTblHandle);
-    {
-        const GNC_ParamTbl_t *new_ptr = NULL;
-        CFE_Status_t          tbl_st  = CFE_TBL_GetAddress((void **)&new_ptr,
-                                                             GNC_APP_Data.ParamTblHandle);
-        if (tbl_st == CFE_TBL_INFO_UPDATED)
-        {
-            GNC_APP_Data.ParamTblPtr = new_ptr;
-            CFE_EVS_SendEvent(GNC_APP_TBL_UPD_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "GNC_APP: parameter table updated — new gains active");
-        }
-        else if (tbl_st == CFE_SUCCESS)
-        {
-            GNC_APP_Data.ParamTblPtr = new_ptr;
-        }
-        else
-        {
-            /* Keep the last valid pointer and log the error; do not abort the cycle */
-            CFE_EVS_SendEvent(GNC_APP_TBL_ERR_EID, CFE_EVS_EventType_ERROR,
-                              "GNC_APP: CFE_TBL_GetAddress RC=0x%08lX — using stale params",
-                              (unsigned long)tbl_st);
-        }
-    }
-
     /*
     ** Reject a nonsensical cycle length — it feeds the CW feedforward directly.
-    ** Still answer with a coast so Unity's lock-step isn't left waiting.
+    ** Still answer with a coast so the lock-step isn't left waiting.
     */
     if (!(dt >= GNC_MIN_CYCLE_DT_S && dt <= GNC_MAX_CYCLE_DT_S))
     {
@@ -1344,7 +1409,7 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
         GNC_APP_Data.InCorridor = tlm.RelNavValid && tlm.LateralOffset_m <= allowed;
     }
 
-    /* A Seq discontinuity (Unity ran free, or restarted) means sim time passed
+    /* A Seq discontinuity (the sim ran free, or restarted) means sim time passed
     ** that the previous command didn't cover — drop the actuator-health
     ** baseline instead of attributing that gap to one burn. */
     if (!GNC_APP_Data.HavePrevSeq || Msg->Seq != GNC_APP_Data.PrevSeq + 1)
@@ -1407,7 +1472,7 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
                 GNC_APP_Data.CamDv_ms += along;
         }
         if ((tlm.RelNavValid && GNC_APP_Data.CamDv_ms >= p->CamDeltaV_ms && GNC_APP_Data.DriftSafe) ||
-            GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || GNC_APP_Data.CamCycles >= GNC_CAM_MAX_CYCLES)
+            GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || GNC_APP_Data.CamCycles >= p->CamMaxCycles)
         {
             CFE_EVS_SendEvent(GNC_APP_CAM_INF_EID,
                               GNC_APP_Data.DriftSafe ? CFE_EVS_EventType_INFORMATION : CFE_EVS_EventType_ERROR,
@@ -1445,7 +1510,9 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
     GNC_APP_CheckActuatorHealth(&tlm, GNC_APP_Data.ParamTblPtr);
 
     /* Run the control law for the active phase and request the impulse */
+    CFE_ES_PerfLogEntry(GNC_APP_CONTROL_PERF_ID);
     ctrl = GNC_APP_ComputeControl(&tlm, GNC_APP_Data.Phase, dt);
+    CFE_ES_PerfLogExit(GNC_APP_CONTROL_PERF_ID);
     GNC_APP_PublishCommand(&ctrl, Msg->Seq);
 
     /* Health baseline for next cycle: PrevBurnValid is set again only once the
@@ -1486,15 +1553,19 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
 /* GNC_APP_SendHk — 1 Hz SCH_LAB wakeup: link-staleness count + HK publish   */
 /*                                                                           */
 /* TlmStaleSec counts whole HK periods with no SIM_STATE, starting only once */
-/* the link has been up (a cFS that boots before Unity is not an outage).    */
+/* the link has been up (a cFS that boots before the sim is not an outage).  */
 /* GNC only counts. LC actionpoint 0 turns a long enough count into SC RTS 2 */
 /* (ABORT) — the same latched safe state a ground ABORT gives, so guidance   */
 /* never silently resumes on whatever state it finds when a free-running     */
-/* Unity reconnects.                                                         */
+/* simulation reconnects.                                                    */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void GNC_APP_SendHk(void)
 {
+    /* Table housekeeping between cycles: process pending ground requests
+    ** (load, validate, activate, dump). No table address is held here. */
+    CFE_TBL_Manage(GNC_APP_Data.ParamTblHandle);
+
     if (GNC_APP_Data.HaveTlm && !GNC_APP_Data.TlmSinceLastHk && GNC_APP_Data.HkTlm.TlmStaleSec < 0xFFFFFFFFu)
         GNC_APP_Data.HkTlm.TlmStaleSec++;
     GNC_APP_Data.TlmSinceLastHk = false;
@@ -1553,8 +1624,9 @@ static bool GNC_APP_VerifyCmdLength(const CFE_MSG_Message_t *MsgPtr, size_t expe
 /*         until GO is received.  Models Dragon-style hold-point GO/NO-GO.  */
 /* GO    — releases HOLD or AbortLatch; resumes guidance from CORRECT so    */
 /*         SelectPhase can re-evaluate the lateral gate on the next wakeup. */
-/* ABORT — forces IDLE, sets AbortLatch; the next cycle commands coast.    */
-/*         Guidance stays inhibited until a subsequent GO.                  */
+/* ABORT — sets AbortLatch and starts the collision-avoidance manoeuvre    */
+/*         (DEPART, then IDLE); only latches when already stopped, leaving  */
+/*         or captured. Guidance stays inhibited until a subsequent GO.     */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
@@ -1569,7 +1641,8 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             if (!GNC_APP_VerifyCmdLength(&MsgBuf->Msg, sizeof(GNC_APP_NoopCmd_t))) break;
             GNC_APP_Data.HkTlm.CmdCount++;
             CFE_EVS_SendEvent(GNC_APP_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "GNC_APP: NOOP (ver 1.0)");
+                              "GNC_APP: NOOP (ver %d.%d.%d)", GNC_APP_MAJOR_VERSION,
+                              GNC_APP_MINOR_VERSION, GNC_APP_REVISION);
             break;
 
         /* ---------------------------------------------------------------- */
@@ -1578,6 +1651,7 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             GNC_APP_Data.HkTlm.CmdCount           = 0;
             GNC_APP_Data.HkTlm.CmdErrCount        = 0;
             GNC_APP_Data.HkTlm.SimStateCount      = 0;
+            CFE_EVS_ResetAllFilters();
             CFE_EVS_SendEvent(GNC_APP_RST_INF_EID, CFE_EVS_EventType_INFORMATION,
                               "GNC_APP: counters reset");
             break;
@@ -1672,10 +1746,23 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
                 GNC_APP_Data.CamDv_ms      = 0.0f;
                 GNC_APP_Data.CamCycles     = 0;
                 GNC_APP_Data.CamLastCmd_ms = 0.0f;
-                CFE_EVS_SendEvent(GNC_APP_ABORT_INF_EID, CFE_EVS_EventType_CRITICAL,
-                                  "GNC_APP: *** ABORT *** collision-avoidance manoeuvre: retreat %.2f m/s, "
-                                  "then coast — send GO to resume",
-                                  (double)GNC_APP_Data.ParamTblPtr->CamDeltaV_ms);
+                {
+                    const GNC_ParamTbl_t *p = GNC_APP_AcquireParams();
+                    if (p != NULL)
+                    {
+                        CFE_EVS_SendEvent(GNC_APP_ABORT_INF_EID, CFE_EVS_EventType_CRITICAL,
+                                          "GNC_APP: *** ABORT *** collision-avoidance manoeuvre: retreat %.2f m/s, "
+                                          "then coast — send GO to resume",
+                                          (double)p->CamDeltaV_ms);
+                        GNC_APP_ReleaseParams();
+                    }
+                    else
+                    {
+                        CFE_EVS_SendEvent(GNC_APP_ABORT_INF_EID, CFE_EVS_EventType_CRITICAL,
+                                          "GNC_APP: *** ABORT *** collision-avoidance manoeuvre, "
+                                          "then coast — send GO to resume");
+                    }
+                }
             }
             GNC_APP_Data.HkTlm.Phase = (uint8)GNC_APP_Data.Phase;
             break;

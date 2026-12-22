@@ -11,9 +11,9 @@
 ** cancellation between thrusters exact, and when the request is outside what
 ** this thruster set can produce it returns the closest achievable impulse.
 **
-** Ported from Unity's former ThrusterAllocator.cs (same algorithm, same 1e-3
-** Tikhonov term, same iteration caps) so behaviour carries over unchanged; only
-** its home moved from the "physical world" into flight software.
+** The 1e-3 Tikhonov term and the iteration caps are the values the allocator
+** was validated with in closed loop; re-verify the allocation before changing
+** them.
 **
 ** PWM: J_i / Thrust_N = valve on-time. If any on-time exceeds MaxOnTime_s the
 ** WHOLE solution is scaled down (direction-preserving — better a smaller correct
@@ -36,8 +36,7 @@ static void RCS_Column(const RCS_ThrusterDef_t *T, double c[6])
     c[0] = d[0];
     c[1] = d[1];
     c[2] = d[2];
-    /* r × d — same formula as Unity's Vector3.Cross, which is what the vehicle's
-    ** torque sign convention was validated against. */
+    /* r × d: the torque about the CoM of a unit push at the nozzle */
     c[3] = (double)r[1] * d[2] - (double)r[2] * d[1];
     c[4] = (double)r[2] * d[0] - (double)r[0] * d[2];
     c[5] = (double)r[0] * d[1] - (double)r[1] * d[0];

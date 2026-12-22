@@ -9,8 +9,8 @@
 #define RCS_MAX_THRUSTERS 16
 
 /*
-** One thruster, body frame (the chaser RCSModel transform: +Z toward the ISS,
-** +X right, +Y up), relative to the vehicle's centre of mass.
+** One thruster, chaser body frame B (+Z out the docking port, +Y up,
+** right-handed), relative to the centre of mass FSW believes in.
 */
 typedef struct
 {
@@ -21,10 +21,10 @@ typedef struct
 
 /*
 ** RCS configuration table — this vehicle's thruster geometry as flight software
-** believes it to be. It is deliberately a separate copy from the Unity scene
-** (the "real hardware"): if the two disagree, that's a realistic modelling error
+** believes it to be. It is deliberately a separate copy from the simulation's
+** as-built thrusters (sim/SIM_rpod/Modified_data/geometry.py, the "real
+** hardware"): where the two disagree, that's a realistic modelling error
 ** (misalignment, CoM estimate) for FSW to cope with, not a silent coupling bug.
-** Regenerate from the scene with RCSModel's "Log cFS thruster table" context menu.
 */
 typedef struct
 {

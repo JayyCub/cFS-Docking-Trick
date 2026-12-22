@@ -49,7 +49,7 @@ NAV_CfgTbl_t NAV_CfgTbl = {
     .MaxPosSigma_m    = 0.5f,
     .MaxVelSigma_ms   = 0.005f,   /* half GNC's LatEntryVelMax_ms                          */
 
-    /* Sensor errors estimated by the filters (phase 4b) */
+    /* Sensor errors estimated by the filters */
     .AccelBiasWalk_mss      = 1e-7f,   /* m/s² per sqrt(s)                                  */
     .InitAccelBiasSigma_mss = 1e-4f,   /* ~10 micro-g                                       */
     .GyroNoise_rads         = 2e-5f,   /* 2x the hardware spec: also covers the trapezoidal
@@ -57,6 +57,15 @@ NAV_CfgTbl_t NAV_CfgTbl = {
     .GyroBiasWalk_rads      = 1e-8f,   /* rad/s per sqrt(s)                                 */
     .InitGyroBiasSigma_rads = 1e-5f,   /* ~2 deg/h                                          */
     .MaxAttSigma_rad        = 0.005f,  /* 0.3 deg: attitude VALID limit                     */
+
+    /* A 1 % norm error is far beyond sensor noise or float rounding: such a
+       quaternion is corrupt, not noisy, so it is dropped (smaller errors are
+       renormalised). With no gyro, 0.003 rad/s (0.17 deg/s) of unseen
+       tumble grows the attitude sigma until MaxAttSigma_rad declares the
+       attitude invalid, rather than trusting a held attitude indefinitely. */
+    .QuatNormTol          = 0.01f,
+    .Spare                = 0,
+    .NoGyroRateSigma_rads = 0.003,
 };
 
 CFE_TBL_FILEDEF(NAV_CfgTbl, NAV.CfgTbl, NAV configuration, nav_cfg_tbl.tbl)

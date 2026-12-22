@@ -56,4 +56,17 @@
 
 /** \} */
 
+/*
+** RPOD mission app performance IDs. The NASA apps in this build use IDs up to
+** 44 (their own *_perfids.h / platform config headers), so the docking apps
+** take 64 and up. Each brackets the computation one lock-step cycle spends
+** its time in; trigger an ES performance capture on them to time the chain.
+*/
+/** \name RPOD Mission App Performance IDs */
+/** \{ */
+#define NAV_FILTER_PERF_ID      64 /**< \brief NAV_Step: ISS link, attitude MEKF, translation filter */
+#define GNC_APP_CONTROL_PERF_ID 65 /**< \brief GNC control law (GNC_APP_ComputeControl), one cycle */
+#define RCS_ALLOC_PERF_ID       66 /**< \brief RCS NNLS allocation + PWM, one ACT_REQ            */
+/** \} */
+
 #endif /* SAMPLE_PERFIDS_H */

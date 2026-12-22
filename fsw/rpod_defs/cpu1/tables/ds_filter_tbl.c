@@ -1,6 +1,5 @@
 /*
 ** DS Packet Filter Table — docking mission flight data recorder
-** (realism phase 3)
 **
 ** Overrides apps/ds/fsw/tables/ds_filter_tbl.c. Routes packets to the
 ** recorder files in ds_file_tbl.c. Filter {file, type, N, X, O} stores N of

@@ -6,7 +6,7 @@ add_cfe_app(rcs
 )
 
 # sim_io/fsw/inc: THRUSTER_CMD (this app's output) is the valve-driver
-# interface message SIM_IO forwards to Unity.
+# interface message SIM_IO forwards to the vehicle.
 target_include_directories(rcs PUBLIC fsw/inc fsw/src ${sim_io_MISSION_DIR}/fsw/inc)
 
 target_link_libraries(rcs m)

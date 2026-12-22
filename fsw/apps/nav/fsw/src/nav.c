@@ -116,7 +116,9 @@ static void NAV_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
     }
     else
     {
+        CFE_ES_PerfLogEntry(NAV_FILTER_PERF_ID);
         NAV_Step(&NAV_Data.State, Cfg, &Msg->State, &Out);
+        CFE_ES_PerfLogExit(NAV_FILTER_PERF_ID);
         CFE_TBL_ReleaseAddress(NAV_Data.CfgTblHandle);
 
         if (Out.Status & NAV_STATUS_RPS_USED)
@@ -187,7 +189,8 @@ static void NAV_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
     {
         case NAV_NOOP_CC:
             NAV_Data.HkTlm.CmdCount++;
-            CFE_EVS_SendEvent(NAV_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION, "NAV: NOOP");
+            CFE_EVS_SendEvent(NAV_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION, "NAV: NOOP (ver %d.%d.%d)",
+                              NAV_MAJOR_VERSION, NAV_MINOR_VERSION, NAV_REVISION);
             break;
 
         case NAV_RESET_COUNTERS_CC:
@@ -200,6 +203,7 @@ static void NAV_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
             NAV_Data.HkTlm.FilterInits    = 0;
             NAV_Data.HkTlm.SensorRejects  = 0;
             NAV_Data.HkTlm.AttRejected    = 0;
+            CFE_EVS_ResetAllFilters();
             CFE_EVS_SendEvent(NAV_RESET_INF_EID, CFE_EVS_EventType_INFORMATION, "NAV: counters reset");
             break;
 
@@ -228,6 +232,19 @@ static void NAV_SendHk(void)
     CFE_SB_TransmitMsg(CFE_MSG_PTR(NAV_Data.HkTlm.TelemetryHeader), true);
 }
 
+/*
+** EVS binary filters for the error events that can repeat on every cycle
+** while their condition lasts (no table, bad CycleDt_s, wrong-length
+** SIM_STATE). EVS sends the first 8 of each and then drops them, so a
+** persistent fault cannot flood EVS and the DS event log. RESET_COUNTERS re-
+** arms them.
+*/
+static const CFE_EVS_BinFilter_t NAV_EventFilters[] = {
+    {NAV_TBL_ERR_EID, CFE_EVS_FIRST_8_STOP},
+    {NAV_BAD_DT_EID,  CFE_EVS_FIRST_8_STOP},
+    {NAV_MSG_ERR_EID, CFE_EVS_FIRST_8_STOP},
+};
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 CFE_Status_t NAV_Init(void)
 {
@@ -237,7 +254,8 @@ CFE_Status_t NAV_Init(void)
     NAV_Data.RunStatus = CFE_ES_RunStatus_APP_RUN;
     NAV_Reset(&NAV_Data.State);
 
-    Status = CFE_EVS_Register(NULL, 0, CFE_EVS_EventFilter_BINARY);
+    Status = CFE_EVS_Register(NAV_EventFilters, sizeof(NAV_EventFilters) / sizeof(NAV_EventFilters[0]),
+                              CFE_EVS_EventFilter_BINARY);
     if (Status != CFE_SUCCESS)
     {
         CFE_ES_WriteToSysLog("NAV: CFE_EVS_Register failed, RC=0x%08lX\n", (unsigned long)Status);
