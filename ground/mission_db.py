@@ -455,13 +455,25 @@ DS_HK = TlmPacket(
      "passed_pkts", "filter_tbl_filename"],
     total_size=112)
 
+# RPOD_SummaryTlm_t (fsw/rpod_defs/inc/rpod_summary_tlm.h), 1 Hz: the vehicle
+# summary HK assembles from the packets above (fsw/rpod_defs/cpu1/tables/hk_cpy_tbl.c)
+HK_SUMMARY_TLM_MID = 0x089C     # HK_COMBINED_PKT1_MID (hk_topicids.h)
+RPOD_SUMMARY = TlmPacket(
+    "RPOD_SUMMARY", HK_SUMMARY_TLM_MID, "<d4B4fII3f3I2I4sI2H2I",
+    ["sim_time", "phase", "flags", "lc_state", "spare", "range_m", "closing_ms", "lateral_m",
+     "drift_safe_range_m", "tlm_stale_sec", "nav_status", "nav_pos_sigma_m", "nav_vel_sigma_ms",
+     "nav_att_sigma_rad", "sim_rx_good", "sim_rx_bad_frame", "sim_rx_bad_crc", "rcs_request_count",
+     "rcs_saturated_count", "lc_ap_results", "hs_app_mon_enables", "cs_tables_err", "ds_write_errs",
+     "ds_filtered_pkts", "ds_passed_pkts"],
+    total_size=104)
+
 # Command counters only: the first two bytes of CFE_EVS_HousekeepingTlm_Payload_t
 # (default_cfe_evs_msgdefs.h) and TO_LAB_HkTlm_Payload_t (default_to_lab_msgdefs.h)
 EVS_HK = TlmPacket("EVS_HK", CFE_EVS_HK_TLM_MID, "<BB", ["cmd_count", "cmd_err_count"])
 TO_LAB_HK = TlmPacket("TO_LAB_HK", TO_LAB_HK_TLM_MID, "<BB", ["cmd_count", "cmd_err_count"], total_size=18)
 
 PACKETS = (GNC_HK, GNC_STATE, NAV_HK, NAV_SOLUTION, THRUSTER_CMD, EVS_LONG,
-           SIM_IO_HK, RCS_HK, SC_HK, HS_HK, DS_HK, EVS_HK, TO_LAB_HK, LC_HK)
+           SIM_IO_HK, RCS_HK, SC_HK, HS_HK, DS_HK, EVS_HK, TO_LAB_HK, LC_HK, RPOD_SUMMARY)
 PACKETS_BY_MID = {p.mid: p for p in PACKETS}
 
 # ---------------------------------------------------------------------------

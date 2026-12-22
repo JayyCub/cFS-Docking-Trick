@@ -10,6 +10,7 @@ endif()
 #   to_lab + sch_lab   telemetry routing and the scheduler
 #   lc + sc            fault protection (watchpoints, actionpoints, RTSs)
 #   ds + hs            flight data recorder and the app monitor
+#   hk                 the vehicle summary packet, built from all of the above
 set(APP_INCLUDE_TABLE_LIST
     $<TARGET_PROPERTY:ci_lab,INCLUDE_DIRECTORIES>
     $<TARGET_PROPERTY:to_lab,INCLUDE_DIRECTORIES>
@@ -31,7 +32,7 @@ set(APP_INCLUDE_TABLE_LIST
     $<TARGET_PROPERTY:nav,INCLUDE_DIRECTORIES>
 )
 
-foreach(TBL_APP to_lab sch_lab lc sc ds hs)
+foreach(TBL_APP to_lab sch_lab lc sc ds hs hk)
     target_include_directories(${TBL_APP}.table INTERFACE ${APP_INCLUDE_TABLE_LIST})
 endforeach()
 
