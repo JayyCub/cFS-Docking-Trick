@@ -29,7 +29,7 @@
 
 #include "global_core_api_base_msgid_values.h"
 
-#define CFE_PLATFORM_BASE_MIDVAL(x) SAMPLE_CPU1_##x##_MID_BASE
-#define CFE_GLOBAL_BASE_MIDVAL(x)   SAMPLE_GLOBAL_##x##_MID_BASE
+#define CFE_PLATFORM_BASE_MIDVAL(x) RPOD_CPU1_##x##_MID_BASE
+#define CFE_GLOBAL_BASE_MIDVAL(x)   RPOD_GLOBAL_##x##_MID_BASE
 
 #endif /* CFE_CORE_BASE_MSGIDS_H */

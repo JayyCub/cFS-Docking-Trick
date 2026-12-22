@@ -25,7 +25,6 @@
 */
 #include "ci_lab_msgids.h"
 #include "to_lab_msgids.h"
-#include "sample_app_msgids.h"
 #include "cf_msgids.h"
 #include "hs_msgids.h"
 #include "md_msgids.h"
@@ -36,11 +35,11 @@
 #include "sc_msgids.h"
 #include "ds_msgids.h"
 #include "hk_msgids.h"
+#include "gnc_app_msgids.h"
+#include "sim_io_msgids.h"
+#include "rcs_msgids.h"
+#include "nav_msgids.h"
 
-#ifdef CFS_SBN_ENABLED
-#include "sbn_msgids.h"
-#include "sbn_msgdefs.h"
-#endif
 
 /*
 ** SCH Lab schedule table
@@ -63,18 +62,17 @@ SCH_LAB_ScheduleTable_t SCH_TBL_Structure =
         {CFE_SB_MSGID_WRAP_VALUE(CFE_TBL_SEND_HK_MID),    48, 0}, /* every 4.8 seconds */
         {CFE_SB_MSGID_WRAP_VALUE(CI_LAB_SEND_HK_MID),     50, 0}, /* every 5.0 seconds */
         {CFE_SB_MSGID_WRAP_VALUE(TO_LAB_SEND_HK_MID),     52, 0}, /* every 5.2 seconds */
-        {CFE_SB_MSGID_WRAP_VALUE(SAMPLE_APP_SEND_HK_MID), 54, 0}, /* every 5.4 seconds */
-        /* Docking mission apps are cpu1-only, and this table is shared with
-        ** cpu2 (whose build has no gnc_app/sim_io/rcs headers) — hence raw MIDs. */
-        {CFE_SB_MSGID_WRAP_VALUE(0x1894),                 10, 0}, /* GNC_APP_SEND_HK_MID, 1 Hz HK (TlmStaleSec
-                                                                      for the LC link-loss WP). The GNC control
-                                                                      cycle runs lock-step on SIM_IO SIM_STATE. */
-        {CFE_SB_MSGID_WRAP_VALUE(0x1897),                 10, 0}, /* SIM_IO_SEND_HK_MID, 1 Hz */
-        {CFE_SB_MSGID_WRAP_VALUE(0x18A2),                 10, 0}, /* RCS_SEND_HK_MID, 1 Hz (also RCS table manage) */
-        {CFE_SB_MSGID_WRAP_VALUE(0x18D1),                 10, 0}, /* NAV_SEND_HK_MID, 1 Hz (also NAV table manage) */
+        /* Docking mission apps. Their control cycle runs lock-step on SIM_IO's
+        ** SIM_STATE, not on this table; these are the 1 Hz housekeeping
+        ** requests (GNC's carries TlmStaleSec for the LC link-loss watchpoint;
+        ** NAV and RCS also manage their tables on it). */
+        {CFE_SB_MSGID_WRAP_VALUE(GNC_APP_SEND_HK_MID),    10, 0},
+        {CFE_SB_MSGID_WRAP_VALUE(SIM_IO_SEND_HK_MID),     10, 0},
+        {CFE_SB_MSGID_WRAP_VALUE(RCS_SEND_HK_MID),        10, 0},
+        {CFE_SB_MSGID_WRAP_VALUE(NAV_SEND_HK_MID),        10, 0},
         /* LC wall-clock actionpoint group: AP 0 (sim link loss) must evaluate
         ** while no SIM_STATE arrives, so it is sampled here at 1 Hz rather than
-        ** by gnc_app's per-cycle request (which samples APs 1..1). Payload =
+        ** by gnc_app's per-cycle request (which samples APs 1..5). Payload =
         ** LC_SampleAP_Payload_t {StartIndex, EndIndex, UpdateAge, Padding}. */
         {CFE_SB_MSGID_WRAP_VALUE(LC_SAMPLE_AP_MID),       10, 0, 8, {0, 0, 0, 0}},
         {CFE_SB_MSGID_WRAP_VALUE(HS_WAKEUP_MID),          10, 0}, /* 1 Hz health & safety monitor cycle */
@@ -91,10 +89,6 @@ SCH_LAB_ScheduleTable_t SCH_TBL_Structure =
         {CFE_SB_MSGID_WRAP_VALUE(CS_BACKGROUND_CYCLE_MID), 5,  0}, /* every 0.5 seconds (example of 2 Hz packet) */
         {CFE_SB_MSGID_WRAP_VALUE(MM_SEND_HK_MID),          74, 0}, /* every 7.4 seconds */
         {CFE_SB_MSGID_WRAP_VALUE(HK_SEND_HK_MID),          76, 0}, /* every 7.6 seconds */
-#ifdef CFS_SBN_ENABLED
-        {CFE_SB_MSGID_WRAP_VALUE(SBN_CMD_MID),             46, SBN_HK_CC}, /* every 4.6 seconds (matching the SB) */
-        {CFE_SB_MSGID_WRAP_VALUE(SBN_CMD_MID),             2, SBN_SCH_WAKEUP_CC}, /* every 0.2 seconds */
-#endif
     }
 };
 
