@@ -203,6 +203,7 @@ static void NAV_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
             NAV_Data.HkTlm.FilterInits    = 0;
             NAV_Data.HkTlm.SensorRejects  = 0;
             NAV_Data.HkTlm.AttRejected    = 0;
+            CFE_EVS_ResetAllFilters();
             CFE_EVS_SendEvent(NAV_RESET_INF_EID, CFE_EVS_EventType_INFORMATION, "NAV: counters reset");
             break;
 
@@ -231,6 +232,19 @@ static void NAV_SendHk(void)
     CFE_SB_TransmitMsg(CFE_MSG_PTR(NAV_Data.HkTlm.TelemetryHeader), true);
 }
 
+/*
+** EVS binary filters for the error events that can repeat on every cycle
+** while their condition lasts (no table, bad CycleDt_s, wrong-length
+** SIM_STATE). EVS sends the first 8 of each and then drops them, so a
+** persistent fault cannot flood EVS and the DS event log. RESET_COUNTERS re-
+** arms them.
+*/
+static const CFE_EVS_BinFilter_t NAV_EventFilters[] = {
+    {NAV_TBL_ERR_EID, CFE_EVS_FIRST_8_STOP},
+    {NAV_BAD_DT_EID,  CFE_EVS_FIRST_8_STOP},
+    {NAV_MSG_ERR_EID, CFE_EVS_FIRST_8_STOP},
+};
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 CFE_Status_t NAV_Init(void)
 {
@@ -240,7 +254,8 @@ CFE_Status_t NAV_Init(void)
     NAV_Data.RunStatus = CFE_ES_RunStatus_APP_RUN;
     NAV_Reset(&NAV_Data.State);
 
-    Status = CFE_EVS_Register(NULL, 0, CFE_EVS_EventFilter_BINARY);
+    Status = CFE_EVS_Register(NAV_EventFilters, sizeof(NAV_EventFilters) / sizeof(NAV_EventFilters[0]),
+                              CFE_EVS_EventFilter_BINARY);
     if (Status != CFE_SUCCESS)
     {
         CFE_ES_WriteToSysLog("NAV: CFE_EVS_Register failed, RC=0x%08lX\n", (unsigned long)Status);
