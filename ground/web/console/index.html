@@ -19,24 +19,21 @@
 <div class="workspace">
 
   <aside class="rail">
+    <!-- Buttons come from the command dictionary (/defs.json), by group -->
     <div>
       <div class="rail-title">Guidance</div>
-      <div class="cmd-stack">
-        <button class="cmd-btn safe" title="GO: start or resume guidance" data-cmd="gnc_go">&#9654; GO <span class="kbd">G</span></button>
-        <button class="cmd-btn" title="HOLD" data-cmd="gnc_hold">&#10073;&#10073; HOLD <span class="kbd">H</span></button>
-        <button class="cmd-btn danger" title="ABORT" data-cmd="gnc_abort">&#9888; ABORT <span class="kbd">A</span></button>
-      </div>
+      <div class="cmd-stack" data-group="Guidance"></div>
       <div id="cmd-result" class="cmd-result"></div>
     </div>
 
     <div>
       <div class="rail-title">System</div>
-      <div class="cmd-pair">
-        <button class="cmd-btn" title="No-op: confirms the command path works" data-cmd="gnc_noop">NOOP <span class="kbd">N</span></button>
-        <button class="cmd-btn" title="Reset GNC_APP counters" data-cmd="gnc_reset">RESET <span class="kbd">R</span></button>
-        <button class="cmd-btn" title="Re-arm FDIR: SC RTS 4 sets every LC actionpoint ACTIVE again" data-cmd="fdir_rearm">FDIR <span class="kbd">F</span></button>
-        <button class="cmd-btn" title="Enable TO_LAB telemetry output to this console" data-cmd="to_enable">TLM <span class="kbd">T</span></button>
-      </div>
+      <div class="cmd-pair" data-group="System"></div>
+    </div>
+
+    <div>
+      <div class="rail-title">Diagnostics</div>
+      <div class="cmd-stack" data-group="Diagnostics"></div>
     </div>
 
     <div class="rail-timeline">

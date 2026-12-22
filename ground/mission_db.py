@@ -163,6 +163,12 @@ class Command:
     # for commands whose payload depends on an argument (TO_LAB's destination
     # address): a function of that argument returning the payload bytes
     payload_fn: object = field(default=None, compare=False)
+    # console presentation: command-rail group, button text, single-key
+    # shortcut, button tone ("go", "danger" or "")
+    group: str = ""
+    label: str = ""
+    key: str = ""
+    tone: str = ""
 
     def build(self, arg=None) -> bytes:
         payload = self.payload_fn(arg) if self.payload_fn is not None else self.payload
@@ -174,36 +180,46 @@ class Command:
 
 
 COMMANDS = (
-    Command("GNC_NOOP", GNC_APP_CMD_MID, GNC_APP_NOOP_CC,
-            "GNC no-op: confirms the command path; bumps GNC's command counter", ROUTINE, "GNC_APP",
-            aliases=("noop", "gnc_noop")),
-    Command("GNC_RESET_COUNTERS", GNC_APP_CMD_MID, GNC_APP_RESET_COUNTERS_CC,
-            "Zero GNC's command, error and SIM_STATE counters", ROUTINE, "GNC_APP",
-            aliases=("reset", "gnc_reset")),
-    Command("GNC_HOLD", GNC_APP_CMD_MID, GNC_APP_HOLD_CC,
-            "Stop closing and station-keep where the vehicle is; await GO", CAUTION, "GNC_APP",
-            aliases=("hold", "gnc_hold")),
     Command("GNC_GO", GNC_APP_CMD_MID, GNC_APP_GO_CC,
             "Start or resume guidance: releases HOLD, MANUAL, a hold point or the ABORT latch", CRITICAL,
-            "GNC_APP", aliases=("go", "gnc_go")),
+            "GNC_APP", aliases=("go", "gnc_go"),
+            group="Guidance", label="\u25b6 GO", key="g", tone="go"),
+    Command("GNC_HOLD", GNC_APP_CMD_MID, GNC_APP_HOLD_CC,
+            "Stop closing and station-keep where the vehicle is; await GO", CAUTION, "GNC_APP",
+            aliases=("hold", "gnc_hold"),
+            group="Guidance", label="\u2759\u2759 HOLD", key="h"),
     Command("GNC_ABORT", GNC_APP_CMD_MID, GNC_APP_ABORT_CC,
             "Collision avoidance: retreat burn (DEPART) until the free drift is passively safe, "
-            "then IDLE; latched until GO", CRITICAL, "GNC_APP", aliases=("abort", "gnc_abort")),
+            "then IDLE; latched until GO", CRITICAL, "GNC_APP", aliases=("abort", "gnc_abort"),
+            group="Guidance", label="\u26a0 ABORT", key="a", tone="danger"),
+    Command("GNC_NOOP", GNC_APP_CMD_MID, GNC_APP_NOOP_CC,
+            "GNC no-op: confirms the command path; bumps GNC's command counter", ROUTINE, "GNC_APP",
+            aliases=("noop", "gnc_noop"),
+            group="System", label="NOOP", key="n"),
+    Command("GNC_RESET_COUNTERS", GNC_APP_CMD_MID, GNC_APP_RESET_COUNTERS_CC,
+            "Zero GNC's command, error and SIM_STATE counters", ROUTINE, "GNC_APP",
+            aliases=("reset", "gnc_reset"),
+            group="System", label="RESET", key="r"),
     Command("SC_START_RTS_FDIR_REARM", SC_CMD_MID, SC_START_RTS_CC,
             "SC START_RTS 4: set every LC FDIR actionpoint ACTIVE again after a response fired", CAUTION,
-            "SC", aliases=("rearm", "fdir_rearm"), payload=sc_rts_payload(RTS_FDIR_REARM)),
-    Command("NAV_RESET_FILTER", NAV_CMD_MID, NAV_RESET_FILTER_CC,
-            "Drop NAV's translation filter; it re-initialises on the next LIDAR fix", CAUTION, "NAV",
-            aliases=("nav-reset", "nav_reset")),
-    Command("EVS_GNC_DEBUG_ON", CFE_EVS_CMD_MID, CFE_EVS_ENABLE_APP_EVENT_TYPE_CC,
-            "EVS: enable GNC_APP DEBUG events (the per-cycle GNC # trace line)", ROUTINE, "CFE_EVS",
-            aliases=("trace-on", "trace_on"), payload=evs_app_type_payload("GNC_APP", CFE_EVS_DEBUG_BIT)),
-    Command("EVS_GNC_DEBUG_OFF", CFE_EVS_CMD_MID, CFE_EVS_DISABLE_APP_EVENT_TYPE_CC,
-            "EVS: disable GNC_APP DEBUG events", ROUTINE, "CFE_EVS",
-            aliases=("trace-off", "trace_off"), payload=evs_app_type_payload("GNC_APP", CFE_EVS_DEBUG_BIT)),
+            "SC", aliases=("rearm", "fdir_rearm"), payload=sc_rts_payload(RTS_FDIR_REARM),
+            group="System", label="FDIR", key="f"),
     Command("TO_ENABLE_OUTPUT", TO_LAB_CMD_MID, TO_LAB_OUTPUT_ENABLE_CC,
             "TO_LAB: start downlinking telemetry to the given IPv4 address", ROUTINE, "TO_LAB",
-            aliases=("tlm-enable", "to_enable"), payload_fn=to_enable_payload),
+            aliases=("tlm-enable", "to_enable"), payload_fn=to_enable_payload,
+            group="System", label="TLM", key="t"),
+    Command("NAV_RESET_FILTER", NAV_CMD_MID, NAV_RESET_FILTER_CC,
+            "Drop NAV's translation filter; it re-initialises on the next LIDAR fix", CAUTION, "NAV",
+            aliases=("nav-reset", "nav_reset"),
+            group="Diagnostics", label="NAV RESET"),
+    Command("EVS_GNC_DEBUG_ON", CFE_EVS_CMD_MID, CFE_EVS_ENABLE_APP_EVENT_TYPE_CC,
+            "EVS: enable GNC_APP DEBUG events (the per-cycle GNC # trace line)", ROUTINE, "CFE_EVS",
+            aliases=("trace-on", "trace_on"), payload=evs_app_type_payload("GNC_APP", CFE_EVS_DEBUG_BIT),
+            group="Diagnostics", label="TRACE ON"),
+    Command("EVS_GNC_DEBUG_OFF", CFE_EVS_CMD_MID, CFE_EVS_DISABLE_APP_EVENT_TYPE_CC,
+            "EVS: disable GNC_APP DEBUG events", ROUTINE, "CFE_EVS",
+            aliases=("trace-off", "trace_off"), payload=evs_app_type_payload("GNC_APP", CFE_EVS_DEBUG_BIT),
+            group="Diagnostics", label="TRACE OFF"),
 )
 
 _BY_NAME = {name.lower(): c for c in COMMANDS for name in c.names}
@@ -368,3 +384,27 @@ FDIR_APS = {0: "Link loss -> ABORT", 1: "Axial anomaly -> HOLD",
 # log, full names for the recorder decode
 EVS_TYPES_SHORT = {1: "DBG", 2: "INF", 3: "ERR", 4: "CRIT"}
 EVS_TYPES = {1: "DEBUG", 2: "INFO", 3: "ERROR", 4: "CRIT"}
+
+
+# ---------------------------------------------------------------------------
+# Browser view of the database (served as /defs.json)
+# ---------------------------------------------------------------------------
+
+def defs():
+    """The parts of this database the console and the viewer need, as plain
+    JSON types, so the pages hard-code none of it."""
+    return {
+        "commands": [{
+            "mnemonic": c.mnemonic, "aliases": list(c.aliases), "description": c.description,
+            "hazard": c.hazard, "target": c.target, "mid": c.mid, "cc": c.cc,
+            "group": c.group, "label": c.label, "key": c.key, "tone": c.tone,
+        } for c in COMMANDS],
+        "phases": PHASES,
+        "gnc_flags": GNC_FLAGS,
+        "nav_status": NAV_STATUS,
+        "lc_states": LC_STATES,
+        "lc_ap_states": LC_AP_STATES,
+        "lc_ap_results": LC_AP_RESULTS,
+        "fdir_aps": FDIR_APS,
+        "evs_types": EVS_TYPES_SHORT,
+    }
