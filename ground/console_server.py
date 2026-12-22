@@ -1,8 +1,18 @@
 #!/usr/bin/env python3
 """
-Ground Console — cFS / GNC Docking Mission Controller
+Ground console for the RPOD docking simulator.
+
+Receives the TO_LAB telemetry downlink, decodes it with the mission
+database (mission_db.py) and serves it to a browser: the console page at /
+(live state over server-sent events at /events, a snapshot at /state) and
+the 3D view at /viewer/ (viewer_bridge.py). Commands from the page go to
+CI_LAB through /cmd. Every GNC STATE packet is also written to
+run_logs/gnc_state_<time>.csv.
+
+Run: python3 ground/console_server.py [--help]
 """
 
+import argparse
 import csv
 import ipaddress
 import json
@@ -12,6 +22,7 @@ import sys
 import threading
 import time
 import traceback
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,17 +31,60 @@ import sse
 import viewer_bridge
 
 # ---------------------------------------------------------------------------
-# Configuration
+# Configuration: defaults, overridden by environment, overridden by options
 # ---------------------------------------------------------------------------
 
-TLM_LISTEN_PORT = 2234
-HTTP_PORT = 8080
-# The console commands the vehicle: serve this machine only unless asked
-HTTP_HOST = os.environ.get("RPOD_HTTP_HOST", "127.0.0.1")
 MAX_POST_BYTES = 4096
 
-CI_HOST = "localhost"
-CI_PORT = 1234
+
+@dataclass
+class Config:
+    http_host: str = "127.0.0.1"     # the console commands the vehicle: this machine only unless asked
+    http_port: int = 8080
+    tlm_port: int = db.TO_LAB_TLM_PORT
+    ci_host: str = "127.0.0.1"
+    ci_port: int = db.CI_LAB_PORT
+    tlm_dest: str | None = None      # None: db.resolve_tlm_dest() picks
+    tlm_enable: bool = True          # send TO_LAB OUTPUT_ENABLE at startup
+
+
+CFG = Config()
+
+
+def _host_port(text: str, default_port: int) -> tuple[str, int]:
+    host, sep, port = text.rpartition(":")
+    if not sep:
+        return text, default_port
+    return host, int(port)
+
+
+def parse_args(argv=None) -> Config:
+    env = os.environ.get
+    ap = argparse.ArgumentParser(
+        description="RPOD ground console: TO_LAB telemetry in, CI_LAB commands out, browser pages on HTTP.",
+        epilog="Each option's environment variable is read first; the option wins.")
+    ap.add_argument("--host", default=env("RPOD_HTTP_HOST", Config.http_host),
+                    help="address the HTTP server binds (RPOD_HTTP_HOST; default %(default)s, this machine "
+                         "only; 0.0.0.0 serves every interface: anyone who can reach it can command the vehicle)")
+    ap.add_argument("--http-port", type=int, default=int(env("RPOD_HTTP_PORT", Config.http_port)),
+                    help="HTTP port (RPOD_HTTP_PORT; default %(default)s)")
+    ap.add_argument("--tlm-port", type=int, default=int(env("RPOD_TLM_PORT", Config.tlm_port)),
+                    help="UDP port TO_LAB telemetry arrives on (RPOD_TLM_PORT; default %(default)s)")
+    ap.add_argument("--ci-addr", default=env("RPOD_CI_ADDR", f"{Config.ci_host}:{Config.ci_port}"),
+                    help="CI_LAB command uplink, host[:port] (RPOD_CI_ADDR; default %(default)s)")
+    ap.add_argument("--tlm-dest", default=env("RPOD_TLM_DEST"),
+                    help="address TO_LAB is told to send telemetry to (RPOD_TLM_DEST; default "
+                         f"{db.TLM_DEST_HOST} if it resolves, else {db.TLM_DEST_FALLBACK})")
+    ap.add_argument("--no-tlm-enable", action="store_true",
+                    help="don't send TO_LAB OUTPUT_ENABLE at startup")
+    a = ap.parse_args(argv)
+    try:
+        ci_host, ci_port = _host_port(a.ci_addr, db.CI_LAB_PORT)
+    except ValueError:
+        ap.error(f"--ci-addr {a.ci_addr!r}: expected host[:port]")
+    return Config(http_host=a.host, http_port=a.http_port, tlm_port=a.tlm_port,
+                  ci_host=ci_host, ci_port=ci_port, tlm_dest=a.tlm_dest or None,
+                  tlm_enable=not a.no_tlm_enable)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUN_LOG_DIR = REPO_ROOT / "run_logs"
@@ -364,50 +418,28 @@ def udp_recv_thread(sock: socket.socket):
 
 _cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
-def send_cmd(cmd: db.Command):
-    pkt = cmd.build()
 
+def send_cmd(cmd: db.Command, arg=None) -> str:
+    pkt = cmd.build(arg)
     try:
-        _cmd_sock.sendto(pkt, (CI_HOST, CI_PORT))
+        _cmd_sock.sendto(pkt, (CFG.ci_host, CFG.ci_port))
         return "OK"
-
-    except Exception as e:
+    except OSError as e:
         return f"ERROR: {e}"
 
 
-def send_to_enable(dest_ip: str | None = None) -> str:
-    """
-    Send TO_LAB OUTPUT_ENABLE command.
-
-    TO_LAB only supports a 16-byte char array for dest_IP,
-    so we MUST send a literal IPv4 string and NOT a hostname.
-    """
-    if dest_ip is None:
-        dest_ip = "192.168.65.254"
-
-    # Resolve hostname → IPv4 string; TO_LAB cannot do DNS resolution.
+def send_to_enable(dest: str | None = None) -> str:
+    """TO_LAB OUTPUT_ENABLE: start the downlink to dest (default CFG.tlm_dest,
+    else db.resolve_tlm_dest()'s pick). TO_LAB takes a literal IPv4 address."""
     try:
-        resolved = socket.gethostbyname(dest_ip)
-        if resolved != dest_ip:
-            print(f"[CMD] Resolved {dest_ip!r} → {resolved}")
-            dest_ip = resolved
-    except socket.gaierror as e:
-        print(f"[CMD] WARNING: could not resolve {dest_ip!r}: {e} — sending as-is")
-
-    pkt = db.command("to_enable").build(dest_ip)
-
-    try:
-        _cmd_sock.sendto(pkt, (CI_HOST, CI_PORT))
-        print(
-            f"[CMD] TO_LAB OUTPUT_ENABLE sent → "
-            f"{CI_HOST}:{CI_PORT} "
-            f"dest_IP={dest_ip} "
-            f"pkt_len={len(pkt)}"
-        )
-        return "OK"
-    except Exception as e:
-        print(f"[CMD] TO_LAB enable failed: {e}")
+        dest_ip, how = db.resolve_tlm_dest(dest or CFG.tlm_dest)
+    except ValueError as e:
+        print(f"[CMD] TO_LAB OUTPUT_ENABLE not sent: {e}", flush=True)
         return f"ERROR: {e}"
+    status = send_cmd(db.command("TO_ENABLE_OUTPUT"), dest_ip)
+    print(f"[CMD] TO_LAB OUTPUT_ENABLE dest_IP={dest_ip} ({how}) -> {CFG.ci_host}:{CFG.ci_port}: {status}",
+          flush=True)
+    return status
 
 # ---------------------------------------------------------------------------
 # HTTP
@@ -602,50 +634,57 @@ def _check_port_free(host: str, port: int):
 # Main
 # ---------------------------------------------------------------------------
 
-def main():
+def print_config(cfg: Config):
+    local = _is_loopback(cfg.http_host)
+    try:
+        dest, how = db.resolve_tlm_dest(cfg.tlm_dest)
+    except ValueError as e:
+        dest, how = "?", str(e)
+    print(f"[CFG] console   http://{'localhost' if local else cfg.http_host}:{cfg.http_port}/"
+          f"{'  (this machine only)' if local else '  (served to the network)'}")
+    print(f"[CFG] 3D view   http://localhost:{cfg.http_port}/viewer/  "
+          f"(Trick variable server {viewer_bridge.TRICK_HOST}:{viewer_bridge.TRICK_PORT})")
+    print(f"[CFG] telemetry UDP :{cfg.tlm_port}  (TO_LAB downlink)")
+    print(f"[CFG] commands  UDP {cfg.ci_host}:{cfg.ci_port}  (CI_LAB uplink)")
+    print(f"[CFG] TO_LAB -> {dest}  ({how})"
+          f"{'' if cfg.tlm_enable else '  [not enabled at startup]'}")
+    print(f"[CFG] run logs  {RUN_LOG_DIR}", flush=True)
+
+
+def main(argv=None):
+    global CFG
+    CFG = parse_args(argv)
+    print_config(CFG)
 
     # Bind both ports before anything starts: a console that cannot hear
     # telemetry must not come up looking healthy.
     try:
-        tlm_sock = open_tlm_socket(TLM_LISTEN_PORT)
+        tlm_sock = open_tlm_socket(CFG.tlm_port)
     except OSError as e:
-        sys.exit(f"[UDP] cannot listen for telemetry on UDP {TLM_LISTEN_PORT}: {e}\n"
+        sys.exit(f"[UDP] cannot listen for telemetry on UDP {CFG.tlm_port}: {e}\n"
                  f"      Is another ground console running?")
     try:
-        _check_port_free(HTTP_HOST, HTTP_PORT)
-        server = ConsoleHTTPServer((HTTP_HOST, HTTP_PORT), ConsoleHandler)
+        _check_port_free(CFG.http_host, CFG.http_port)
+        server = ConsoleHTTPServer((CFG.http_host, CFG.http_port), ConsoleHandler)
     except OSError as e:
-        sys.exit(f"[HTTP] cannot serve on TCP {HTTP_HOST}:{HTTP_PORT}: {e}")
+        sys.exit(f"[HTTP] cannot serve on TCP {CFG.http_host}:{CFG.http_port}: {e}")
 
-    t_udp = threading.Thread(
-        target=udp_recv_thread,
-        args=(tlm_sock,),
-        daemon=True,
-    )
+    threading.Thread(target=udp_recv_thread, args=(tlm_sock,), daemon=True, name="tlm-rx").start()
 
-    t_udp.start()
-
-    def _enable():
-        time.sleep(1.5)
-
-        send_to_enable()
-
-    threading.Thread(
-        target=_enable,
-        daemon=True,
-    ).start()
+    if CFG.tlm_enable:
+        def _enable():
+            time.sleep(1.5)
+            send_to_enable()
+        threading.Thread(target=_enable, daemon=True, name="to-enable").start()
 
     viewer_bridge.start()
 
-    print(f"[HTTP] Ground console at http://localhost:{HTTP_PORT}")
-    print(f"[HTTP] 3D viewer at      http://localhost:{HTTP_PORT}/viewer/")
-    print("[HTTP] Press Ctrl-C to stop")
-
+    print("[HTTP] Press Ctrl-C to stop", flush=True)
     try:
         server.serve_forever()
-
     except KeyboardInterrupt:
         print("\n[HTTP] Shutting down.")
+
 
 if __name__ == "__main__":
     main()

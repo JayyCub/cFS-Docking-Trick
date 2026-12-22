@@ -37,24 +37,15 @@ import sys
 import mission_db as db
 
 CI_LAB_HOST = "127.0.0.1"
-CI_LAB_PORT = 1234
-TLM_DEST = "192.168.65.254"   # Docker Desktop for Mac's address for the host
-
-
-def ipv4_literal(host: str) -> str:
-    """TO_LAB takes only a literal IPv4 address; resolve a host name first."""
-    try:
-        return socket.gethostbyname(host)
-    except socket.gaierror:
-        return host
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Send one command from the RPOD command dictionary to CI_LAB.")
     ap.add_argument("command", nargs="?", help="mnemonic or alias, e.g. go, GNC_GO, rearm")
     ap.add_argument("--host", default=CI_LAB_HOST, help=f"CI_LAB address (default {CI_LAB_HOST})")
-    ap.add_argument("--port", type=int, default=CI_LAB_PORT, help=f"CI_LAB UDP port (default {CI_LAB_PORT})")
-    ap.add_argument("--dest", default=TLM_DEST, help=f"tlm-enable: where TO_LAB sends telemetry (default {TLM_DEST})")
+    ap.add_argument("--port", type=int, default=db.CI_LAB_PORT, help=f"CI_LAB UDP port (default {db.CI_LAB_PORT})")
+    ap.add_argument("--dest", help="tlm-enable: where TO_LAB sends telemetry (default "
+                                   f"{db.TLM_DEST_HOST} if it resolves, else {db.TLM_DEST_FALLBACK})")
     ap.add_argument("--list", action="store_true", help="list the command dictionary and exit")
     a = ap.parse_args(argv)
 
@@ -69,7 +60,13 @@ def main(argv=None):
         print(f"Unknown command '{a.command}'. Valid: {names} (or --list)")
         return 1
 
-    arg = ipv4_literal(a.dest) if c.payload_fn is db.to_enable_payload else None
+    arg = None
+    if c.payload_fn is db.to_enable_payload:
+        try:
+            arg, _ = db.resolve_tlm_dest(a.dest)
+        except ValueError as e:
+            print(f"tlm-enable: {e}")
+            return 1
     pkt = c.build(arg)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.sendto(pkt, (a.host, a.port))

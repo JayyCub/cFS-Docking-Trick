@@ -263,5 +263,17 @@ class Limits(unittest.TestCase):
         self.assertAlmostEqual(db.cone_allowed_lateral(10.0), 10.0 * 0.2679491924, places=6)
 
 
+class Link(unittest.TestCase):
+    @needs(APPS / "to_lab" / "fsw")
+    def test_to_lab_port(self):
+        d = defines(APPS / "to_lab" / "fsw" / "inc" / "to_lab_interface_cfg.h")
+        self.assertEqual(d["DEFAULT_TO_LAB_MISSION_TLM_PORT"], db.TO_LAB_TLM_PORT)
+
+    @needs(APPS / "ci_lab" / "fsw")
+    def test_ci_lab_port(self):
+        d = defines(APPS / "ci_lab" / "fsw" / "inc" / "ci_lab_interface_cfg.h")
+        self.assertEqual(d["DEFAULT_CI_LAB_MISSION_BASE_UDP_PORT"], db.CI_LAB_PORT)
+
+
 if __name__ == "__main__":
     unittest.main()
