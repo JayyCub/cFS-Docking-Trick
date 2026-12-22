@@ -7,6 +7,7 @@ import csv
 import json
 import queue
 import socket
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -234,36 +235,48 @@ def _state_view(st: dict) -> dict:
     }
 
 
+# Each handler returns False for a packet too short to decode.
+
 def _on_gnc_hk(data: bytes):
     decoded = _decode_gnc_hk(data)
-    if decoded:
-        _publish_gnc(_stamp(decoded))
+    if decoded is None:
+        return False
+    _publish_gnc(_stamp(decoded))
+    return True
 
 
 def _on_gnc_state(data: bytes):
     st = _decode_gnc_state(data)
-    if st:
-        _recorder.write(st)
-        _publish_gnc(_stamp(_state_view(st)))
+    if st is None:
+        return False
+    _recorder.write(st)
+    _publish_gnc(_stamp(_state_view(st)))
+    return True
 
 
 def _on_lc_hk(data: bytes):
     decoded = _decode_lc_hk(data)
-    if decoded:
-        _publish_gnc(decoded)
+    if decoded is None:
+        return False
+    _publish_gnc(decoded)
+    return True
 
 
 def _on_nav_hk(data: bytes):
     decoded = _decode_nav_hk(data)
-    if decoded:
-        _publish_gnc(decoded)
+    if decoded is None:
+        return False
+    _publish_gnc(decoded)
+    return True
 
 
 def _on_evs_long(data: bytes):
     decoded = _decode_evs_long(data)
-    if decoded:
-        decoded["ts"] = time.strftime("%H:%M:%S")
-        _broadcast("evs", decoded)
+    if decoded is None:
+        return False
+    decoded["ts"] = time.strftime("%H:%M:%S")
+    _broadcast("evs", decoded)
+    return True
 
 
 # Telemetry the console decodes, by MID; anything else is counted and dropped
@@ -276,10 +289,35 @@ _HANDLERS = {
 }
 
 
+# Receive statistics, served in /state as "rx": a packet that fails to decode
+# is dropped, counted by MID, and logged on the 1st and every Nth time.
+ERROR_LOG_EVERY = 100
+_rx_lock = threading.Lock()
+_rx_stats = {"packets": 0, "runts": 0, "decode_errors": {}}
+
+
+def _count_error(mid: int, data: bytes, why: str):
+    key = f"0x{mid:04X}"
+    with _rx_lock:
+        n = _rx_stats["decode_errors"].get(key, 0) + 1
+        _rx_stats["decode_errors"][key] = n
+    if n == 1 or n % ERROR_LOG_EVERY == 0:
+        print(f"[UDP] MID {key} len={len(data)} dropped: {why} ({n} so far)", flush=True)
+
+
+def rx_stats() -> dict:
+    with _rx_lock:
+        return {**_rx_stats, "decode_errors": dict(_rx_stats["decode_errors"])}
+
+
 def handle_packet(data: bytes):
-    """Decode one telemetry packet and publish what the console shows of it."""
-    if len(data) < 6:
-        return
+    """Decode one telemetry packet and publish what the console shows of it.
+    Never raises: a bad packet is counted and logged, not fatal to the loop."""
+    with _rx_lock:
+        _rx_stats["packets"] += 1
+        if len(data) < 6:
+            _rx_stats["runts"] += 1
+            return
 
     mid = db.packet_mid(data)
 
@@ -288,25 +326,38 @@ def handle_packet(data: bytes):
         print(f"[UDP] first MID seen: 0x{mid:04X} (len={len(data)})")
 
     handler = _HANDLERS.get(mid)
-    if handler:
-        handler(data)
+    if handler is None:
+        return
+    try:
+        if not handler(data):
+            _count_error(mid, data, "shorter than the packet definition")
+    except Exception as e:     # one bad packet must not stop telemetry
+        _count_error(mid, data, f"{type(e).__name__}: {e}")
 
 
-def udp_recv_thread():
+def open_tlm_socket(port: int) -> socket.socket:
+    """Bind the telemetry port. No SO_REUSEADDR: on Linux it would let a
+    second console bind the same UDP port and silently take the packets."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    sock.bind(("0.0.0.0", TLM_LISTEN_PORT))
+    sock.bind(("0.0.0.0", port))
     sock.settimeout(2.0)
+    return sock
 
-    print(f"[UDP] Listening on :{TLM_LISTEN_PORT}")
+
+def udp_recv_thread(sock: socket.socket):
+    print(f"[UDP] Listening on :{sock.getsockname()[1]}")
+    recv_errors = 0
 
     while True:
         try:
             data, addr = sock.recvfrom(4096)
         except socket.timeout:
             continue
-        except Exception as e:
-            print(f"[UDP] recv error: {e}")
+        except OSError as e:
+            recv_errors += 1
+            if recv_errors == 1 or recv_errors % ERROR_LOG_EVERY == 0:
+                print(f"[UDP] recv error: {e} ({recv_errors} so far)", flush=True)
+            time.sleep(0.1)
             continue
 
         handle_packet(data)
@@ -485,6 +536,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
         with _gnc_lock:
             state = dict(_gnc_state)
+        state["rx"] = rx_stats()
 
         self._json(state)
 
@@ -529,8 +581,21 @@ class ThreadedHTTPServer(HTTPServer):
 
 def main():
 
+    # Bind both ports before anything starts: a console that cannot hear
+    # telemetry must not come up looking healthy.
+    try:
+        tlm_sock = open_tlm_socket(TLM_LISTEN_PORT)
+    except OSError as e:
+        sys.exit(f"[UDP] cannot listen for telemetry on UDP {TLM_LISTEN_PORT}: {e}\n"
+                 f"      Is another ground console running?")
+    try:
+        server = ThreadedHTTPServer(("0.0.0.0", HTTP_PORT), ConsoleHandler)
+    except OSError as e:
+        sys.exit(f"[HTTP] cannot serve on TCP {HTTP_PORT}: {e}")
+
     t_udp = threading.Thread(
         target=udp_recv_thread,
+        args=(tlm_sock,),
         daemon=True,
     )
 
@@ -545,11 +610,6 @@ def main():
         target=_enable,
         daemon=True,
     ).start()
-
-    server = ThreadedHTTPServer(
-        ("0.0.0.0", HTTP_PORT),
-        ConsoleHandler,
-    )
 
     viewer_bridge.start()
 
