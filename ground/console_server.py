@@ -301,8 +301,8 @@ def udp_recv_thread():
 
 _cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
-def send_cmd(name: str):
-    pkt = db.command(name).build()
+def send_cmd(cmd: db.Command):
+    pkt = cmd.build()
 
     try:
         _cmd_sock.sendto(pkt, (CI_HOST, CI_PORT))
@@ -312,7 +312,7 @@ def send_cmd(name: str):
         return f"ERROR: {e}"
 
 
-def send_to_enable(dest_ip: str | None = None) -> None:
+def send_to_enable(dest_ip: str | None = None) -> str:
     """
     Send TO_LAB OUTPUT_ENABLE command.
 
@@ -341,8 +341,10 @@ def send_to_enable(dest_ip: str | None = None) -> None:
             f"dest_IP={dest_ip} "
             f"pkt_len={len(pkt)}"
         )
+        return "OK"
     except Exception as e:
         print(f"[CMD] TO_LAB enable failed: {e}")
+        return f"ERROR: {e}"
 
 # ---------------------------------------------------------------------------
 # HTTP
@@ -350,9 +352,6 @@ def send_to_enable(dest_ip: str | None = None) -> None:
 
 CONSOLE_DIR = Path(__file__).resolve().parent / "web" / "console"
 CONSOLE_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
-
-# The console's command names (all aliases in the mission database)
-_CONSOLE_CMDS = ("gnc_noop", "gnc_reset", "gnc_hold", "gnc_go", "gnc_abort", "fdir_rearm")
 
 class ConsoleHandler(BaseHTTPRequestHandler):
 
@@ -372,6 +371,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
         elif self.path == "/state":
             self._serve_state()
+
+        elif self.path == "/defs.json":
+            self._json(db.defs())
 
         elif self.path.lstrip("/").endswith((".js", ".css")):
             self._serve_console_file(self.path.lstrip("/"))
@@ -395,16 +397,16 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             payload = json.loads(body)
             cmd = payload.get("cmd", "")
 
-            if cmd == "to_enable":
-                send_to_enable()
-                self._json({"status": "OK"})
+            c = db.command(cmd)
 
-            elif cmd in _CONSOLE_CMDS:
-                result = send_cmd(cmd)
-                self._json({"status": result})
+            if c is None:
+                self._json({"status": "ERROR: unknown command"})
+
+            elif c.payload_fn is db.to_enable_payload:
+                self._json({"status": send_to_enable(), "mnemonic": c.mnemonic})
 
             else:
-                self._json({"status": "ERROR: unknown command"})
+                self._json({"status": send_cmd(c), "mnemonic": c.mnemonic})
 
         except Exception as e:
             self._json({"status": f"ERROR: {e}"})

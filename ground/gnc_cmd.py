@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-GNC ground command sender — builds a minimal CCSDS command packet and
-sends it to the CI_LAB uplink port on the running cFS instance.
+Ground command sender: builds a command from the mission database
+(ground/mission_db.py) and sends it to the CI_LAB uplink port of the running
+cFS instance.
 
 Usage:
     python3 ground/gnc_cmd.py noop
@@ -13,8 +14,11 @@ Usage:
     python3 ground/gnc_cmd.py trace-on    # show the per-cycle "GNC #" line in the cFS console
     python3 ground/gnc_cmd.py trace-off
     python3 ground/gnc_cmd.py nav-reset   # NAV: drop the filter, re-initialise on the next LIDAR fix
+    python3 ground/gnc_cmd.py tlm-enable [--dest HOST]   # TO_LAB: downlink to HOST
+    python3 ground/gnc_cmd.py --list      # every command in the dictionary
 
-CI_LAB listens on 127.0.0.1:1234 by default (cpu1, no port offset).
+Any mnemonic (GNC_GO, ...) or alias from the dictionary is accepted, in any
+case. CI_LAB listens on 127.0.0.1:1234 by default (cpu1, no port offset).
 
 CCSDS packet layout (big-endian primary header):
   [0-1]  StreamId  = command MID (type=cmd, secondary-hdr=present)
@@ -26,48 +30,54 @@ CCSDS packet layout (big-endian primary header):
   [8-]   payload (little-endian, as the flight software reads it)
 """
 
+import argparse
 import socket
 import sys
 
 import mission_db as db
 
-# name: (MID, function code, payload, what it does) — GNC codes match gnc_app_msg.h
-COMMANDS = {
-    "noop":      (db.GNC_APP_CMD_MID, db.GNC_APP_NOOP_CC, b"", "GNC NOOP"),
-    "reset":     (db.GNC_APP_CMD_MID, db.GNC_APP_RESET_COUNTERS_CC, b"", "GNC RESET_COUNTERS"),
-    "hold":      (db.GNC_APP_CMD_MID, db.GNC_APP_HOLD_CC, b"", "GNC HOLD"),
-    "go":        (db.GNC_APP_CMD_MID, db.GNC_APP_GO_CC, b"", "GNC GO"),
-    "abort":     (db.GNC_APP_CMD_MID, db.GNC_APP_ABORT_CC, b"", "GNC ABORT"),
-    "rearm":     (db.SC_CMD_MID, db.SC_START_RTS_CC, db.sc_rts_payload(db.RTS_FDIR_REARM),
-                  "SC START_RTS 4 (re-arm LC FDIR actionpoints)"),
-    "trace-on":  (db.CFE_EVS_CMD_MID, db.CFE_EVS_ENABLE_APP_EVENT_TYPE_CC,
-                  db.evs_app_type_payload("GNC_APP", db.CFE_EVS_DEBUG_BIT),
-                  "EVS enable GNC_APP DEBUG events (per-cycle GNC # line)"),
-    "trace-off": (db.CFE_EVS_CMD_MID, db.CFE_EVS_DISABLE_APP_EVENT_TYPE_CC,
-                  db.evs_app_type_payload("GNC_APP", db.CFE_EVS_DEBUG_BIT), "EVS disable GNC_APP DEBUG events"),
-    "nav-reset": (db.NAV_CMD_MID, db.NAV_RESET_FILTER_CC, b"", "NAV RESET_FILTER (re-initialise from the next LIDAR fix)"),
-}
-
 CI_LAB_HOST = "127.0.0.1"
 CI_LAB_PORT = 1234
+TLM_DEST = "192.168.65.254"   # Docker Desktop for Mac's address for the host
 
 
-def send_cmd(name: str) -> None:
-    entry = COMMANDS.get(name.lower())
-    if entry is None:
-        print(f"Unknown command '{name}'. Valid: {', '.join(COMMANDS)}")
-        sys.exit(1)
+def ipv4_literal(host: str) -> str:
+    """TO_LAB takes only a literal IPv4 address; resolve a host name first."""
+    try:
+        return socket.gethostbyname(host)
+    except socket.gaierror:
+        return host
 
-    mid, fc, payload, what = entry
-    pkt = db.build_cmd(mid, fc, payload)
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Send one command from the RPOD command dictionary to CI_LAB.")
+    ap.add_argument("command", nargs="?", help="mnemonic or alias, e.g. go, GNC_GO, rearm")
+    ap.add_argument("--host", default=CI_LAB_HOST, help=f"CI_LAB address (default {CI_LAB_HOST})")
+    ap.add_argument("--port", type=int, default=CI_LAB_PORT, help=f"CI_LAB UDP port (default {CI_LAB_PORT})")
+    ap.add_argument("--dest", default=TLM_DEST, help=f"tlm-enable: where TO_LAB sends telemetry (default {TLM_DEST})")
+    ap.add_argument("--list", action="store_true", help="list the command dictionary and exit")
+    a = ap.parse_args(argv)
+
+    if a.list or not a.command:
+        for c in db.COMMANDS:
+            print(f"{c.mnemonic:<24} {', '.join(c.aliases):<24} {c.hazard:<8} {c.description}")
+        return 0 if a.list else 1
+
+    c = db.command(a.command)
+    if c is None:
+        names = ", ".join(n for c in db.COMMANDS for n in c.aliases[:1])
+        print(f"Unknown command '{a.command}'. Valid: {names} (or --list)")
+        return 1
+
+    arg = ipv4_literal(a.dest) if c.payload_fn is db.to_enable_payload else None
+    pkt = c.build(arg)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.sendto(pkt, (CI_LAB_HOST, CI_LAB_PORT))
+        s.sendto(pkt, (a.host, a.port))
 
-    print(f"Sent {what} (MID=0x{mid:04X} FC={fc}) -> {CI_LAB_HOST}:{CI_LAB_PORT} ({len(pkt)} bytes)")
+    extra = f" dest {arg}" if arg else ""
+    print(f"Sent {c.mnemonic}{extra} (MID=0x{c.mid:04X} FC={c.cc}) -> {a.host}:{a.port} ({len(pkt)} bytes)")
+    return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} <{'|'.join(COMMANDS)}>")
-        sys.exit(1)
-    send_cmd(sys.argv[1])
+    sys.exit(main())

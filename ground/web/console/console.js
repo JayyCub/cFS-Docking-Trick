@@ -6,6 +6,9 @@ import { SPARK_SAMPLES, samples, changes, nowS, pushSample } from './history.js'
 import { makeChartView } from './charts.js';
 import { setText, summarize, fmtDur, fmtSgn, esc } from './util.js';
 
+// The command dictionary and enumerations, from the ground's mission database
+const DEFS = await fetch('/defs.json').then(r => r.json());
+
 const TIPS = {};   // every clickable box, by id
 
 // ---------------------------------------------------------------------------
@@ -382,16 +385,25 @@ function sendCmd(cmd) {
   });
 }
 
-function sendToEnable() {
-  fetch('/cmd', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({cmd: 'to_enable'})
-  }).catch(() => {});
-}
-
-document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () =>
-  b.dataset.cmd === 'to_enable' ? sendToEnable() : sendCmd(b.dataset.cmd)));
+// Command rail and keyboard map, both from the dictionary
+const TONE_CLASS = { go: 'safe', danger: 'danger' };
+const KEYMAP = {};
+DEFS.commands.forEach(c => {
+  if (c.key) KEYMAP[c.key] = c.mnemonic;
+  const group = c.group && document.querySelector(`.rail [data-group="${c.group}"]`);
+  if (!group) return;
+  const b = document.createElement('button');
+  b.className = 'cmd-btn ' + (TONE_CLASS[c.tone] || '');
+  b.dataset.cmd = c.mnemonic;
+  b.title = `${c.mnemonic}: ${c.description} (${c.hazard})`;
+  b.append(c.label + ' ');
+  const kbd = document.createElement('span');
+  kbd.className = 'kbd';
+  kbd.textContent = c.key.toUpperCase();
+  b.appendChild(kbd);
+  b.addEventListener('click', () => sendCmd(c.mnemonic));
+  group.appendChild(b);
+});
 document.getElementById('log-clear-btn').addEventListener('click', clearLog);
 document.getElementById('log-mode-btn').addEventListener('click', cycleLogMode);
 
@@ -406,14 +418,8 @@ document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   // Leave browser shortcuts alone: Cmd+A must not ABORT, Cmd+R must not RESET.
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  if (k === 'n') sendCmd('gnc_noop');
-  else if (k === 'r') sendCmd('gnc_reset');
-  else if (k === 'g') sendCmd('gnc_go');
-  else if (k === 'h') sendCmd('gnc_hold');
-  else if (k === 'a') sendCmd('gnc_abort');
-  else if (k === 't') sendToEnable();
-  else if (k === 'f') sendCmd('fdir_rearm');
+  const mnemonic = KEYMAP[e.key.toLowerCase()];
+  if (mnemonic) sendCmd(mnemonic);
 });
 
 // ---------------------------------------------------------------------------
