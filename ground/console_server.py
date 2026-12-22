@@ -29,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import cmd_verify
+import http_static
 import mission_db as db
 import sse
 import viewer_bridge
@@ -593,7 +594,6 @@ def _verify_timeouts():
 # ---------------------------------------------------------------------------
 
 CONSOLE_DIR = Path(__file__).resolve().parent / "web" / "console"
-CONSOLE_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
 def _is_loopback(host: str) -> bool:
     try:
@@ -713,22 +713,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             self._json({"status": f"ERROR: {e}"})
 
     def _serve_console_file(self, rel):
-        """The console page and its modules, re-read on every request so an
-        edit shows on the next browser refresh."""
-        path = (CONSOLE_DIR / rel).resolve()
-        if CONSOLE_DIR.resolve() not in path.parents or not path.is_file():
-            self.send_error(404)
-            return
-
-        body = path.read_bytes()
-
-        self.send_response(200)
-        self.send_header("Content-Type", CONSOLE_TYPES.get(path.suffix, "application/octet-stream"))
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
-
-        self.wfile.write(body)
+        """The console page and its modules, re-validated on every load
+        (Last-Modified / 304) so an edit shows on the next browser refresh."""
+        http_static.serve_file(self, CONSOLE_DIR, rel)
 
     def _serve_state(self):
 
