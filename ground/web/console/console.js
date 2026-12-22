@@ -5,9 +5,8 @@ import { LC, FLAGS, BAD_FLAGS, LAYOUT, PHASE_SEV, PLAIN } from './layout.js';
 import { SPARK_SAMPLES, samples, changes, nowS, pushSample } from './history.js';
 import { makeChartView } from './charts.js';
 import { setText, summarize, fmtDur, fmtSgn, esc } from './util.js';
+import { DEFS, LIMITS as L, envelopeLimit, coneAllowedLateral, CLOSING_BAR_MAX } from './defs.js';
 
-// The command dictionary and enumerations, from the ground's mission database
-const DEFS = await fetch('/defs.json').then(r => r.json());
 
 const TIPS = {};   // every clickable box, by id
 
@@ -40,6 +39,7 @@ function makeTile(def) {
     sub: el.querySelector('.tile-sub'),
     glyph: el.querySelector('.tile-glyph'),
     fill: el.querySelector('.tile-bar i'),
+    tick: el.querySelector('.tile-bar b'),
     poly: el.querySelector('polyline'),
     stats: [...el.querySelectorAll('.tile-stats b')],
   };
@@ -99,7 +99,7 @@ function ensureApTiles(fdir) {
   apRows.parent.appendChild(apRows.row);
 }
 
-// value text, severity, and optional { unit, sub, pct }
+// value text, severity, and optional { sub, pct, tick } (bar fill and tick, % of the bar)
 function tile(id, value, sev, opts = {}) {
   const t = tiles[id];
   if (!t) return;
@@ -108,6 +108,7 @@ function tile(id, value, sev, opts = {}) {
   if (t.def.glyph !== false) setText(t.glyph, GLYPHS[sev] || '');
   if (opts.sub !== undefined) setText(t.sub, opts.sub);
   if (opts.pct !== undefined && t.fill) t.fill.style.width = opts.pct + '%';
+  if (opts.tick !== undefined && t.tick) t.tick.style.left = opts.tick + '%';
   track(id, value, sev);
 }
 
@@ -123,7 +124,7 @@ function recordState(msg) {
   const [pitch, yaw, roll] = msg.att_err_deg;
   const values = {
     range: msg.range_m, closing: msg.closing_ms, lateral: msg.lateral_m,
-    corridor: Math.min(msg.lateral_m / 0.50 * 100, 100), pitch, yaw, roll,
+    corridor: Math.min(msg.lateral_m / coneAllowedLateral(msg.range_m) * 100, 100), pitch, yaw, roll,
   };
   (msg.ang_vel ?? []).forEach((w, i) => values['w' + 'xyz'[i]] = w * DEG);
   (msg.rel_pos ?? []).forEach((p, i) => values['p' + 'xyz'[i]] = p);
@@ -254,23 +255,31 @@ function updateApproach(d) {
     sub: closing > 0 ? `Contact in ${fmtDur(range / closing)} at this speed` : 'Not closing',
   });
 
-  const closingSev = closing > 0.30 ? 'red' : closing > 0 ? 'green' : 'gray';
+  // The FSW approach envelope at this range; guidance aims for a fraction of it
+  const limit = envelopeLimit(range);
+  const guide = limit * L.envelope_guide_frac;
+  tiles.closing.def.limits = [{ v: guide, sev: 'yellow' }, { v: limit, sev: 'red' }];
+  const closingSev = closing > limit ? 'red' : closing > guide ? 'yellow' : closing > 0 ? 'green' : 'gray';
   tile('closing', fmtSgn(closing, 3), closingSev, {
-    pct: Math.min(Math.abs(closing) / 0.35 * 100, 100),
-    sub: closing > 0.30 ? 'Over 0.30 limit' : closing > 0 ? 'Within 0.30 limit' : 'Not closing',
+    pct: Math.min(Math.abs(closing) / CLOSING_BAR_MAX * 100, 100),
+    tick: limit / CLOSING_BAR_MAX * 100,
+    sub: closing > limit ? `Over the ${limit.toFixed(2)} m/s envelope` : closing > 0 ? `Envelope ${limit.toFixed(2)} m/s here` : 'Not closing',
   });
 
-  tile('lateral', lateral.toFixed(3), lateral <= 0.10 ? 'green' : lateral <= 0.50 ? 'yellow' : 'red', {
+  const gate = L.lat_approach_gate_m;
+  tile('lateral', lateral.toFixed(3), lateral <= 0.10 ? 'green' : lateral <= gate ? 'yellow' : 'red', {
     pct: Math.min(lateral / 1.0 * 100, 100),
-    sub: 'Gate 0.50 m',
+    sub: `APPROACH gate ${gate.toFixed(2)} m`,
   });
 
-  const corrPct = Math.min(lateral / 0.50 * 100, 100);
-  tile('corridor', corrPct.toFixed(0), corrPct < 100 ? 'green' : 'red', { pct: corrPct, sub: 'Of 0.50 m gate' });
+  const allowed = coneAllowedLateral(range);
+  const corrPct = Math.min(lateral / allowed * 100, 100);
+  tile('corridor', corrPct.toFixed(0), corrPct < 80 ? 'green' : corrPct < 100 ? 'yellow' : 'red',
+       { pct: corrPct, sub: `Of ${allowed.toFixed(2)} m cone here` });
 
   ['pitch', 'yaw', 'roll'].forEach((id, i) => {
     const mag = Math.abs(att[i]);
-    tile(id, fmtSgn(att[i], 1), mag < 2 ? 'green' : mag < 6 ? 'yellow' : 'red',
+    tile(id, fmtSgn(att[i], 1), mag < 2 ? 'green' : mag < L.att_revert_deg ? 'yellow' : 'red',
          d.ang_vel ? { sub: `Rate ${fmtSgn(d.ang_vel[i] * DEG, 2)} °/s` } : {});
   });
 }
@@ -278,7 +287,8 @@ function updateApproach(d) {
 function updateLink(d) {
   const stale = d.stale_sec ?? 0;
   const cmdErr = d.cmd_err ?? 0;
-  tile('stale', String(stale), stale >= 5 ? 'red' : stale >= 2 ? 'yellow' : 'green');
+  tile('stale', String(stale), stale >= L.stale_abort_s ? 'red' : stale > 0 ? 'yellow' : 'green',
+       { sub: `LC AP0 ABORT at ${L.stale_abort_s} s` });
   tile('lastrx', d.last_rx);
   tile('udp', String(d.udp_pkts ?? '---'));
   tile('cycles', String(d.wakeup ?? '---'));
@@ -300,12 +310,12 @@ function updateFdir(d) {
 
   if (!d.last_rx) return;
   const streak = d.streak ?? 0;
-  tile('streak', String(streak), streak >= 3 ? 'red' : streak > 0 ? 'yellow' : 'green');
+  tile('streak', String(streak), streak >= L.under_delivery_cycles ? 'red' : streak > 0 ? 'yellow' : 'green');
   if (d.overspeed !== undefined) {
-    tile('overspeed', String(d.overspeed), d.overspeed >= 5 ? 'red' : d.overspeed > 0 ? 'yellow' : 'green');
-    tile('corrstreak', String(d.corridor), d.corridor >= 5 ? 'red' : d.corridor > 0 ? 'yellow' : 'green');
+    tile('overspeed', String(d.overspeed), d.overspeed >= L.overspeed_cycles ? 'red' : d.overspeed > 0 ? 'yellow' : 'green');
+    tile('corrstreak', String(d.corridor), d.corridor >= L.corridor_cycles ? 'red' : d.corridor > 0 ? 'yellow' : 'green');
     tile('drift', d.drift_safe_m > 0 ? d.drift_safe_m.toFixed(1) : '---',
-         d.drift_safe_m >= 10 ? 'green' : d.drift_safe_m > 0 ? 'yellow' : 'gray');
+         d.drift_safe_m >= L.passive_safe_range_m ? 'green' : d.drift_safe_m > 0 ? 'yellow' : 'gray');
     const showCam = d.phase === 'DEPART' || d.cam_dv > 0;
     tile('cam', showCam ? d.cam_dv.toFixed(3) : '---', d.phase === 'DEPART' ? 'red' : 'gray');
   }
@@ -318,13 +328,13 @@ function updateNav(d) {
                  : d.nav_pose ? 'LIDAR POSE ONLY' : 'GYRO PROPAGATED',
        !d.nav_att ? 'red' : d.nav_st ? 'green' : 'yellow');
   if (d.nav_gyro_bias) {
-    tile('sigatt', (d.nav_att_sigma * 180 / Math.PI).toFixed(4));
+    tile('sigatt', (d.nav_att_sigma * 180 / Math.PI).toFixed(4), d.nav_att_sigma > L.nav_max_att_sigma_rad ? 'red' : '');
     tile('gbias', d.nav_gyro_bias.map(b => (b * 180 / Math.PI * 3600).toFixed(2)).join(' / '));
     tile('abias', d.nav_accel_bias.map(b => (b / 9.80665 * 1e6).toFixed(1)).join(' / '));
   }
-  tile('sigpos', (d.nav_sigma[0] * 100).toFixed(1));
-  tile('sigvel', (d.nav_sigma[1] * 1000).toFixed(2));
-  tile('innov', d.nav_innov.toFixed(1), d.nav_innov > 4 ? 'yellow' : '');
+  tile('sigpos', (d.nav_sigma[0] * 100).toFixed(1), d.nav_sigma[0] > L.nav_max_pos_sigma_m ? 'red' : '');
+  tile('sigvel', (d.nav_sigma[1] * 1000).toFixed(2), d.nav_sigma[1] > L.nav_max_vel_sigma_ms ? 'red' : '');
+  tile('innov', d.nav_innov.toFixed(1), d.nav_innov >= L.nav_gate_sigma ? 'red' : d.nav_innov > 4 ? 'yellow' : '');
   tile('lidarok', String(d.nav_rps[0]));
   tile('lidarrej', String(d.nav_rps[1]), d.nav_rps[1] > 0 ? 'yellow' : '');
   tile('lidarnone', String(d.nav_rps[2]));
@@ -489,7 +499,7 @@ function openDetail(box) {
   const isNumeric = !!samples[entry.id]?.length;
   const cfg = entry.series ? entry
     : isNumeric ? { series: [[entry.id, entry.label, 1]], unit: entry.unit || '', dec: entry.dec ?? numericDec(entry.id),
-                    limits: entry.limits, minSpan: entry.minSpan }
+                    get limits() { return entry.limits; }, minSpan: entry.minSpan }
     : null;
   detail = { entry, view: cfg ? makeChartView(cfg, { interactive: true, win: 60 }) : null };
 
