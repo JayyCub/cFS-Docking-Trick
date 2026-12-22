@@ -75,6 +75,13 @@ typedef struct
     float GyroBiasWalk_rads;      /* gyro bias random walk (rad/s per sqrt s)             */
     float InitGyroBiasSigma_rads; /* gyro bias uncertainty at initialisation              */
     float MaxAttSigma_rad;        /* attitude VALID only while its sigma <= this          */
+
+    /* Sensor quaternion screening and attitude without a gyro */
+    float  QuatNormTol;          /* reject an ISS-broadcast, star-tracker or LIDAR-pose
+                                 ** quaternion whose norm is off 1 by more than this     */
+    uint32 Spare;                /* explicit, keeps the double below 8-byte aligned     */
+    double NoGyroRateSigma_rads; /* attitude sigma growth with no gyro (rad/s, an unseen
+                                 ** slow tumble); double, as the covariance it feeds     */
 } NAV_CfgTbl_t;
 
 #endif /* NAV_TBL_H */

@@ -48,9 +48,6 @@
 #define NAV_NX 9 /* translation filter: r_L (3), v_L (3), accelerometer bias b_a (3, body) */
 #define NAV_NA 6 /* attitude filter error state: δθ (3, body), gyro bias δb (3)            */
 
-/* Attitude uncertainty growth per second with no gyro (a slow tumble we can't see) */
-#define NAV_NO_GYRO_RATE_SIGMA 0.003
-
 /* Event bits NAV_Step reports to the app (turned into EVS events there) */
 #define NAV_EVT_FILTER_INIT   0x01u /* translation: first initialisation, or after a reset command */
 #define NAV_EVT_FILTER_REINIT 0x02u /* translation: divergence recovery / non-finite state reset   */
