@@ -206,6 +206,7 @@ evtSource.addEventListener('gnc', e => {
     updateMet(msg);
     recordState(msg);
   }
+  if (msg.cmd_history) updateCmdHistory(msg.cmd_history);
   updateGnc(gncState);
   if (isState) renderTrends();
   renderDetail();
@@ -256,6 +257,23 @@ function updateMet(msg) {
   if (dWall < 1) return;
   const rate = (msg.sim_time - simRate[0][1]) / dWall;
   setText(document.getElementById('tacc'), rate < 0.05 ? 'PAUSED' : `×${rate.toFixed(rate < 10 ? 1 : 0)}`);
+}
+
+// Command history, verified from HK command counters by the server
+const CMD_SEV = { SENT: 'gray', ACCEPTED: 'green', REJECTED: 'red', 'NO RESPONSE': 'red',
+                  'NO TLM': 'yellow', UNVERIFIED: 'yellow', 'NOT SENT': 'red' };
+let lastSentId = null;
+function updateCmdHistory(history) {
+  document.getElementById('cmd-history').innerHTML = history.slice(-8).reverse().map(c =>
+    `<div class="ch-row" title="${esc(c.detail || c.status)}"><span class="ch-time">${esc(c.sent)}</span>` +
+    `<span class="ch-name">${esc(c.mnemonic)}</span>` +
+    `<span class="ch-status" data-sev="${CMD_SEV[c.status] || ''}">${esc(c.status)}</span></div>`).join('');
+  const mine = lastSentId !== null && history.find(c => c.id === lastSentId);
+  if (mine) {
+    const el = document.getElementById('cmd-result');
+    el.textContent = `${mine.mnemonic}: ${mine.status}`;
+    el.className = 'cmd-result ' + (mine.status === 'ACCEPTED' ? 'ok' : mine.status === 'SENT' ? '' : 'err');
+  }
 }
 
 function updateTimeline(phase, rx) {
@@ -470,8 +488,14 @@ function sendCmd(cmd) {
   })
   .then(r => r.json())
   .then(d => {
-    el.textContent = `${cmd}: ${d.status}`;
-    el.className = 'cmd-result ' + (d.status === 'OK' ? 'ok' : 'err');
+    if (d.status === 'OK') {
+      lastSentId = d.id;
+      el.textContent = `${d.mnemonic}: SENT, awaiting HK`;
+      el.className = 'cmd-result';
+    } else {
+      el.textContent = `${cmd}: ${d.status}`;
+      el.className = 'cmd-result err';
+    }
   })
   .catch(e => {
     el.textContent = `${cmd}: ${e}`;
