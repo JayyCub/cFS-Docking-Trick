@@ -22,9 +22,16 @@ mkdir -p "$OUT"
 RESULTS="$OUT/results.jsonl"
 RUN_DIR="$ROOT/sim/SIM_rpod/RUN_nominal"
 
-# Build once up front (a no-op when current); the cases then skip it.
+# Build both sides once up front (a no-op when current); the cases then skip
+# it, so every case flies the same build even if sources change mid-run.
+# shellcheck source=../scripts/lib.sh
+source "$ROOT/scripts/lib.sh"
 "$ROOT/sim/build.sh" >"$OUT/sim_build.log" 2>&1 || {
     echo "monte_carlo: the sim did not build (see $OUT/sim_build.log)"
+    exit 3
+}
+cfs_build "$OUT/fsw_build.log" || {
+    echo "monte_carlo: the flight software did not build (see $OUT/fsw_build.log)"
     exit 3
 }
 
