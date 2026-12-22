@@ -204,7 +204,7 @@ fetch('geometry.json').then(r => r.json()).then(g => {
 // ---------------------------------------------------------------------------
 // Data
 // ---------------------------------------------------------------------------
-let truth = null, fsw = {}, lastTruthWall = 0;
+let truth = null, fsw = {}, lastTruthWall = 0, fswSeenAt = null;
 
 const truthSrc = new EventSource('stream');
 truthSrc.addEventListener('truth', (e) => {
@@ -214,7 +214,12 @@ truthSrc.addEventListener('truth', (e) => {
   lastTruthWall = performance.now();
 });
 const fswSrc = new EventSource('../events');
-fswSrc.addEventListener('gnc', (e) => Object.assign(fsw, JSON.parse(e.data)));
+fswSrc.addEventListener('gnc', (e) => {
+  const d = JSON.parse(e.data);
+  Object.assign(fsw, d);
+  // GNC HK/STATE carry the console's receive time (the snapshot on connect may be old)
+  if (d.rx_epoch) fswSeenAt = performance.now() - Math.max(Date.now() / 1000 - d.rx_epoch, 0) * 1000;
+});
 
 // ---------------------------------------------------------------------------
 // Pose updates
@@ -336,6 +341,13 @@ function banner(msg) {
 }
 
 function updateHud() {
+  // FSW column: the values held are the last telemetry received; dim them once it stops
+  const fswAge = fswSeenAt === null ? null : (performance.now() - fswSeenAt) / 1000;
+  const fswStale = fswAge === null || fswAge > 3;
+  setText('f_link', fswAge === null ? 'no tlm' : fswStale ? `stale ${fswAge.toFixed(0)} s` : 'live',
+    fswAge === null ? 'bad' : fswStale ? 'warn' : 'ok');
+  document.getElementById('fsw').classList.toggle('stale', fswStale);
+
   const stale = !truth || performance.now() - lastTruthWall > 3000;
   if (stale) {
     banner('Waiting for the simulation (Trick variable server on port 7777)…');

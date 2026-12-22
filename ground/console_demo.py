@@ -135,6 +135,7 @@ def state_frame(frame, sim_time):
         "cam_dv": 0.0,
         "sim_time": sim_time,
         "last_rx": stamp(),
+        "rx_epoch": time.time(),
     }
 
 
@@ -187,6 +188,7 @@ def gnc_hk(stage, cycle):
         "udp_pkts": cycle,
         "stale_sec": [0, 0, 2, 6, 0][stage],   # green, yellow, red
         "last_rx": stamp(),
+        "rx_epoch": time.time(),
     }
 
 
