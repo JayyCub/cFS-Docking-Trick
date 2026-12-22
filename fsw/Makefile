@@ -28,7 +28,7 @@ PREP_OPTS := -DMISSIONCONFIG=rpod \
              -DCMAKE_INSTALL_PREFIX=/exe \
              -DCMAKE_EXPORT_COMPILE_COMMANDS=TRUE
 
-.PHONY: all install compile prep unit-test clean distclean
+.PHONY: all install compile prep reconfigure unit-test clean distclean
 
 all: install
 
@@ -40,10 +40,20 @@ prep:
 		cmake $(PREP_OPTS) -S "$(CURDIR)/cfe" -B "$(O)" && echo "$(PREP_OPTS)" > "$(O)/.prep"; \
 	fi
 
-compile: prep
+compile: reconfigure
 	$(MAKE) --no-print-directory -C "$(O)" mission-all
 
-install: prep
+# cFE's mission build re-runs CMake in each sub-build when its inputs changed,
+# and two parallel targets can start that at once and collide. Bring every
+# build tree up to date serially first; the parallel build then finds nothing
+# to reconfigure.
+reconfigure: prep
+	@$(MAKE) --no-print-directory -C "$(O)" cmake_check_build_system
+	@for d in "$(O)"/native/*/; do \
+		[ -f "$$d/Makefile" ] && $(MAKE) --no-print-directory -C "$$d" cmake_check_build_system; \
+	done; true
+
+install: reconfigure
 	$(MAKE) --no-print-directory -C "$(O)" DESTDIR="$(CURDIR)/$(O)" mission-install
 
 # Unit tests get their own build tree so the flight build never carries test code.

@@ -10,7 +10,7 @@
 # path in advance):
 #   CLOSED_LOOP_DIR         directory for the logs (default run_logs)
 #   CLOSED_LOOP_STAMP       name stamp of the logs (default the start time)
-#   CLOSED_LOOP_SKIP_BUILD  1 = the caller already ran sim/build.sh
+#   CLOSED_LOOP_SKIP_BUILD  1 = the caller already built the sim and the flight software
 #
 # Builds the sim first (sim/build.sh: a no-op when it is current, a clean build
 # when a model header changed, so the run never uses stale member offsets).
@@ -72,8 +72,13 @@ if sim_running; then
 fi
 CFS_STARTED=1
 rm -f "$RPOD_CFS_CF_DIR"/fdr_*.dat
-# Builds the flight software first if anything changed (a no-op otherwise).
-cfs_start "$CFS_LOG"
+# Builds the flight software first if anything changed (a no-op otherwise),
+# unless the caller already built it.
+if [ "${CLOSED_LOOP_SKIP_BUILD:-0}" = 1 ]; then
+    cfs_start "$CFS_LOG" nobuild
+else
+    cfs_start "$CFS_LOG"
+fi
 start=$SECONDS
 until cfs_ready "$CFS_LOG"; do
     if [ $((SECONDS - start)) -ge 600 ] || ! kill -0 "$CFS_PID" 2>/dev/null; then

@@ -100,14 +100,23 @@ docker_start() {  # docker_start <timeout s>
 
 # --- cFS -----------------------------------------------------------------
 
-# Builds the flight software if anything changed (a no-op otherwise; a first
-# build takes about a minute and a half) and runs it in the background, logging
-# to <log>. Sets CFS_PID. Any old container of the same name is replaced.
-cfs_start() {  # cfs_start <log>
+# Runs the flight software in the background, logging to <log>, and sets
+# CFS_PID. By default it builds first if anything changed (a no-op otherwise;
+# a first build takes about a minute and a half); pass "nobuild" to run the
+# existing build as is (the Monte Carlo builds once up front). Any old
+# container of the same name is replaced.
+cfs_start() {  # cfs_start <log> [nobuild]
+    local cmd='make && cd build/exe/cpu1 && exec ./core-cpu1'
+    [ "${2:-}" = nobuild ] && cmd='cd build/exe/cpu1 && exec ./core-cpu1'
     docker rm -f "$RPOD_CONTAINER" >/dev/null 2>&1 || true
-    "$ROOT/scripts/cfs-dev.sh" bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1' \
-        </dev/null >"$1" 2>&1 &
+    "$ROOT/scripts/cfs-dev.sh" bash -c "$cmd" </dev/null >"$1" 2>&1 &
     CFS_PID=$!
+}
+
+# Builds the flight software without starting it (no ports published, so it
+# can run next to a live cFS).
+cfs_build() {  # cfs_build <log>
+    CFS_NO_PORTS=1 CFS_CONTAINER="${RPOD_CONTAINER}-build" "$ROOT/scripts/cfs-dev.sh" make >"$1" 2>&1
 }
 
 cfs_stop() { docker stop -t "${1:-5}" "$RPOD_CONTAINER" >/dev/null 2>&1 || true; }
