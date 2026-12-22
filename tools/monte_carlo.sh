@@ -6,9 +6,12 @@
 #   tools/monte_carlo.sh [first_seed] [last_seed]      (default 1..20)
 #
 # Cases run one after another (each needs the single cFS instance). About a
-# minute per case. Results: run_logs/mc_<stamp>/results.jsonl (one verdict per
-# seed, see tools/run_summary.py), each case's logs and truth recording in
-# run_logs/mc_<stamp>/seed_<n>/, and a short report at the end.
+# minute per case. Results: run_logs/mc_<stamp>/results.jsonl, one verdict per
+# seed (see tools/run_summary.py). Every seed gets a row: a case that did not
+# start or could not be summarized is a row with docked false and an "error"
+# field, and counts in the denominator. Each case's logs, flight recorder files
+# and truth recording are in run_logs/mc_<stamp>/seed_<n>/; a short report is
+# printed at the end.
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,24 +20,52 @@ LAST="${2:-20}"
 OUT="$ROOT/run_logs/mc_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$OUT"
 RESULTS="$OUT/results.jsonl"
+RUN_DIR="$ROOT/sim/SIM_rpod/RUN_nominal"
+
+# Build once up front (a no-op when current); the cases then skip it.
+"$ROOT/sim/build.sh" >"$OUT/sim_build.log" 2>&1 || {
+    echo "monte_carlo: the sim did not build (see $OUT/sim_build.log)"
+    exit 3
+}
 
 for seed in $(seq "$FIRST" "$LAST"); do
     printf 'seed %-4s ' "$seed"
-    rm -f "$ROOT"/sim/SIM_rpod/RUN_nominal/log_rpod.*   # never summarize a stale recording
-    RPOD_SEED="$seed" "$ROOT/tools/closed_loop.sh" RUN_nominal 1100 >"$OUT/closed_loop_$seed.out" 2>&1
+    CASE="$OUT/seed_$seed"
+    mkdir -p "$CASE"
+    rm -f "$RUN_DIR"/log_rpod.*   # never summarize a stale recording
+    CLOSED_LOOP_DIR="$CASE" CLOSED_LOOP_STAMP="seed_$seed" CLOSED_LOOP_SKIP_BUILD=1 RPOD_SEED="$seed" \
+        "$ROOT/tools/closed_loop.sh" RUN_nominal 1100 >"$OUT/closed_loop_$seed.out" 2>&1
     rc=$?
-    stamp="$(ls -t "$ROOT"/run_logs/closed_loop_*_sim.log | head -1)"
-    stamp="${stamp%_sim.log}"
-    mkdir -p "$OUT/seed_$seed"
-    mv "$stamp"_*.log "$OUT/seed_$seed/" 2>/dev/null
-    cp "$ROOT/sim/SIM_rpod/RUN_nominal/log_rpod.trk" "$ROOT/sim/SIM_rpod/RUN_nominal/log_rpod.header" "$OUT/seed_$seed/" 2>/dev/null
-    line="$(python3 "$ROOT/tools/run_summary.py" "$OUT/seed_$seed/$(basename "$stamp")_sim.log" "$OUT/seed_$seed/log_rpod.trk")"
-    echo "$line" | python3 -c "import json,sys; d=json.load(sys.stdin); d['auto_go_rc']=$rc; print(json.dumps(d))" >>"$RESULTS"
+    cp "$RUN_DIR/log_rpod.trk" "$RUN_DIR/log_rpod.header" "$CASE/" 2>/dev/null
+    # One row per seed, whatever happened to the case.
+    python3 - "$ROOT/tools" "$seed" "$rc" "$CASE/closed_loop_seed_${seed}_sim.log" "$CASE/log_rpod.trk" \
+        >>"$RESULTS" <<'EOF'
+import json, os, sys
+tools, seed, rc, sim_log, trk = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5]
+sys.path.insert(0, tools)
+if not os.path.exists(sim_log):
+    row = {"docked": False, "error": "did not start (closed_loop exit %d)" % rc}
+else:
+    try:
+        from run_summary import summarize
+        row = summarize(sim_log, trk if os.path.exists(trk) else None)
+        if not os.path.exists(trk):
+            row["error"] = "no truth recording"
+    except Exception as e:  # a broken log must still produce a row
+        row = {"docked": False, "error": "summary failed: %s: %s" % (type(e).__name__, e)}
+row.setdefault("seed", seed)
+row["auto_go_rc"] = rc
+print(json.dumps(row))
+EOF
     tail -1 "$RESULTS" | python3 -c "
 import json,sys; d=json.load(sys.stdin)
-print(('DOCKED' if d['docked'] else 'NOT DOCKED').ljust(11),
-      'contact %.3f m/s %.3f m %.2f deg' % (d.get('contact_speed_mps',float('nan')), d.get('contact_lateral_m',float('nan')), d.get('contact_angle_deg',float('nan'))),
-      ' prop %.1f kg' % d.get('prop_used_kg',float('nan')), ' ABORT' if d.get('aborted') else '')"
+if d.get('error') and not d['docked']:
+    print('NOT DOCKED ', d['error'])
+else:
+    print(('DOCKED' if d['docked'] else 'NOT DOCKED').ljust(11),
+          'contact %.3f m/s %.3f m %.2f deg' % (d.get('contact_speed_mps',float('nan')), d.get('contact_lateral_m',float('nan')), d.get('contact_angle_deg',float('nan'))),
+          ' prop %.1f kg' % d.get('prop_used_kg',float('nan')), ' ABORT' if d.get('aborted') else '',
+          ' LINK rx_bad %s rejected %s' % (d.get('rx_bad'), d.get('commands_rejected')) if d.get('link_ok') is False else '')"
 done
 
 python3 - "$RESULTS" <<'EOF'
@@ -52,5 +83,14 @@ for key, fmt in (("contact_speed_mps", "%.3f"), ("contact_lateral_m", "%.3f"), (
 bad = [r.get("seed") for r in rows if not r["docked"]]
 if bad:
     print("  not docked: seeds", bad)
+link = [r.get("seed") for r in rows if r.get("link_ok") is False]
+if link:
+    print("  link or actuator errors (rx_bad / commands_rejected): seeds", link)
+stale = sum(r.get("rx_stale", 0) for r in rows)
+if stale:
+    print("  stale answers from cFS (rx_stale), all cases: %d" % stale)
+err = [(r.get("seed"), r["error"]) for r in rows if r.get("error")]
+for seed, e in err:
+    print("  seed %s: %s" % (seed, e))
 EOF
 echo "results: $RESULTS"

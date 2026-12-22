@@ -8,7 +8,8 @@
 # Frames (right-handed):
 #   Dragon structural (B): +Z out the docking port, +Y crew "up", +X = Y x Z.
 #     Origin 4.0 m forward of the dry centre of mass, 0.07 m behind the port
-#     interface plane (the same origin the old Unity model used, converted).
+#     interface plane (heritage: the origin of the Unity-era vehicle model
+#     these coordinates were converted from).
 #   ISS structural (T): +X forward, +Y starboard, +Z nadir (ISS analysis
 #     coordinate system), origin at the centre of the S0 truss.
 ################################################################################
@@ -29,7 +30,7 @@ DRAGON_PORT_POS = [0.0, 0.0, -0.07]            # docking interface centre
 DRAGON_PORT_T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]  # port axes = structural axes
 
 # Draco thrusters: nozzle position (structural) and force direction on the
-# vehicle. Converted from the Unity scene (post 2026-07-25 cant fix).
+# vehicle (heritage: converted from the Unity-era model, canted nozzles).
 #   T00-T03 aft-facing deorbit thrusters (disabled for prox ops)
 #   T04-T07 approach group, T08-T11 brake-yaw group, T12-T15 brake-pitch group
 DRACO = [
@@ -94,8 +95,9 @@ ISS_ARGP = math.radians(80.0)
 ISS_TANOM = math.radians(30.0)
 
 # ---- Dragon start, relative to the ISS docking port, in ISS LVLH -----------------
-# From the Unity scenario's start pose (~25 m port to port, 24 deg off the
-# docking attitude), converted to right-handed LVLH and to Dragon structural.
+# Heritage start pose from the Unity-era scenario (~25 m port to port, 24 deg
+# off the docking attitude), converted to right-handed LVLH and to Dragon
+# structural.
 DRAGON_CM_FROM_PORT_L = [28.34006171, -0.6207294, -0.06392369]   # m
 DRAGON_VEL_L = [0.0, 0.0, 0.0]                                   # m/s, rel. LVLH
 T_L_B_START = [[-0.227316226, 0.268583203, -0.936050427],

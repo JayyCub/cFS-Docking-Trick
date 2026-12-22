@@ -70,10 +70,18 @@ def read_trk(path):
     rec_size = struct.calcsize(rec_fmt)
     nrec = (len(buf) - off) // rec_size
     cols = {name: [] for name in names}
-    for k in range(nrec):
-        vals = struct.unpack_from(rec_fmt, buf, off + k * rec_size)
-        for name, v in zip(names, vals):
-            cols[name].append(v)
+    if len(cols) != len(names):
+        # A channel recorded twice: keep the interleaved per-record order.
+        for k in range(nrec):
+            vals = struct.unpack_from(rec_fmt, buf, off + k * rec_size)
+            for name, v in zip(names, vals):
+                cols[name].append(v)
+        return cols
+    # Every record in one unpack call, then one strided slice per channel (a
+    # trailing partial record, from a run killed mid-write, is ignored).
+    flat = struct.unpack_from(endian + "".join(fmts) * nrec, buf, off)
+    for k, name in enumerate(names):
+        cols[name] = list(flat[k::n])
     return cols
 
 
