@@ -1367,7 +1367,7 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
 /* Body of the control cycle; GNC_APP_Data.ParamTblPtr is valid throughout */
 static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
 {
-    static const char *const PHASE_NAMES[] = {"IDLE", "LAT_CORR", "APPROACH", "DOCKED", "HOLD", "MANUAL", "DEPART"};
+    static const char *const PHASE_NAMES[] = {"IDLE", "CORRECT", "APPROACH", "DOCKED", "HOLD", "MANUAL", "DEPART"};
 
     GNC_APP_Input_t tlm;
     GNC_Control_t   ctrl = {0};
