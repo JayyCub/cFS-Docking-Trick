@@ -47,6 +47,7 @@ class Config:
     http_host: str = "127.0.0.1"     # the console commands the vehicle: this machine only unless asked
     http_port: int = 8080
     tlm_port: int = db.TO_LAB_TLM_PORT
+    tap_port: int = db.TLM_TAP_PORT  # relay of every telemetry packet to 127.0.0.1, for tools; 0 = off
     ci_host: str = "127.0.0.1"
     ci_port: int = db.CI_LAB_PORT
     tlm_dest: str | None = None      # None: db.resolve_tlm_dest() picks
@@ -82,6 +83,10 @@ def parse_args(argv=None) -> Config:
                     help=f"HTTP port (RPOD_HTTP_PORT; default {Config.http_port}, {DEMO_HTTP_PORT} with --demo)")
     ap.add_argument("--tlm-port", type=int, default=int(env("RPOD_TLM_PORT", Config.tlm_port)),
                     help="UDP port TO_LAB telemetry arrives on (RPOD_TLM_PORT; default %(default)s)")
+    ap.add_argument("--tap-port", type=int, default=int(env("RPOD_TAP_PORT", Config.tap_port)),
+                    help="relay every telemetry packet to this UDP port on 127.0.0.1, where ground tools "
+                         "(tools/mm.py, fm.py, cfdp_get.py, ...) listen while the console runs "
+                         "(RPOD_TAP_PORT; default %(default)s; 0 turns it off)")
     ap.add_argument("--ci-addr", default=env("RPOD_CI_ADDR", f"{Config.ci_host}:{Config.ci_port}"),
                     help="CI_LAB command uplink, host[:port] (RPOD_CI_ADDR; default %(default)s)")
     ap.add_argument("--tlm-dest", default=env("RPOD_TLM_DEST"),
@@ -97,7 +102,7 @@ def parse_args(argv=None) -> Config:
         ci_host, ci_port = _host_port(a.ci_addr, db.CI_LAB_PORT)
     except ValueError:
         ap.error(f"--ci-addr {a.ci_addr!r}: expected host[:port]")
-    return Config(http_host=a.host, http_port=a.http_port, tlm_port=a.tlm_port,
+    return Config(http_host=a.host, http_port=a.http_port, tlm_port=a.tlm_port, tap_port=a.tap_port,
                   ci_host=ci_host, ci_port=ci_port, tlm_dest=a.tlm_dest or None,
                   tlm_enable=not a.no_tlm_enable and not a.demo, demo=a.demo)
 
@@ -313,6 +318,18 @@ def _decode_ds_hk(data: bytes):
     }}
 
 
+def _decode_cs_hk(data: bytes):
+    hk = db.CS_HK.decode(data)
+    if hk is None:
+        return None
+    return {"cs": {
+        "cmd_count": hk["cmd_count"], "cmd_err_count": hk["cmd_err_count"],
+        "enabled": hk["checksum_state"] == 1 and hk["tables_state"] == 1,     # CS_ChecksumState_ENABLED
+        "tables_state": db.CS_STATES.get(hk["tables_state"], str(hk["tables_state"])),
+        "tables_err": hk["tables_err"], "passes": hk["pass_counter"],
+    }}
+
+
 def _decode_counters(key, pkt_def):
     def decode(data: bytes):
         hk = pkt_def.decode(data)
@@ -448,6 +465,7 @@ _HANDLERS = {
     db.SC_HK_TLM_MID: _on_view(_decode_sc_hk),
     db.HS_HK_TLM_MID: _on_view(_decode_hs_hk),
     db.DS_HK_TLM_MID: _on_view(_decode_ds_hk),
+    db.CS_HK_TLM_MID: _on_view(_decode_cs_hk),
     db.CFE_EVS_HK_TLM_MID: _on_view(_decode_counters("evs_hk", db.EVS_HK)),
     db.TO_LAB_HK_TLM_MID: _on_view(_decode_counters("to_lab_hk", db.TO_LAB_HK)),
 }
@@ -517,6 +535,10 @@ def open_tlm_socket(port: int) -> socket.socket:
 def udp_recv_thread(sock: socket.socket):
     print(f"[UDP] Listening on :{sock.getsockname()[1]}")
     recv_errors = 0
+    tap = None
+    if CFG.tap_port:
+        tap = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        print(f"[UDP] Relaying telemetry to 127.0.0.1:{CFG.tap_port} for ground tools")
 
     while True:
         try:
@@ -531,6 +553,11 @@ def udp_recv_thread(sock: socket.socket):
             continue
 
         handle_packet(data)
+        if tap is not None:
+            try:
+                tap.sendto(data, ("127.0.0.1", CFG.tap_port))
+            except OSError:
+                pass        # nobody listening is the normal case
 
 # ---------------------------------------------------------------------------
 # Command sender

@@ -424,6 +424,12 @@ function updateSubsystems(d) {
          errs ? 'red' : s.enabled ? 'green' : 'yellow', { sub: `${s.file_writes} writes, ${s.file_updates} file updates` });
     tile('dspkts', String(s.passed), '', { sub: `${s.filtered} filtered, ${s.ignored} ignored` });
   }
+  if (d.cs) {
+    const c = d.cs;
+    tile('cstables', c.tables_err ? `${c.tables_err} MISCOMPARE${c.tables_err > 1 ? 'S' : ''}`
+                     : c.enabled ? 'VERIFIED' : `CHECKING ${c.tables_state}`,
+         c.tables_err ? 'red' : c.enabled ? 'green' : 'yellow', { sub: `${c.passes} full passes` });
+  }
 }
 
 function updateNav(d) {

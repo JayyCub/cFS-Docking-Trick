@@ -28,7 +28,7 @@ HK_EVERY = 5        # 1 Hz housekeeping: GNC, NAV, LC, SIM_IO, RCS
 HK_STAGE_S = 6      # the HK scripts below change every 6 s: 5 stages per loop
 
 # Slower housekeeping, in frames, as sch_lab_table.c schedules it
-SLOW_HK = {"evs": 21, "to_lab": 26, "hs": 30, "sc": 31, "ds": 34}
+SLOW_HK = {"evs": 21, "to_lab": 26, "hs": 30, "sc": 31, "ds": 34, "cs": 36}
 
 PHASE_NUM = {name: n for n, name in db.PHASES.items()}
 FLAG_BIT = {name: bit for bit, name in db.GNC_FLAGS.items()}
@@ -253,6 +253,9 @@ class DemoVehicle:
         self.ds_writes += 1
         self.send(db.DS_HK, app_enable_state=1, file_writes=self.ds_writes * 34, passed_pkts=self.cycle * 3,
                   filtered_pkts=self.cycle, filter_tbl_filename=b"/cf/ds_filter_tbl.tbl")
+
+    def cs_hk(self):
+        self.send(db.CS_HK, checksum_state=1, tables_state=1, pass_counter=self.cycle // 36)
 
     def run(self):
         while True:
