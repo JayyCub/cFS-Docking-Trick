@@ -14,7 +14,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=/dev/null
-source "$ROOT/env.sh"
+source "$ROOT/scripts/env.sh"
 CXX="${CXX:-clang++}"
 command -v "$CXX" >/dev/null || { echo "lint_sim: $CXX not found (set CXX)"; exit 2; }
 command -v trick-config >/dev/null || { echo "lint_sim: trick-config not found; check TRICK_HOME"; exit 2; }

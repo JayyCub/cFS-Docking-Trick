@@ -10,7 +10,7 @@
 **
 ** To change gains without recompiling the application:
 **   1. Edit the values below.
-**   2. Rebuild: (inside container) make native_std.install
+**   2. Rebuild: scripts/cfs-dev.sh make (from the repository root)
 **   3. The new gnc_param_tbl.tbl is installed to /cf/ automatically.
 **   4. Restart cFS — the table is loaded from /cf/ at GNC_APP_Init time.
 **

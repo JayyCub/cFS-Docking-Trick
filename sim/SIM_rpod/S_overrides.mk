@@ -1,6 +1,6 @@
 # Build settings for SIM_rpod (Trick + JEOD).
 #
-# Build with sim/build.sh, which sources env.sh and builds against the
+# Build with sim/build.sh, which sources scripts/env.sh and builds against the
 # trickified JEOD library (compiled once, shared by builds). It runs
 # trick-CP TRICKIFIED=1, and switches to a clean build by itself when a
 # header or this file changed (see the note in build.sh).
@@ -8,7 +8,7 @@
 RPOD_ROOT := $(realpath $(CURDIR)/../..)
 
 ifndef JEOD_HOME
-$(error JEOD_HOME is not set: source $(RPOD_ROOT)/env.sh first)
+$(error JEOD_HOME is not set: source $(RPOD_ROOT)/scripts/env.sh first)
 endif
 
 include $(JEOD_HOME)/bin/jeod/generic_S_overrides.mk

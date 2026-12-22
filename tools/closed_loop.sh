@@ -21,6 +21,8 @@
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=../scripts/lib.sh
+source "$ROOT/scripts/lib.sh"
 RUN="${1:-RUN_nominal}"
 STOP="${2:-2400}"
 STAMP="${CLOSED_LOOP_STAMP:-$(date +%Y%m%d_%H%M%S)}"
@@ -32,23 +34,19 @@ SIM_LOG="${PREFIX}_sim.log"
 GO_LOG="${PREFIX}_auto_go.log"
 mkdir -p "$LOGS"
 
-# Where the cFS container's cf/ directory (tables, flight recorder files)
-# appears on the host: cfs-dev.sh mounts cFS/ and runs the native_std build.
-CFS_CF_DIR="$ROOT/cFS/build-native_std/exe/cpu1/cf"
-
 SIM_PID=""
 CFS_STARTED=0
 cleanup() {
     [ -n "$SIM_PID" ] && kill "$SIM_PID" 2>/dev/null
     # Only the container this run started: an early exit (no build, Docker
     # down, another sim running) must not stop someone else's cFS.
-    [ "$CFS_STARTED" = 1 ] && docker stop -t 3 cfs-dev >/dev/null 2>&1
+    [ "$CFS_STARTED" = 1 ] && cfs_stop 3
 }
 trap cleanup EXIT
 
 # shellcheck source=/dev/null
-source "$ROOT/env.sh"
-SIM_DIR="$ROOT/sim/SIM_rpod"
+source "$ROOT/scripts/env.sh"
+SIM_DIR="$RPOD_SIM_DIR"
 if [ "${CLOSED_LOOP_SKIP_BUILD:-0}" != 1 ]; then
     "$ROOT/sim/build.sh" >"$BUILD_LOG" 2>&1 || {
         echo "closed_loop: the sim did not build (see $BUILD_LOG)"
@@ -56,7 +54,7 @@ if [ "${CLOSED_LOOP_SKIP_BUILD:-0}" != 1 ]; then
         exit 3
     }
 fi
-EXE="$(ls "$SIM_DIR"/S_main_*.exe 2>/dev/null | head -1)"
+EXE="$(sim_exe)"
 [ -x "$EXE" ] || { echo "closed_loop: no sim executable; build it with sim/build.sh"; exit 3; }
 
 docker info >/dev/null 2>&1 || { echo "closed_loop: Docker is not running"; exit 3; }
@@ -66,22 +64,23 @@ docker info >/dev/null 2>&1 || { echo "closed_loop: Docker is not running"; exit
 # other checkouts' sims.
 pkill -f "^${EXE} " 2>/dev/null && sleep 1
 # Any other sim (an interactive run, another checkout) holds them too: refuse,
-# as run-mac.sh does, rather than kill someone else's run.
-if pgrep -f "^[^ ]*S_main_[^ ]*[.]exe( |$)" >/dev/null 2>&1; then
+# as run.sh does, rather than kill someone else's run.
+if sim_running; then
     echo "closed_loop: another Trick sim is running (it holds the SimLink / variable-server ports); stop it first"
     pgrep -fl "^[^ ]*S_main_[^ ]*[.]exe( |$)"
     exit 3
 fi
 CFS_STARTED=1
-docker rm -f cfs-dev >/dev/null 2>&1
-rm -f "$CFS_CF_DIR"/fdr_*.dat
-"$ROOT/cfs-dev.sh" bash -c 'cd build-native_std/exe/cpu1 && exec ./core-cpu1' </dev/null >"$CFS_LOG" 2>&1 &
-
-for _ in $(seq 1 90); do
-    grep -q 'Set LC state command: new state = 1' "$CFS_LOG" 2>/dev/null && break
+rm -f "$RPOD_CFS_CF_DIR"/fdr_*.dat
+# Builds the flight software first if anything changed (a no-op otherwise).
+cfs_start "$CFS_LOG"
+start=$SECONDS
+until cfs_ready "$CFS_LOG"; do
+    if [ $((SECONDS - start)) -ge 600 ] || ! kill -0 "$CFS_PID" 2>/dev/null; then
+        echo "closed_loop: cFS did not boot"; tail -20 "$CFS_LOG"; exit 3
+    fi
     sleep 1
 done
-grep -q 'Set LC state command: new state = 1' "$CFS_LOG" || { echo "closed_loop: cFS did not boot"; tail -20 "$CFS_LOG"; exit 3; }
 
 (cd "$SIM_DIR" && RPOD_STOP="$STOP" exec "$EXE" "$RUN/input.py") >"$SIM_LOG" 2>&1 &
 SIM_PID=$!
@@ -103,9 +102,9 @@ fi
 
 # Keep this run's flight recorder files (the next run deletes them). Stop
 # cFS first so the recorder closes its files.
-docker stop -t 3 cfs-dev >/dev/null 2>&1
+cfs_stop 3
 shopt -s nullglob
-FDR=("$CFS_CF_DIR"/fdr_*.dat)
+FDR=("$RPOD_CFS_CF_DIR"/fdr_*.dat)
 if [ ${#FDR[@]} -gt 0 ]; then
     mkdir -p "${PREFIX}_fdr"
     cp "${FDR[@]}" "${PREFIX}_fdr/"

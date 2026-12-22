@@ -41,7 +41,7 @@ case "${1:-}" in
 esac
 
 # shellcheck source=/dev/null
-source "$ROOT/env.sh"
+source "$ROOT/scripts/env.sh"
 cd "$SIM_DIR"
 
 IO="$(find build -name io_S_source.cpp 2>/dev/null | head -1 || true)"
