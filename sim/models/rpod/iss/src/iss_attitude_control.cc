@@ -192,10 +192,8 @@ void IssAttitudeControl::update(const jeod::DynBody & iss, double dt)
     rotvec_from_T(T_T_Tdes, att_err);
 
     /* LVLH angular velocity (orbit rate about the orbit normal), body axes. */
-    double h[3], w_LI_I[3], w_des[3];
-    v_cross(root.composite_body.state.trans.position, root.composite_body.state.trans.velocity, h);
-    const double r2 = v_dot(root.composite_body.state.trans.position, root.composite_body.state.trans.position);
-    v_scale(h, 1.0 / r2, w_LI_I);
+    double w_LI_I[3], w_des[3];
+    lvlh_rate_I(root.composite_body.state.trans.position, root.composite_body.state.trans.velocity, w_LI_I);
     m_xv(T_T_I, w_LI_I, w_des);
 
     const double * w = iss.structure.state.rot.ang_vel_this;

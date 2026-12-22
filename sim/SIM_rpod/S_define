@@ -87,8 +87,13 @@ public:
         ("initialization") orb_elem.update();
         ("initialization") grav_torque.initialize(dyn_body);
 
-        (DYNAMICS, "environment") lvlh.update();
-        (GNC_CYCLE, "environment") orb_elem.update();
+        /* Derived states for Trick View / the variable server only: no model,
+        ** recording or tool reads them at run time (RpodTruth and the ISS
+        ** attitude controller compute their own LVLH; iss.lvlh is needed by
+        ** dragon.lvlh_init only at initialization, above). So they run at the
+        ** display rate rather than every dynamics step. */
+        (TRUTH_RATE, "environment") lvlh.update();
+        (LOW_RATE_ENV, "environment") orb_elem.update();
 
         P_BODY("derivative") aero_drag.aero_drag(dyn_body.composite_body.state.trans.velocity,
                                                  &atmos_state,
@@ -354,7 +359,8 @@ public:
     {
         P1 (DYNAMICS, "scheduled") mech.update(exec_get_sim_time(), DYNAMICS, dragon_body, ring_body, iss_body,
                                                contact_obj.ring_surface.contact_force, contact_obj.contact,
-                                               contact_obj.ring_surface, dyn_manager, mate_attach, ring_attach);
+                                               contact_obj.ring_surface, contact_obj.iss_surface,
+                                               contact_obj.dragon_surface, dyn_manager, mate_attach, ring_attach);
         P1 (DYNAMICS, "scheduled") publish_switches();
         P_DYN("derivative") mech.compute_forces(dragon_body, ring_body, iss_body);
     }

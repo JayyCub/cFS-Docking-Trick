@@ -4,24 +4,18 @@ PURPOSE:
 *******************************************************************************/
 
 #include "../include/chaser_sensors.hh"
+#include "../../common/rpod_body.hh"
 #include "../../common/rpod_math.hh"
 
 #include <algorithm>
 #include <cmath>
 
-/* Valid bits: must match SIMLINK_SENSOR_* in cFS/apps/sim_io/fsw/inc/simlink_icd.h.
-** (The bridge static-asserts the match where it includes both headers.) */
-#define RPOD_SENSOR_IMU      0x01u
-#define RPOD_SENSOR_ST       0x02u
-#define RPOD_SENSOR_RPS      0x04u
-#define RPOD_SENSOR_RPS_POSE 0x08u
-#define RPOD_SENSOR_GPS      0x10u
-#define RPOD_SENSOR_ISS_LINK 0x20u
+/* The cFS ICD header, compiled unchanged (common_types.h comes from
+** rpod/simlink/shim): the valid bits are the SimLink SIMLINK_SENSOR_* bits. */
+#include "simlink_icd.h"
 
 namespace rpod
 {
-
-static const double EARTH_EQ_RADIUS = 6378137.0; // m, WGS-84
 
 ChaserSensors::ChaserSensors()
     : seed(1),
@@ -62,10 +56,14 @@ ChaserSensors::ChaserSensors()
       true_range(0.0),
       true_az(0.0),
       true_el(0.0),
+      last_iss_t(-1.0e30),
       next_iss_bcast(-1.0e30),
       last_gps_t(-1.0e30),
-      last_iss_t(-1.0e30),
-      n01(0.0, 1.0)
+      n_imu(0.0, 1.0),
+      n_st(0.0, 1.0),
+      n_rps(0.0, 1.0),
+      n_gps(0.0, 1.0),
+      n_iss(0.0, 1.0)
 {
     for(int i = 0; i < 3; ++i)
     {
@@ -99,29 +97,31 @@ ChaserSensors::ChaserSensors()
 
 void ChaserSensors::initialize()
 {
-    /* Independent streams per device, so turning one sensor off does not
-    ** change another's noise sequence. */
+    /* Independent streams per device (each engine with its own
+    ** distribution), so a fault, a blind star-tracker head or a change to one
+    ** sensor's draws does not change another's noise sequence. The ISS link
+    ** is seeded through a seed sequence so its stream cannot coincide with an
+    ** integer-seeded device engine of another Monte Carlo seed. */
     rng_imu.seed(seed * 4u + 0u);
     rng_st.seed(seed * 4u + 1u);
     rng_rps.seed(seed * 4u + 2u);
     rng_gps.seed(seed * 4u + 3u);
+    std::seed_seq iss_seq{seed, 4u};
+    rng_iss.seed(iss_seq);
+    n_imu.reset();
+    n_st.reset();
+    n_rps.reset();
+    n_gps.reset();
+    n_iss.reset();
 
-    /* Start the GPS Gauss-Markov processes in steady state. */
+    /* Start the Gauss-Markov processes in steady state. */
     for(int i = 0; i < 3; ++i)
     {
-        gps_common_err[i] = gps_common_sigma * n01(rng_gps);
-        gps_chaser_err[i] = gps_indep_sigma * n01(rng_gps);
-        gps_iss_err[i] = gps_indep_sigma * n01(rng_gps);
-        iss_att_err[i] = iss_att_sigma * n01(rng_gps);
+        gps_common_err[i] = gps_common_sigma * n_gps(rng_gps);
+        gps_chaser_err[i] = gps_indep_sigma * n_gps(rng_gps);
+        gps_iss_err[i] = gps_indep_sigma * n_gps(rng_gps);
+        iss_att_err[i] = iss_att_sigma * n_iss(rng_iss);
     }
-}
-
-/* Inertial position of a point given in a body's structural frame. */
-static void struct_point_inertial(const jeod::DynBody & body, const double p_struct[3], double out_I[3])
-{
-    double d[3];
-    mt_xv(body.structure.state.rot.T_parent_this, p_struct, d);
-    v_add(body.structure.state.trans.position, d, out_I);
 }
 
 void ChaserSensors::accumulate(const jeod::DynBody & chaser, double dt)
@@ -145,7 +145,7 @@ void ChaserSensors::accumulate(const jeod::DynBody & chaser, double dt)
     v_copy(alpha_root, alpha_I);
 
     double imu_I[3], r_I[3];
-    struct_point_inertial(chaser, imu_pos_struct, imu_I);
+    point_position(chaser, imu_pos_struct, imu_I);
     v_sub(imu_I, root.composite_body.state.trans.position, r_I);
 
     double axr[3], wxr[3], wxwxr[3];
@@ -177,13 +177,13 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
     for(int i = 0; i < 3; ++i)
     {
         true_dv_B[i] = dv_accum_B[i];
-        gyro_B[i] = chaser.structure.state.rot.ang_vel_this[i] + gyro_bias[i] + gyro_noise * n01(rng_imu);
-        dv_B[i] = dv_accum_B[i] + accel_bias[i] * cycle_dt + dv_noise * n01(rng_imu);
+        gyro_B[i] = chaser.structure.state.rot.ang_vel_this[i] + gyro_bias[i] + gyro_noise * n_imu(rng_imu);
+        dv_B[i] = dv_accum_B[i] + accel_bias[i] * cycle_dt + dv_noise * n_imu(rng_imu);
         dv_accum_B[i] = 0.0;
     }
     if(!imu_fail)
     {
-        valid |= RPOD_SENSOR_IMU;
+        valid |= SIMLINK_SENSOR_IMU;
     }
 
     /* ---------------- Star tracker ---------------- */
@@ -195,7 +195,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
         v_unit(to_sun, to_sun);
         v_unit(chaser_I, nadir);
         v_scale(nadir, -1.0, nadir);
-        const double earth_ang_radius = std::asin(std::min(1.0, EARTH_EQ_RADIUS / v_mag(chaser_I)));
+        const double earth_ang_radius = std::asin(std::min(1.0, RPOD_R_EARTH_EQ / v_mag(chaser_I)));
 
         st_head_used = -1;
         for(int h = 0; h < RPOD_ST_HEADS; ++h)
@@ -234,9 +234,9 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
             v_cross(tmp, bz, bx);
             v_unit(bx, bx);
             v_cross(bz, bx, by);
-            const double nx = st_noise_cross * n01(rng_st);
-            const double ny = st_noise_cross * n01(rng_st);
-            const double nz = st_noise_roll * n01(rng_st);
+            const double nx = st_noise_cross * n_st(rng_st);
+            const double ny = st_noise_cross * n_st(rng_st);
+            const double nz = st_noise_roll * n_st(rng_st);
             double theta[3];
             for(int i = 0; i < 3; ++i)
             {
@@ -246,15 +246,15 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
             T_from_rotvec(theta, R);
             m_xm(T_I_B, R, T_meas);
             q_from_T(T_meas, st_q_I_B);
-            valid |= RPOD_SENSOR_ST;
+            valid |= SIMLINK_SENSOR_ST;
         }
     }
 
     /* ---------------- LIDAR ---------------- */
     {
         double sensor_I[3], refl_I[3], los_I[3], los_B[3], los_S[3];
-        struct_point_inertial(chaser, rps_pos_struct, sensor_I);
-        struct_point_inertial(iss, reflector_pos_iss, refl_I);
+        point_position(chaser, rps_pos_struct, sensor_I);
+        point_position(iss, reflector_pos_iss, refl_I);
         v_sub(refl_I, sensor_I, los_I);
         m_xv(T_B_I, los_I, los_B);
         mt_xv(rps_T_struct_sensor, los_B, los_S); // T_sensor_struct = T_struct_sensor^T
@@ -267,10 +267,10 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
         if(!rps_fail && range >= rps_range_min && range <= rps_range_max && off_axis <= rps_fov_half)
         {
             const double rs = std::hypot(rps_range_sigma, rps_range_sigma_frac * range);
-            rps_range = range + rs * n01(rng_rps);
-            rps_az = std::atan2(los_S[0], los_S[2]) + rps_angle_sigma * n01(rng_rps);
-            rps_el = std::asin(los_S[1] / range) + rps_angle_sigma * n01(rng_rps);
-            valid |= RPOD_SENSOR_RPS;
+            rps_range = range + rs * n_rps(rng_rps);
+            rps_az = std::atan2(los_S[0], los_S[2]) + rps_angle_sigma * n_rps(rng_rps);
+            rps_el = std::asin(los_S[1] / range) + rps_angle_sigma * n_rps(rng_rps);
+            valid |= SIMLINK_SENSOR_RPS;
 
             if(range <= rps_pose_range)
             {
@@ -280,13 +280,13 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
                 m_xm(T_S_B, T_B_I, A);       // T_S_I
                 mt_xm(T_T_I, target_port_T_iss_port, B); // T_I_TP = T_I_T * T_T_TP
                 m_xm(A, B, T_S_TP);
-                double theta[3] = {rps_pose_sigma * n01(rng_rps), rps_pose_sigma * n01(rng_rps),
-                                   rps_pose_sigma * n01(rng_rps)};
+                double theta[3] = {rps_pose_sigma * n_rps(rng_rps), rps_pose_sigma * n_rps(rng_rps),
+                                   rps_pose_sigma * n_rps(rng_rps)};
                 double R[3][3], T_meas[3][3];
                 T_from_rotvec(theta, R);
                 m_xm(T_S_TP, R, T_meas);
                 q_from_T(T_meas, rps_q_S_TP);
-                valid |= RPOD_SENSOR_RPS_POSE;
+                valid |= SIMLINK_SENSOR_RPS_POSE;
             }
         }
     }
@@ -299,9 +299,16 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
         const double q = std::sqrt(std::max(0.0, 1.0 - phi * phi));
         for(int i = 0; i < 3; ++i)
         {
-            gps_common_err[i] = phi * gps_common_err[i] + q * gps_common_sigma * n01(rng_gps);
-            gps_chaser_err[i] = phi * gps_chaser_err[i] + q * gps_indep_sigma * n01(rng_gps);
-            gps_iss_err[i] = phi * gps_iss_err[i] + q * gps_indep_sigma * n01(rng_gps);
+            gps_common_err[i] = phi * gps_common_err[i] + q * gps_common_sigma * n_gps(rng_gps);
+            gps_chaser_err[i] = phi * gps_chaser_err[i] + q * gps_indep_sigma * n_gps(rng_gps);
+            gps_iss_err[i] = phi * gps_iss_err[i] + q * gps_indep_sigma * n_gps(rng_gps);
+        }
+        /* Drawn whether or not the receiver has a fix, so a GPS fault does not
+        ** shift the GPS error stream (which the ISS broadcast shares). */
+        double vel_noise[3];
+        for(int i = 0; i < 3; ++i)
+        {
+            vel_noise[i] = gps_vel_sigma * n_gps(rng_gps);
         }
         if(!gps_fail)
         {
@@ -309,9 +316,9 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
             for(int i = 0; i < 3; ++i)
             {
                 gps_pos_I[i] = chaser.composite_body.state.trans.position[i] + gps_common_err[i] + gps_chaser_err[i];
-                gps_vel_I[i] = chaser.composite_body.state.trans.velocity[i] + gps_vel_sigma * n01(rng_gps);
+                gps_vel_I[i] = chaser.composite_body.state.trans.velocity[i] + vel_noise[i];
             }
-            valid |= RPOD_SENSOR_GPS;
+            valid |= SIMLINK_SENSOR_GPS;
         }
     }
 
@@ -325,7 +332,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
             for(int i = 0; i < 3; ++i)
             {
                 iss_pos_I[i] = iss.composite_body.state.trans.position[i] + gps_common_err[i] + gps_iss_err[i];
-                iss_vel_I[i] = iss.composite_body.state.trans.velocity[i] + gps_vel_sigma * n01(rng_gps);
+                iss_vel_I[i] = iss.composite_body.state.trans.velocity[i] + gps_vel_sigma * n_iss(rng_iss);
             }
             /* The ISS's attitude knowledge error drifts slowly (its own
             ** estimator), with a little white noise on each broadcast. */
@@ -336,14 +343,14 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
             double T_I_T[3][3], R[3][3], T_meas[3][3], theta[3];
             for(int i = 0; i < 3; ++i)
             {
-                iss_att_err[i] = phi_a * iss_att_err[i] + q_a * iss_att_sigma * n01(rng_gps);
-                theta[i] = iss_att_err[i] + iss_att_white * n01(rng_gps);
+                iss_att_err[i] = phi_a * iss_att_err[i] + q_a * iss_att_sigma * n_iss(rng_iss);
+                theta[i] = iss_att_err[i] + iss_att_white * n_iss(rng_iss);
             }
             m_transpose(T_T_I, T_I_T);
             T_from_rotvec(theta, R);
             m_xm(T_I_T, R, T_meas);
             q_from_T(T_meas, iss_q_I_T);
-            valid |= RPOD_SENSOR_ISS_LINK;
+            valid |= SIMLINK_SENSOR_ISS_LINK;
         }
     }
 }
