@@ -275,7 +275,7 @@ typedef struct
 
     /* CFE_TBL parameter table */
     CFE_TBL_Handle_t        ParamTblHandle;
-    const GNC_ParamTbl_t   *ParamTblPtr;    /* valid after Init; refreshed each wakeup */
+    const GNC_ParamTbl_t   *ParamTblPtr;    /* held only during a control cycle, else NULL */
 } GNC_APP_Data_t;
 
 extern GNC_APP_Data_t GNC_APP_Data;

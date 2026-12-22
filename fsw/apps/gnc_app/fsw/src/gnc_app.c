@@ -301,8 +301,13 @@ CFE_Status_t GNC_APP_Init(void)
     ** and the last good table stays active.
     **
     ** CFE_TBL_Load fills the buffer from the compiled binary installed to /cf/.
-    ** CFE_TBL_GetAddress hands us a pointer to the live buffer — this pointer
-    ** remains valid until the next CFE_TBL_Manage call that swaps in a new image.
+    ** GNC holds the table address only for the length of one control cycle
+    ** (GNC_APP_ProcessNavSolution) and calls CFE_TBL_Manage from the 1 Hz HK
+    ** wakeup, so a new image can only be activated between cycles, never
+    ** while the control law is reading it. The GetAddress/ReleaseAddress pair
+    ** here checks the table is usable before reporting a good init, and
+    ** consumes the "updated" status of the initial load so the first cycle
+    ** does not report a table update.
     */
     status = CFE_TBL_Register(&GNC_APP_Data.ParamTblHandle,
                                GNC_APP_PARAM_TBL_NAME,
@@ -335,6 +340,8 @@ CFE_Status_t GNC_APP_Init(void)
                           "GNC_APP: CFE_TBL_GetAddress failed, RC=0x%08lX", (unsigned long)status);
         return status;
     }
+    CFE_TBL_ReleaseAddress(GNC_APP_Data.ParamTblHandle);
+    GNC_APP_Data.ParamTblPtr = NULL;
 
     CFE_EVS_SendEvent(GNC_APP_INIT_INF_EID, CFE_EVS_EventType_INFORMATION,
                       "GNC_APP initialized (lock-step on NAV_SOLUTION). "
@@ -1247,6 +1254,45 @@ static void GNC_APP_BuildInput(const NAV_SolutionMsg_t *Msg, GNC_APP_Input_t *in
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
+/* Parameter-table access                                                    */
+/*                                                                           */
+/* The address is held only while it is being read: AcquireParams at the     */
+/* start of a control cycle (or for one ground command), ReleaseParams at    */
+/* the end. CFE_TBL_Manage runs from the HK wakeup, between cycles, so the   */
+/* table service can swap in a new image without the control law ever       */
+/* seeing half of one. AcquireParams reports an activated update once, and  */
+/* returns NULL (with an error event) if the table cannot be read.           */
+/*                                                                           */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static const GNC_ParamTbl_t *GNC_APP_AcquireParams(void)
+{
+    const GNC_ParamTbl_t *p  = NULL;
+    CFE_Status_t          st = CFE_TBL_GetAddress((void **)&p, GNC_APP_Data.ParamTblHandle);
+
+    if (st == CFE_TBL_INFO_UPDATED)
+    {
+        CFE_EVS_SendEvent(GNC_APP_TBL_UPD_INF_EID, CFE_EVS_EventType_INFORMATION,
+                          "GNC_APP: parameter table updated — new gains active");
+    }
+    else if (st != CFE_SUCCESS)
+    {
+        CFE_EVS_SendEvent(GNC_APP_TBL_ERR_EID, CFE_EVS_EventType_ERROR,
+                          "GNC_APP: CFE_TBL_GetAddress RC=0x%08lX — parameter table unavailable",
+                          (unsigned long)st);
+        return NULL;
+    }
+    return p;
+}
+
+static void GNC_APP_ReleaseParams(void)
+{
+    CFE_TBL_ReleaseAddress(GNC_APP_Data.ParamTblHandle);
+}
+
+static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg);
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                           */
 /* GNC_APP_ProcessNavSolution — one lock-step control cycle                  */
 /*                                                                           */
 /* Runs once per NAV_SOLUTION (NAV runs once per SIM_STATE). The sim is      */
@@ -1260,50 +1306,37 @@ static void GNC_APP_BuildInput(const NAV_SolutionMsg_t *Msg, GNC_APP_Input_t *in
 /* (GNC_APP_SendHk) — it must keep going when no SIM_STATE arrives at all,   */
 /* since its TlmStaleSec is what LC watches for sim-link loss.               */
 /*                                                                           */
+/* The parameter table is held for exactly this cycle. If it cannot be read, */
+/* GNC answers with a coast so the lock-step isn't left waiting.             */
+/*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
+{
+    GNC_APP_Data.HkTlm.CycleCount++;
+
+    GNC_APP_Data.ParamTblPtr = GNC_APP_AcquireParams();
+    if (GNC_APP_Data.ParamTblPtr == NULL)
+    {
+        GNC_Control_t coast = {0};
+        GNC_APP_PublishCommand(&coast, Msg->Seq);
+        GNC_APP_Data.PrevBurnValid = false;
+        return;
+    }
+
+    GNC_APP_ControlCycle(Msg);
+
+    GNC_APP_ReleaseParams();
+    GNC_APP_Data.ParamTblPtr = NULL;
+}
+
+/* Body of the control cycle; GNC_APP_Data.ParamTblPtr is valid throughout */
+static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
 {
     static const char *const PHASE_NAMES[] = {"IDLE", "LAT_CORR", "APPROACH", "DOCKED", "HOLD", "MANUAL", "DEPART"};
 
     GNC_APP_Input_t tlm;
     GNC_Control_t   ctrl = {0};
     float           dt   = Msg->CycleDt_s;
-
-    GNC_APP_Data.HkTlm.CycleCount++;
-
-    /*
-    ** Manage the parameter table.
-    **
-    ** CFE_TBL_Manage must be called periodically so the table service can process
-    ** any pending requests from the ground (validate, activate, dump).  Without it,
-    ** uplinked table images would queue but never get applied.
-    **
-    ** After Manage, re-acquire the pointer: if a new image was activated, the old
-    ** pointer is stale and GetAddress returns CFE_TBL_INFO_UPDATED with the new one.
-    */
-    CFE_TBL_Manage(GNC_APP_Data.ParamTblHandle);
-    {
-        const GNC_ParamTbl_t *new_ptr = NULL;
-        CFE_Status_t          tbl_st  = CFE_TBL_GetAddress((void **)&new_ptr,
-                                                             GNC_APP_Data.ParamTblHandle);
-        if (tbl_st == CFE_TBL_INFO_UPDATED)
-        {
-            GNC_APP_Data.ParamTblPtr = new_ptr;
-            CFE_EVS_SendEvent(GNC_APP_TBL_UPD_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "GNC_APP: parameter table updated — new gains active");
-        }
-        else if (tbl_st == CFE_SUCCESS)
-        {
-            GNC_APP_Data.ParamTblPtr = new_ptr;
-        }
-        else
-        {
-            /* Keep the last valid pointer and log the error; do not abort the cycle */
-            CFE_EVS_SendEvent(GNC_APP_TBL_ERR_EID, CFE_EVS_EventType_ERROR,
-                              "GNC_APP: CFE_TBL_GetAddress RC=0x%08lX — using stale params",
-                              (unsigned long)tbl_st);
-        }
-    }
 
     /*
     ** Reject a nonsensical cycle length — it feeds the CW feedforward directly.
@@ -1497,6 +1530,10 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void GNC_APP_SendHk(void)
 {
+    /* Table housekeeping between cycles: process pending ground requests
+    ** (load, validate, activate, dump). No table address is held here. */
+    CFE_TBL_Manage(GNC_APP_Data.ParamTblHandle);
+
     if (GNC_APP_Data.HaveTlm && !GNC_APP_Data.TlmSinceLastHk && GNC_APP_Data.HkTlm.TlmStaleSec < 0xFFFFFFFFu)
         GNC_APP_Data.HkTlm.TlmStaleSec++;
     GNC_APP_Data.TlmSinceLastHk = false;
@@ -1676,10 +1713,23 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
                 GNC_APP_Data.CamDv_ms      = 0.0f;
                 GNC_APP_Data.CamCycles     = 0;
                 GNC_APP_Data.CamLastCmd_ms = 0.0f;
-                CFE_EVS_SendEvent(GNC_APP_ABORT_INF_EID, CFE_EVS_EventType_CRITICAL,
-                                  "GNC_APP: *** ABORT *** collision-avoidance manoeuvre: retreat %.2f m/s, "
-                                  "then coast — send GO to resume",
-                                  (double)GNC_APP_Data.ParamTblPtr->CamDeltaV_ms);
+                {
+                    const GNC_ParamTbl_t *p = GNC_APP_AcquireParams();
+                    if (p != NULL)
+                    {
+                        CFE_EVS_SendEvent(GNC_APP_ABORT_INF_EID, CFE_EVS_EventType_CRITICAL,
+                                          "GNC_APP: *** ABORT *** collision-avoidance manoeuvre: retreat %.2f m/s, "
+                                          "then coast — send GO to resume",
+                                          (double)p->CamDeltaV_ms);
+                        GNC_APP_ReleaseParams();
+                    }
+                    else
+                    {
+                        CFE_EVS_SendEvent(GNC_APP_ABORT_INF_EID, CFE_EVS_EventType_CRITICAL,
+                                          "GNC_APP: *** ABORT *** collision-avoidance manoeuvre, "
+                                          "then coast — send GO to resume");
+                    }
+                }
             }
             GNC_APP_Data.HkTlm.Phase = (uint8)GNC_APP_Data.Phase;
             break;
