@@ -36,6 +36,11 @@ class Config(unittest.TestCase):
         c = self.parse(["--http-port", "9100", "--ci-addr", "10.0.0.6:1300", "--no-tlm-enable"], env)
         self.assertEqual((c.http_port, c.ci_host, c.ci_port, c.tlm_enable), (9100, "10.0.0.6", 1300, False))
 
+    def test_demo(self):
+        c = self.parse(["--demo"], {"RPOD_HTTP_PORT": "9000"})
+        self.assertEqual((c.demo, c.http_port, c.tlm_enable), (True, cs.DEMO_HTTP_PORT, False))
+        self.assertEqual(self.parse(["--demo", "--http-port", "8097"]).http_port, 8097)
+
     def test_bad_ci_addr(self):
         with mock.patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit):
             self.parse(["--ci-addr", "host:port"])

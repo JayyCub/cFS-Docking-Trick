@@ -10,6 +10,7 @@ CI_LAB through /cmd. Every GNC STATE packet is also written to
 run_logs/gnc_state_<time>.csv.
 
 Run: python3 ground/console_server.py [--help]
+     python3 ground/console_server.py --demo    (no cFS or sim needed: scripted telemetry)
 """
 
 import argparse
@@ -19,6 +20,7 @@ import json
 import os
 import socket
 import sys
+import textwrap
 import threading
 import time
 import traceback
@@ -36,6 +38,7 @@ import viewer_bridge
 # ---------------------------------------------------------------------------
 
 MAX_POST_BYTES = 4096
+DEMO_HTTP_PORT = 8081
 
 
 @dataclass
@@ -47,6 +50,7 @@ class Config:
     ci_port: int = db.CI_LAB_PORT
     tlm_dest: str | None = None      # None: db.resolve_tlm_dest() picks
     tlm_enable: bool = True          # send TO_LAB OUTPUT_ENABLE at startup
+    demo: bool = False               # scripted telemetry (demo_tlm.py); nothing on the network
 
 
 CFG = Config()
@@ -63,12 +67,18 @@ def parse_args(argv=None) -> Config:
     env = os.environ.get
     ap = argparse.ArgumentParser(
         description="RPOD ground console: TO_LAB telemetry in, CI_LAB commands out, browser pages on HTTP.",
-        epilog="Each option's environment variable is read first; the option wins.")
+        epilog="Each option's environment variable is read first; the option wins.\n\n" + textwrap.fill(
+               "--demo serves the console with a scripted, looping 30 s approach built as real packets "
+               "(ground/demo_tlm.py) and fed through the same decoders, for working on the pages without "
+               "cFS or the simulation. It opens no telemetry socket, sends nothing to CI_LAB (commands go "
+               "to a pretend vehicle that counts them), does not connect the 3D view to Trick, and writes "
+               "nothing to run_logs. Default HTTP port 8081 in demo, so it can run beside a real console.", 78),
+        formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default=env("RPOD_HTTP_HOST", Config.http_host),
                     help="address the HTTP server binds (RPOD_HTTP_HOST; default %(default)s, this machine "
                          "only; 0.0.0.0 serves every interface: anyone who can reach it can command the vehicle)")
-    ap.add_argument("--http-port", type=int, default=int(env("RPOD_HTTP_PORT", Config.http_port)),
-                    help="HTTP port (RPOD_HTTP_PORT; default %(default)s)")
+    ap.add_argument("--http-port", type=int, default=None,
+                    help=f"HTTP port (RPOD_HTTP_PORT; default {Config.http_port}, {DEMO_HTTP_PORT} with --demo)")
     ap.add_argument("--tlm-port", type=int, default=int(env("RPOD_TLM_PORT", Config.tlm_port)),
                     help="UDP port TO_LAB telemetry arrives on (RPOD_TLM_PORT; default %(default)s)")
     ap.add_argument("--ci-addr", default=env("RPOD_CI_ADDR", f"{Config.ci_host}:{Config.ci_port}"),
@@ -78,14 +88,17 @@ def parse_args(argv=None) -> Config:
                          f"{db.TLM_DEST_HOST} if it resolves, else {db.TLM_DEST_FALLBACK})")
     ap.add_argument("--no-tlm-enable", action="store_true",
                     help="don't send TO_LAB OUTPUT_ENABLE at startup")
+    ap.add_argument("--demo", action="store_true", help="scripted telemetry, nothing on the network (below)")
     a = ap.parse_args(argv)
+    if a.http_port is None:
+        a.http_port = DEMO_HTTP_PORT if a.demo else int(env("RPOD_HTTP_PORT", Config.http_port))
     try:
         ci_host, ci_port = _host_port(a.ci_addr, db.CI_LAB_PORT)
     except ValueError:
         ap.error(f"--ci-addr {a.ci_addr!r}: expected host[:port]")
     return Config(http_host=a.host, http_port=a.http_port, tlm_port=a.tlm_port,
                   ci_host=ci_host, ci_port=ci_port, tlm_dest=a.tlm_dest or None,
-                  tlm_enable=not a.no_tlm_enable)
+                  tlm_enable=not a.no_tlm_enable and not a.demo, demo=a.demo)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUN_LOG_DIR = REPO_ROOT / "run_logs"
@@ -225,6 +238,7 @@ class StateRecorder:
 
 
 _recorder = StateRecorder()
+RECORD_STATE = True     # off in --demo
 
 
 # Subsystem housekeeping: each becomes one object in the console state,
@@ -378,7 +392,8 @@ def _on_gnc_state(data: bytes):
     st = _decode_gnc_state(data)
     if st is None:
         return False
-    _recorder.write(st)
+    if RECORD_STATE:
+        _recorder.write(st)
     _publish_gnc(_stamp(_state_view(st)))
     return True
 
@@ -449,7 +464,7 @@ def _count_error(mid: int, data: bytes, why: str):
         n = _rx_stats["decode_errors"].get(key, 0) + 1
         _rx_stats["decode_errors"][key] = n
     if n == 1 or n % ERROR_LOG_EVERY == 0:
-        print(f"[UDP] MID {key} len={len(data)} dropped: {why} ({n} so far)", flush=True)
+        print(f"[TLM] MID {key} len={len(data)} dropped: {why} ({n} so far)", flush=True)
 
 
 def rx_stats() -> dict:
@@ -470,7 +485,7 @@ def handle_packet(data: bytes):
 
     if mid not in _seen_mids:
         _seen_mids.add(mid)
-        print(f"[UDP] first MID seen: 0x{mid:04X} (len={len(data)})")
+        print(f"[TLM] first MID seen: 0x{mid:04X} (len={len(data)})", flush=True)
 
     handler = _HANDLERS.get(mid)
     if handler is None:
@@ -535,11 +550,17 @@ _COUNTER_SOURCES = {
 }
 
 
+_demo_uplink = None     # --demo: the pretend vehicle's uplink() instead of CI_LAB
+
+
 def send_cmd(cmd: db.Command, arg=None) -> tuple[str, int]:
     """Send one dictionary command to CI_LAB: (status, verification id)."""
     pkt = cmd.build(arg)
     try:
-        _cmd_sock.sendto(pkt, (CFG.ci_host, CFG.ci_port))
+        if _demo_uplink is not None:
+            _demo_uplink(pkt)
+        else:
+            _cmd_sock.sendto(pkt, (CFG.ci_host, CFG.ci_port))
         status = "OK"
     except OSError as e:
         status = f"ERROR: {e}"
@@ -760,6 +781,11 @@ def _check_port_free(host: str, port: int):
 
 def print_config(cfg: Config):
     local = _is_loopback(cfg.http_host)
+    if cfg.demo:
+        print(f"[CFG] DEMO      http://localhost:{cfg.http_port}/  scripted telemetry (demo_tlm.py): "
+              "no telemetry socket, nothing sent to CI_LAB, no Trick connection, nothing written to run_logs",
+              flush=True)
+        return
     try:
         dest, how = db.resolve_tlm_dest(cfg.tlm_dest)
     except ValueError as e:
@@ -775,10 +801,30 @@ def print_config(cfg: Config):
     print(f"[CFG] run logs  {RUN_LOG_DIR}", flush=True)
 
 
+def main_demo():
+    global RECORD_STATE, _demo_uplink
+    try:
+        _check_port_free(CFG.http_host, CFG.http_port)
+        server = ConsoleHTTPServer((CFG.http_host, CFG.http_port), ConsoleHandler)
+    except OSError as e:
+        sys.exit(f"[HTTP] cannot serve on TCP {CFG.http_host}:{CFG.http_port}: {e}")
+    import demo_tlm
+    RECORD_STATE = False
+    _demo_uplink = demo_tlm.start(handle_packet).uplink
+    threading.Thread(target=_verify_timeouts, daemon=True, name="cmd-verify").start()
+    print("[HTTP] Press Ctrl-C to stop", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[HTTP] Shutting down.")
+
+
 def main(argv=None):
     global CFG
     CFG = parse_args(argv)
     print_config(CFG)
+    if CFG.demo:
+        return main_demo()
 
     # Bind both ports before anything starts: a console that cannot hear
     # telemetry must not come up looking healthy.
