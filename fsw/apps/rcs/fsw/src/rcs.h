@@ -21,6 +21,7 @@
 #include "rcs_msg.h"
 #include "rcs_tbl.h"
 #include "rcs_eventids.h"
+#include "rcs_version.h"
 #include "sim_io_msgids.h"
 #include "sim_io_msg.h"
 

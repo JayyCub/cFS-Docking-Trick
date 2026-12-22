@@ -82,7 +82,8 @@ static void RCS_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
     {
         case RCS_NOOP_CC:
             RCS_Data.HkTlm.CmdCount++;
-            CFE_EVS_SendEvent(RCS_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION, "RCS: NOOP");
+            CFE_EVS_SendEvent(RCS_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION, "RCS: NOOP (ver %d.%d.%d)",
+                              RCS_MAJOR_VERSION, RCS_MINOR_VERSION, RCS_REVISION);
             break;
 
         case RCS_RESET_COUNTERS_CC:

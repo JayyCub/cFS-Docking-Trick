@@ -21,6 +21,7 @@
 #include "nav_msg.h"
 #include "nav_tbl.h"
 #include "nav_eventids.h"
+#include "nav_version.h"
 #include "nav_filter.h"
 #include "sim_io_msgids.h"
 #include "sim_io_msg.h"

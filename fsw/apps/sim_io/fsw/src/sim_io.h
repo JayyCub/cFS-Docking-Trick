@@ -23,6 +23,7 @@
 #include "sim_io_msg.h"
 #include "sim_io_tbl.h"
 #include "sim_io_eventids.h"
+#include "sim_io_version.h"
 
 #define SIM_IO_PIPE_NAME  "SIM_IO_PIPE"
 #define SIM_IO_PIPE_DEPTH 16
