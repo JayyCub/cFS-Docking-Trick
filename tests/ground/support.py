@@ -73,7 +73,8 @@ def struct_format(path, name, consts=None, types=None):
             raise KeyError(f"{name}: unknown member type {ctype}")
         n = 1
         if dim:
-            n = eval(dim, {"__builtins__": {}}, consts)   # simple integer expressions of macros
+            # simple integer expressions of macros, with C's integer division
+            n = eval(dim.replace("/", "//"), {"__builtins__": {}}, consts)
         code = types[ctype]
         fmt += (f"{n}s" if code == "s" else (f"{n}{code}" if n > 1 else code))
     return fmt

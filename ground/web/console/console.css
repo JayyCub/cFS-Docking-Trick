@@ -217,6 +217,12 @@ body.stale #tiles { opacity: 0.55; filter: saturate(0.4); }
 .tile-bar i { display: block; height: 100%; width: 0; background: var(--sev); border-radius: 2px; transition: width .2s linear; }
 .tile-bar b { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--ink-2); }
 
+/* Thruster strip: one cell per thruster, lit when commanded open last cycle */
+.tile-strip { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; margin-top: 5px; }
+.tile-strip i { font-style: normal; font-size: 9px; line-height: 13px; text-align: center; color: var(--ink-3);
+  background: var(--canvas); border-radius: 2px; font-variant-numeric: tabular-nums; }
+.tile-strip i.on { color: var(--canvas); background: var(--cyan); font-weight: 600; }
+
 .tile.flag { flex-direction: row; align-items: center; gap: 8px; min-height: 34px; padding: 5px 9px; }
 .tile.flag .tile-head { flex: 1; }
 .tile.flag .tile-value { margin-top: 0; }

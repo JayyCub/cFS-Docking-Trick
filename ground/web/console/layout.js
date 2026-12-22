@@ -12,6 +12,11 @@ export const STATE = 'GNC STATE packet, every GNC cycle';
 export const HK    = 'GNC HK packet, 1 Hz';
 export const LC    = 'LC HK packet';
 export const NAV   = 'NAV HK packet, 1 Hz';
+export const SIMIO = 'SIM_IO HK packet, 1 Hz';
+export const RCS   = 'RCS HK packet, 1 Hz';
+export const SC    = 'SC HK packet, every 6.2 s';
+export const HS    = 'HS HK packet, every 6 s';
+export const DS    = 'DS HK packet, every 6.8 s';
 
 export const FLAGS = [
   ['LINK_UP', 'Link Up', 'At least one SIM_STATE has been received since start.'],
@@ -139,6 +144,59 @@ export const LAYOUT = [
       { id: 'badread', label: 'Bad Readings', tip: { d: 'Sensor readings rejected as bad.', src: NAV, th: 'Yellow: any rejected.' } },
     ],
   ]},
+  { title: 'Thrusters & Sim Link', rows: [
+    [
+      { id: 'rcsfire', label: 'Thrusters Firing', wordy: true, strip: 16,
+        tip: { d: 'Thrusters RCS commanded open on the last cycle (LastFiredMask), numbered as in rcs_thr_tbl.c: ' +
+                  'T00–T03 the forward cluster, T04–T15 the side pods.', src: RCS } },
+      { id: 'rcssat', label: 'Saturated Requests',
+        tip: { d: 'Impulse requests RCS had to scale down to fit the longest on-time a cycle allows (MaxOnTime_s).', src: RCS,
+               th: 'Yellow: the count rose since the last packet.' } },
+      { id: 'rcsmin', label: 'Min-Impulse Drops / Rounds', wordy: true,
+        tip: { d: 'Thruster pulses below the minimum impulse bit: dropped (too small to fire) and rounded up to it.', src: RCS } },
+      { id: 'rcsres', label: 'Allocation Residual',
+        tip: { d: 'Size of request minus achieved impulse in the last solve. Mixed N·s and N·m·s units: watch its trend, not its value.', src: RCS } },
+      { id: 'rcson', label: 'Longest On-Time', unit: 'ms', tip: { d: 'Longest thruster on-time commanded in the last cycle.', src: RCS } },
+    ],
+    [
+      { id: 'siorx', label: 'SimLink Frames Rx', sub: 'SIM_STATE frames published',
+        tip: { d: 'Valid SIM_STATE frames SIM_IO received from the simulator and published.', src: SIMIO } },
+      { id: 'siobad', label: 'Bad Frames', sub: 'framing / CRC',
+        tip: { d: 'Frames SIM_IO rejected: sync, version, type or length, and CRC failures.', src: SIMIO, th: 'Yellow: any.' } },
+      { id: 'siogap', label: 'Sequence Gaps',
+        tip: { d: 'Frames that skipped one or more sequence numbers, and sequence restarts (the sim went back to the start).', src: SIMIO,
+               th: 'Yellow: any gap.' } },
+      { id: 'siotx', label: 'Thruster Cmds Tx',
+        tip: { d: 'THRUSTER_CMD frames SIM_IO sent back to the simulator, and send errors.', src: SIMIO, th: 'Red: any send error.' } },
+      { id: 'siostale', label: 'Late Answers',
+        tip: { d: 'Thruster commands that answered an older SIM_STATE than the newest one: the flight software fell behind the lock-step.', src: SIMIO,
+               th: 'Yellow: any.' } },
+    ],
+  ]},
+  { title: 'Onboard Services', rows: [
+    [
+      { id: 'scfdir', label: 'FDIR Sequences', wordy: true,
+        tip: { d: 'Whether the stored command sequences LC starts on a fault (RTS 2 ABORT, 3 HOLD, 4 re-arm) are enabled. ' +
+                  'SC loads every RTS disabled; the power-on RTS 1 enables them.', src: SC,
+               th: 'Green: all enabled. Red: one is disabled, so its actionpoint would fire into nothing.' } },
+      { id: 'scrts', label: 'RTS Running', wordy: true,
+        tip: { d: 'Stored sequences executing now, and how many have been started.', src: SC, th: 'Yellow: a sequence is running.' } },
+      { id: 'scerr', label: 'Sequence Errors', sub: 'start / command',
+        tip: { d: 'RTS starts SC refused, and commands inside sequences that failed.', src: SC, th: 'Red: any.' } },
+      { id: 'hsapps', label: 'Apps Alive', wordy: true,
+        tip: { d: 'Mission apps HS watches (hs_amt.c). HS clears an app\'s bit when its execution counter stops for 10 cycles and sends an event.', src: HS,
+               th: 'Green: all counting. Red: HS declared one hung.' } },
+      { id: 'hscpu', label: 'CPU Load', unit: '%',
+        tip: { d: 'HS average CPU utilisation, with the peak in the line below. --- where the platform does not measure it.', src: HS } },
+      { id: 'hsreset', label: 'HS Resets', sub: 'performed / allowed',
+        tip: { d: 'Processor resets HS has performed, against the limit it may perform.', src: HS, th: 'Yellow: any.' } },
+      { id: 'dsrec', label: 'Flight Recorder', wordy: true,
+        tip: { d: 'DS state and the files written (fdr_gnc, fdr_evs; tools/fdr_decode.py reads them).', src: DS,
+               th: 'Green: enabled. Yellow: disabled. Red: a write error.' } },
+      { id: 'dspkts', label: 'Packets Recorded', sub: 'passed the filter',
+        tip: { d: 'Packets DS wrote, with the filtered and ignored counts below.', src: DS } },
+    ],
+  ]},
 ];
 
 function attTip(axis) {
@@ -214,4 +272,25 @@ export const PLAIN = {
   lidarnone: 'How many times no laser distance reading was available.',
   inits: 'How many times the navigation software has started its position estimate from scratch.',
   badread: 'How many sensor readings have been discarded as bad.',
+  navlvlh: 'Whether the spacecraft knows where the space station is in its orbit, which it needs to steer relative to it.',
+
+  rcsfire: 'Which of the sixteen small steering rockets fired on the last step.',
+  rcssat: 'How many times the steering rockets were asked for more push than they can give in one step.',
+  rcsmin: 'How many rocket pulses were too short to fire, and how many were stretched to the shortest possible pulse.',
+  rcsres: 'How far the rocket firing fell short of what guidance asked for, on the last step.',
+  rcson: 'The longest any rocket was fired on the last step.',
+  siorx: 'How many updates the flight computer has received from the simulator over the network link.',
+  siobad: 'How many updates from the simulator arrived damaged and were thrown away.',
+  siogap: 'How many times updates from the simulator went missing in between.',
+  siotx: 'How many thruster commands the flight computer has sent back to the simulator.',
+  siostale: 'How many times the flight computer answered an update that was already out of date.',
+
+  scfdir: 'Whether the automatic emergency responses are switched on and ready to run.',
+  scrts: 'Which stored command sequences, such as an abort, are running right now.',
+  scerr: 'How many times a stored command sequence failed to start or a command inside one failed.',
+  hsapps: 'Whether every flight software program is still running normally.',
+  hscpu: 'How busy the flight computer is.',
+  hsreset: 'How many times the health monitor has restarted the flight computer.',
+  dsrec: 'Whether the onboard data recorder is on and writing its files without errors.',
+  dspkts: 'How many messages the onboard data recorder has saved.',
 };

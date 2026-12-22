@@ -49,7 +49,8 @@ class MessageIds(unittest.TestCase):
         self.assertEqual(d["RPOD_CPU1_CMD_MID_BASE"], 0x1800)
         self.assertEqual(d["RPOD_CPU1_TLM_MID_BASE"], 0x0800)
 
-    @needs(APPS / "sc" / "fsw", APPS / "lc" / "fsw", APPS / "to_lab" / "fsw", FSW / "cfe" / "modules")
+    @needs(APPS / "sc" / "fsw", APPS / "lc" / "fsw", APPS / "to_lab" / "fsw", APPS / "hs" / "fsw",
+           APPS / "ds" / "fsw", FSW / "cfe" / "modules")
     def test_nasa_app_topics(self):
         cases = [
             (APPS / "sc" / "fsw" / "inc" / "sc_topicids.h", "DEFAULT_CFE_MISSION_SC_CMD_TOPICID", db.SC_CMD_MID),
@@ -60,6 +61,13 @@ class MessageIds(unittest.TestCase):
              "DEFAULT_CFE_MISSION_EVS_CMD_TOPICID", db.CFE_EVS_CMD_MID),
             (FSW / "cfe" / "modules" / "evs" / "fsw" / "inc" / "cfe_evs_topicids.h",
              "DEFAULT_CFE_MISSION_EVS_LONG_EVENT_MSG_TOPICID", db.CFE_EVS_LONG_EVENT_MID),
+            (FSW / "cfe" / "modules" / "evs" / "fsw" / "inc" / "cfe_evs_topicids.h",
+             "DEFAULT_CFE_MISSION_EVS_HK_TLM_TOPICID", db.CFE_EVS_HK_TLM_MID),
+            (APPS / "to_lab" / "fsw" / "inc" / "to_lab_topicids.h", "DEFAULT_TO_LAB_MISSION_HK_TLM_TOPICID",
+             db.TO_LAB_HK_TLM_MID),
+            (APPS / "sc" / "fsw" / "inc" / "sc_topicids.h", "DEFAULT_CFE_MISSION_SC_HK_TLM_TOPICID", db.SC_HK_TLM_MID),
+            (APPS / "hs" / "fsw" / "inc" / "hs_topicids.h", "DEFAULT_CFE_MISSION_HS_HK_TLM_TOPICID", db.HS_HK_TLM_MID),
+            (APPS / "ds" / "fsw" / "inc" / "ds_topicids.h", "DEFAULT_CFE_MISSION_DS_HK_TLM_TOPICID", db.DS_HK_TLM_MID),
         ]
         for path, name, mid in cases:
             with self.subTest(name):
@@ -182,6 +190,57 @@ class PacketLayouts(unittest.TestCase):
             with self.subTest(ctype):
                 fmt = struct_format(path, ctype, consts)
                 self.assertTrue(same_layout(fmt, pkt.struct.format), f"{ctype}: C {fmt} vs ground {pkt.struct.format}")
+
+    def test_mission_hk_layouts(self):
+        cases = [(SIM_IO_INC / "sim_io_msg.h", "SIM_IO_HkTlm_t", db.SIM_IO_HK),
+                 (RCS_INC / "rcs_msg.h", "RCS_HkTlm_t", db.RCS_HK)]
+        for path, ctype, pkt in cases:
+            with self.subTest(ctype):
+                fmt = struct_format(path, ctype)
+                self.assertTrue(same_layout(fmt, pkt.struct.format), f"{ctype}: C {fmt} vs ground {pkt.struct.format}")
+
+    @needs(APPS / "sc" / "fsw", APPS / "hs" / "fsw", APPS / "ds" / "fsw", APPS / "to_lab" / "fsw",
+           FSW / "cfe" / "modules")
+    def test_nasa_hk_layouts(self):
+        """SC, HS and DS housekeeping payloads with this mission's sizing."""
+        sc_cfg = defines(APPS / "sc" / "fsw" / "inc" / "sc_interface_cfg.h")
+        hs_cfg = defines(APPS / "hs" / "fsw" / "inc" / "hs_interface_cfg.h")
+        hs_msg = defines(APPS / "hs" / "config" / "default_hs_msg.h")
+        api = defines(FSW / "cfe" / "modules" / "core_api" / "fsw" / "inc" / "cfe_core_api_interface_cfg.h")
+        self.assertEqual(sc_cfg["DEFAULT_SC_INTERFACE_NUMBER_OF_RTS"], db.SC_NUMBER_OF_RTS)
+        self.assertEqual(hs_cfg["DEFAULT_HS_MAX_EXEC_CNT_SLOTS"], db.HS_MAX_EXEC_CNT_SLOTS)
+        sc_types = {t: "uint8" for t in ("SC_AtsId_Enum_t", "SC_Status_Enum_t", "SC_AtsCont_Enum_t")}
+        sc_types.update({t: "uint16" for t in ("SC_RtsNum_t", "SC_AtsNum_t", "SC_CommandNum_t", "SC_EntryOffset_t")})
+        cases = [
+            (APPS / "sc" / "config" / "default_sc_msgdefs.h", "SC_HkTlm_Payload_t", db.SC_HK,
+             {"SC_NUMBER_OF_RTS": sc_cfg["DEFAULT_SC_INTERFACE_NUMBER_OF_RTS"],
+              "SC_NUMBER_OF_ATS": sc_cfg["DEFAULT_SC_INTERFACE_NUMBER_OF_ATS"]}, sc_types),
+            (APPS / "hs" / "config" / "default_hs_msgstruct.h", "HS_HkTlm_Payload_t", db.HS_HK,
+             {"HS_MAX_MONITORED_APPS": hs_cfg["DEFAULT_HS_MAX_MONITORED_APPS"],
+              "HS_BITS_PER_APPMON_ENABLE": hs_msg["HS_BITS_PER_APPMON_ENABLE"],
+              "HS_MAX_EXEC_CNT_SLOTS": hs_cfg["DEFAULT_HS_MAX_EXEC_CNT_SLOTS"]}, {}),
+            (APPS / "ds" / "config" / "default_ds_msgdefs.h", "DS_HkTlm_Payload_t", db.DS_HK,
+             {"CFE_MISSION_MAX_PATH_LEN": api["DEFAULT_CFE_MISSION_CORE_API_MAX_PATH_LEN"]}, {}),
+            (APPS / "to_lab" / "config" / "default_to_lab_msgdefs.h", "TO_LAB_HkTlm_Payload_t", db.TO_LAB_HK, {}, {}),
+        ]
+        for path, ctype, pkt, consts, types in cases:
+            with self.subTest(ctype):
+                fmt = struct_format(path, ctype, consts, types)
+                self.assertTrue(same_layout(fmt, pkt.struct.format), f"{ctype}: C {fmt} vs ground {pkt.struct.format}")
+
+    @needs(FSW / "cfe" / "modules")
+    def test_evs_hk_counters(self):
+        """The ground reads only EVS HK's first two members."""
+        text = strip_comments(read(FSW / "cfe" / "modules" / "evs" / "config" / "default_cfe_evs_msgdefs.h"))
+        m = re.search(r"CFE_EVS_HousekeepingTlm_Payload\s*\{\s*uint8\s+(\w+);\s*uint8\s+(\w+);", text)
+        self.assertEqual(m.groups(), ("CommandCounter", "CommandErrorCounter"))
+
+    def test_hs_monitored_apps(self):
+        """AppMonEnables bits the console names: the hs_amt.c entries with an action."""
+        text = strip_comments(read(TABLES / "hs_amt.c"))
+        entries = re.findall(r'\{\s*"(\w+)"\s*,\s*\d+\s*,\s*\d+\s*,\s*(HS_AMTActType_\w+)\s*\}', text)
+        acting = {i: name for i, (name, act) in enumerate(entries) if act != "HS_AMTActType_NOACT"}
+        self.assertEqual(acting, db.HS_MONITORED_APPS)
 
     def test_thruster_cmd_layout(self):
         """SIM_IO_ThrusterCmdMsg_t = Seq, Spare, SIMLINK_ThrusterCmd_t, achieved impulse."""

@@ -30,6 +30,8 @@ function makeTile(def) {
     `<div class="tile-sub">${def.sub || ''}</div>` +
     (def.trend ? '<svg class="tile-spark" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"><polyline></polyline></svg>' : '') +
     (def.bar !== undefined ? `<div class="tile-bar"><i></i><b style="left:${def.bar}%"></b></div>` : '') +
+    (def.strip ? `<div class="tile-strip">${Array.from({ length: def.strip }, (_, i) =>
+      `<i title="T${String(i).padStart(2, '0')}">${i}</i>`).join('')}</div>` : '') +
     (def.hero ? `<div class="tile-stats">${statLabels.map(l => `<span><em>${l}</em><b>---</b></span>`).join('')}</div>` : '');
 
   tiles[def.id] = {
@@ -41,6 +43,7 @@ function makeTile(def) {
     fill: el.querySelector('.tile-bar i'),
     tick: el.querySelector('.tile-bar b'),
     poly: el.querySelector('polyline'),
+    cells: [...el.querySelectorAll('.tile-strip i')],
     stats: [...el.querySelectorAll('.tile-stats b')],
   };
   return el;
@@ -226,6 +229,7 @@ function updateGnc(d) {
 
   updateFdir(d);
   if (d.nav_rps) updateNav(d);
+  updateSubsystems(d);
   if (d.last_rx) {          // until the first packet the server's zeros aren't data
     updateFlags(d.flags ?? []);
     updateApproach(d);
@@ -323,6 +327,58 @@ function updateFdir(d) {
          d.drift_safe_m >= L.passive_safe_range_m ? 'green' : d.drift_safe_m > 0 ? 'yellow' : 'gray');
     const showCam = d.phase === 'DEPART' || d.cam_dv > 0;
     tile('cam', showCam ? d.cam_dv.toFixed(3) : '---', d.phase === 'DEPART' ? 'red' : 'gray');
+  }
+}
+
+// Previous values of counters whose rise, not their size, is the news
+const lastCount = {};
+function rose(key, value) {
+  const up = lastCount[key] !== undefined && value > lastCount[key];
+  lastCount[key] = value;
+  return up;
+}
+
+function updateSubsystems(d) {
+  if (d.rcs) {
+    const r = d.rcs, fired = new Set(r.fired);
+    tiles.rcsfire?.cells.forEach((c, i) => c.classList.toggle('on', fired.has(i)));
+    tile('rcsfire', r.fired.length ? `${r.fired.length} of ${tiles.rcsfire.cells.length}` : 'NONE', r.fired.length ? 'cyan' : 'gray');
+    tile('rcssat', String(r.saturated_count), rose('rcssat', r.saturated_count) ? 'yellow' : '',
+         { sub: `of ${r.request_count} requests` });
+    tile('rcsmin', `${r.min_impulse_drops} / ${r.min_impulse_rounds}`);
+    tile('rcsres', r.last_residual_norm.toFixed(3));
+    tile('rcson', (r.last_max_on_time_s * 1000).toFixed(0));
+  }
+  if (d.sim_io) {
+    const s = d.sim_io, bad = s.rx_bad_frame + s.rx_bad_crc;
+    tile('siorx', String(s.rx_good));
+    tile('siobad', String(bad), bad > 0 ? 'yellow' : 'green', { sub: `${s.rx_bad_frame} framing / ${s.rx_bad_crc} CRC` });
+    tile('siogap', String(s.rx_seq_gaps), s.rx_seq_gaps > 0 ? 'yellow' : 'green', { sub: `${s.rx_seq_restarts} restarts` });
+    tile('siotx', String(s.tx_count), s.tx_errors > 0 ? 'red' : '', { sub: `${s.tx_errors} send errors` });
+    tile('siostale', String(s.tx_stale_seq), s.tx_stale_seq > 0 ? 'yellow' : 'green');
+  }
+  if (d.sc) {
+    const c = d.sc;
+    const fdirOff = [2, 3, 4].filter(n => c.rts_disabled.includes(n));
+    tile('scfdir', fdirOff.length ? `RTS ${fdirOff.join(', ')} DISABLED` : 'ENABLED', fdirOff.length ? 'red' : 'green');
+    tile('scrts', c.rts_executing.length ? `RTS ${c.rts_executing.join(', ')}` : 'NONE',
+         c.rts_executing.length ? 'yellow' : 'gray', { sub: `${c.rts_started} started` });
+    const errs = c.rts_start_errs + c.rts_cmd_errs;
+    tile('scerr', `${c.rts_start_errs} / ${c.rts_cmd_errs}`, errs > 0 ? 'red' : 'green');
+  }
+  if (d.hs) {
+    const h = d.hs, hung = Object.entries(h.apps).filter(([, alive]) => !alive).map(([name]) => name);
+    if (h.monitors.apps !== 1) tile('hsapps', 'APP MONITOR OFF', 'yellow');   // HS_State_ENABLED = 1
+    else tile('hsapps', hung.length ? `HUNG: ${hung.join(', ')}` : `ALL ${Object.keys(h.apps).length} OK`, hung.length ? 'red' : 'green');
+    tile('hscpu', h.cpu_avg_pct === null ? '---' : h.cpu_avg_pct.toFixed(1), '',
+         { sub: h.cpu_peak_pct === null ? 'not measured here' : `peak ${h.cpu_peak_pct.toFixed(1)} %` });
+    tile('hsreset', `${h.resets[0]} / ${h.resets[1]}`, h.resets[0] > 0 ? 'yellow' : 'green');
+  }
+  if (d.ds) {
+    const s = d.ds, errs = s.file_write_errs + s.file_update_errs;
+    tile('dsrec', errs ? `${errs} WRITE ERRORS` : s.enabled ? 'RECORDING' : 'DISABLED',
+         errs ? 'red' : s.enabled ? 'green' : 'yellow', { sub: `${s.file_writes} writes, ${s.file_updates} file updates` });
+    tile('dspkts', String(s.passed), '', { sub: `${s.filtered} filtered, ${s.ignored} ignored` });
   }
 }
 
