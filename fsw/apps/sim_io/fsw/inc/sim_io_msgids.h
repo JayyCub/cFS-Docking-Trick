@@ -18,9 +18,9 @@
 
 /* Messages published by sim_io */
 #define SIM_IO_HK_TLM_MID    0x0896 /* housekeeping                                     */
-#define SIM_IO_SIM_STATE_MID 0x0897 /* one per Unity GNC cycle — also the NAV wakeup    */
+#define SIM_IO_SIM_STATE_MID 0x0897 /* one per lock-step cycle — also the NAV wakeup    */
 
-/* Published by the rcs app, consumed by sim_io (forwarded to Unity) and by
+/* Published by the rcs app, consumed by sim_io (forwarded to the valve drivers) and by
 ** gnc_app (actuator-health check against the impulse actually commanded) */
 #define SIM_IO_THRUSTER_CMD_MID 0x0898
 

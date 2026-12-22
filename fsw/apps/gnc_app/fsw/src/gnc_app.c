@@ -313,8 +313,9 @@ CFE_Status_t GNC_APP_Init(void)
 /*                                                                           */
 /* Evaluates the current telemetry snapshot against phase transition rules  */
 /* and returns the phase that should be active this cycle.  Hysteresis is   */
-/* built into the gate pair (GNC_LAT_APPROACH_GATE / GNC_LAT_CORRECT_GATE)  */
-/* so a single noisy telemetry sample cannot flip the phase back and forth.  */
+/* built into the gates (LatEntryThreshold_m + settle gate to enter          */
+/* APPROACH, CorridorMarginOut of the corridor radius to revert) so a single */
+/* noisy telemetry sample cannot flip the phase back and forth.              */
 /*                                                                           */
 /* Called once per wakeup cycle BEFORE ComputeControl so the control law    */
 /* always operates on a consistent, up-to-date phase value.                  */
@@ -484,8 +485,7 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
         ** v²/(2a) at AxialBrakeAccel_mss — a guidance-planning estimate of the
         ** axial deceleration the RCS can sustain (it sizes no burns; the RCS app
         ** does that from its thruster table) — plus two cycles of travel for the
-        ** decision and the first pulse. Realism phase 5; the 1 Hz-era empirical
-        ** v²/a braked early (twice the distance) at today's 5 Hz cycle. */
+        ** decision and the first pulse. */
         float brake_dist = (v * v) / (2.0f * p->AxialBrakeAccel_mss) + 2.0f * v * dt;
 
         if (GNC_APP_Data.HoldPt1Armed && p->HoldPoint1_m > 0.0f &&
@@ -517,7 +517,7 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
 /* Small quaternion helpers (x, y, z, w; Hamilton product, v' = q v q*) —    */
-/* the same conventions as NAV and Unity.                                    */
+/* the same conventions as NAV.                                              */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void GNC_QuatRotate(const float q[4], const float v[3], float out[3])
@@ -637,9 +637,9 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
 /* Target velocity from continuous position feedback (gain differs by        */
 /* phase — gentler in APPROACH), minus current velocity. Inside the velocity */
 /* deadband the axis coasts; outside it, the request is the part of the      */
-/* error beyond the deadband. The CW feed-forward is no longer folded in     */
-/* here (phase 5): it is accumulated and released on its own in             */
-/* ComputeControl, so the deadband can't swallow it.                         */
+/* error beyond the deadband. The CW feed-forward is not folded in here: it  */
+/* is accumulated and released on its own in ComputeControl, so the          */
+/* deadband can't swallow it.                                                */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static float GNC_APP_LateralAxis(float pos, float vel, GNC_Phase_t phase, const GNC_ParamTbl_t *p)
@@ -665,7 +665,7 @@ static float GNC_APP_LateralAxis(float pos, float vel, GNC_Phase_t phase, const 
 /*                                                                           */
 /* GNC_APP_PhasePlaneAxis — rate change wanted on one attitude axis          */
 /*                                                                           */
-/* Phase-plane control (realism phase 5). With e = |error| beyond the angle  */
+/* Phase-plane control. With e = |error| beyond the angle                    */
 /* deadband, the target rate toward zero error is the slowest of            */
 /*   AttKp·e           linear near the deadband edge                         */
 /*   sqrt(2·α·e)       the braking curve: the fastest rate the RCS can still */
@@ -764,8 +764,7 @@ static void GNC_APP_SanitizeControl(GNC_Control_t *ctrl)
 /*        released = coast (no automatic translation hold).                  */
 /*   RHC (rotation): rate command with rate hold — target rate =            */
 /*        ManualRate_rads × deflection; released = target 0, so the vehicle */
-/*        damps its own rotation (what the Unity-side RateDamping hack used  */
-/*        to fake by writing Rigidbody velocities directly).                 */
+/*        damps its own rotation.                                            */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void GNC_APP_ManualControl(const GNC_APP_Input_t *tlm, const GNC_ParamTbl_t *p, float dt,
@@ -803,8 +802,7 @@ static void GNC_APP_ManualControl(const GNC_APP_Input_t *tlm, const GNC_ParamTbl
 /* the RCS app's job (allocation + PWM against its thruster table).          */
 /*                                                                           */
 /* Translation is worked out in the docking frame D (X/Y lateral, +Z toward  */
-/* the port) and rotated into body axes with NAV's attitude (realism phase  */
-/* 5; before, body and world axes were assumed to coincide).                 */
+/* the port) and rotated into body axes with NAV's attitude.                 */
 /*   Channel 1 — Axial (D Z)                                                 */
 /*     APPROACH : v_tgt = clamp(AxialKp × range, MinCloseSpeed, cap), and   */
 /*                at most ProfileGuideFrac of the approach envelope;         */
@@ -907,8 +905,8 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     /* === Channel 2 — Lateral position + velocity (D X and Y) ========== */
     /* Steers on the docking-PORT-relative LatOffset_X/Y (not the chaser  */
     /* origin), so rotation that sweeps the port off-axis is seen. The    */
-    /* velocity term is the port point velocity v_cm + ω×r from NAV       */
-    /* (realism phase 4), or the CoM velocity if LatVelAtPort = 0.        */
+    /* velocity term is the port point velocity v_cm + ω×r from NAV,      */
+    /* or the CoM velocity if LatVelAtPort = 0.                           */
     dv_D[0] = GNC_APP_LateralAxis(tlm->LatOffset_X, tlm->LatVel_X, phase, p);
     dv_D[1] = GNC_APP_LateralAxis(tlm->LatOffset_Y, tlm->LatVel_Y, phase, p);
 
@@ -920,9 +918,9 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     /* JEOD's full gravity field; this only has to cancel the bulk of the   */
     /* drift. The per-cycle Δv (~1e-5 m/s) is far below the minimum impulse */
     /* bit, so it is accumulated per docking-frame axis and released as one */
-    /* request at FfReleaseDv_ms (realism phase 5: before, it was added     */
-    /* inside the deadbanded lateral error and the V-bar Coriolis drift     */
-    /* was never cancelled).                                                */
+    /* request at FfReleaseDv_ms. Added inside the deadbanded lateral error */
+    /* instead, it would be swallowed and the V-bar Coriolis drift never    */
+    /* cancelled.                                                           */
     if (tlm->RelNavValid)
     {
         const float n  = GNC_CW_MEAN_MOTION;
@@ -1003,12 +1001,12 @@ to_impulse:
 /* *previous* cycle (its THRUSTER_CMD AchievedLinImpulse — after saturation  */
 /* and minimum-impulse-bit effects, so a legitimately clipped burn isn't a   */
 /* false alarm) against the body +Z Δv the IMU accelerometer measured over  */
-/* the cycle that burn covered (realism phase 4; before, the closing-speed   */
-/* change, which rotation and gravity also move). A commanded burn with      */
+/* the cycle that burn covered (not the closing-speed change, which          */
+/* rotation and gravity also move). A commanded burn with                    */
 /* almost no corresponding Δv is the signature of a failed/weak thruster or  */
 /* a table-vs-vehicle mismatch.                                              */
 /*                                                                           */
-/* Measurement only (realism phase 3): GNC publishes the consecutive-cycle   */
+/* Measurement only: GNC publishes the consecutive-cycle                     */
 /* streak in the STATE packet and takes no action itself. The decision —     */
 /* how long a streak counts as an anomaly, in which phases, and what to do   */
 /* about it — is LC actionpoint 1 → SC RTS 3 (HOLD), all table-driven, so    */
@@ -1249,7 +1247,7 @@ static void GNC_APP_BuildInput(const NAV_SolutionMsg_t *Msg, GNC_APP_Input_t *in
 /*                                                                           */
 /* GNC_APP_ProcessNavSolution — one lock-step control cycle                  */
 /*                                                                           */
-/* Runs once per NAV_SOLUTION (NAV runs once per SIM_STATE). Unity is        */
+/* Runs once per NAV_SOLUTION (NAV runs once per SIM_STATE). The sim is      */
 /* blocked waiting for the answer, so this is the whole control cycle:       */
 /* 1. Validate the cycle and assemble the input (single task — no mutex).    */
 /* 2. Run the phase state machine.                                           */
@@ -1307,7 +1305,7 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
 
     /*
     ** Reject a nonsensical cycle length — it feeds the CW feedforward directly.
-    ** Still answer with a coast so Unity's lock-step isn't left waiting.
+    ** Still answer with a coast so the lock-step isn't left waiting.
     */
     if (!(dt >= GNC_MIN_CYCLE_DT_S && dt <= GNC_MAX_CYCLE_DT_S))
     {
@@ -1344,7 +1342,7 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
         GNC_APP_Data.InCorridor = tlm.RelNavValid && tlm.LateralOffset_m <= allowed;
     }
 
-    /* A Seq discontinuity (Unity ran free, or restarted) means sim time passed
+    /* A Seq discontinuity (the sim ran free, or restarted) means sim time passed
     ** that the previous command didn't cover — drop the actuator-health
     ** baseline instead of attributing that gap to one burn. */
     if (!GNC_APP_Data.HavePrevSeq || Msg->Seq != GNC_APP_Data.PrevSeq + 1)
@@ -1486,11 +1484,11 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
 /* GNC_APP_SendHk — 1 Hz SCH_LAB wakeup: link-staleness count + HK publish   */
 /*                                                                           */
 /* TlmStaleSec counts whole HK periods with no SIM_STATE, starting only once */
-/* the link has been up (a cFS that boots before Unity is not an outage).    */
+/* the link has been up (a cFS that boots before the sim is not an outage).  */
 /* GNC only counts. LC actionpoint 0 turns a long enough count into SC RTS 2 */
 /* (ABORT) — the same latched safe state a ground ABORT gives, so guidance   */
 /* never silently resumes on whatever state it finds when a free-running     */
-/* Unity reconnects.                                                         */
+/* simulation reconnects.                                                    */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void GNC_APP_SendHk(void)
@@ -1553,8 +1551,9 @@ static bool GNC_APP_VerifyCmdLength(const CFE_MSG_Message_t *MsgPtr, size_t expe
 /*         until GO is received.  Models Dragon-style hold-point GO/NO-GO.  */
 /* GO    — releases HOLD or AbortLatch; resumes guidance from CORRECT so    */
 /*         SelectPhase can re-evaluate the lateral gate on the next wakeup. */
-/* ABORT — forces IDLE, sets AbortLatch; the next cycle commands coast.    */
-/*         Guidance stays inhibited until a subsequent GO.                  */
+/* ABORT — sets AbortLatch and starts the collision-avoidance manoeuvre    */
+/*         (DEPART, then IDLE); only latches when already stopped, leaving  */
+/*         or captured. Guidance stays inhibited until a subsequent GO.     */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)

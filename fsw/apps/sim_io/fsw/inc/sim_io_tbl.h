@@ -14,9 +14,9 @@
 */
 typedef struct
 {
-    uint16 ListenPort;                     /* UDP port Unity sends SIM_STATE to   */
-    uint16 DestPort;                       /* UDP port Unity listens for commands */
-    char   DestHost[SIM_IO_HOST_NAME_LEN]; /* host name or dotted-quad of Unity   */
+    uint16 ListenPort;                     /* UDP port the sim sends SIM_STATE to */
+    uint16 DestPort;                       /* UDP port the sim takes commands on  */
+    char   DestHost[SIM_IO_HOST_NAME_LEN]; /* sim host name or dotted-quad        */
 } SIM_IO_CfgTbl_t;
 
 #endif /* SIM_IO_TBL_H */

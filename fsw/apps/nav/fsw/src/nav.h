@@ -10,10 +10,9 @@
 **
 **   SIM_IO --SIM_STATE--> NAV --NAV_SOLUTION--> GNC --ACT_REQ--> RCS --THRUSTER_CMD--> SIM_IO
 **
-** Before realism phase 4, Unity computed range, closing speed, lateral offset
-** and attitude errors from truth and sent them to GNC directly. The estimation
-** itself is in nav_filter.c (no cFE dependencies); this file is the cFS app
-** around it: SB plumbing, the configuration table, events, telemetry.
+** The estimation itself is in nav_filter.c (no cFE dependencies); this file is
+** the cFS app around it: SB plumbing, the configuration table, events,
+** telemetry.
 */
 
 #include "cfe.h"

@@ -69,9 +69,9 @@ static void SIM_IO_HandleFrame(const uint8 *Buf, uint32 Len)
     }
     BadFrameReported = false;
 
-    /* Sequence accounting. Lock-step means Unity never advances without our
-    ** answer, so a gap signals a dropped datagram or Unity running free after
-    ** a link timeout; a backwards step is a Unity play-mode restart. */
+    /* Sequence accounting. Lock-step means the sim never advances without our
+    ** answer, so a gap signals a dropped datagram or the sim running free after
+    ** a link timeout; a backwards step means the sim was restarted. */
     if (SIM_IO_Data.HaveRxSeq)
     {
         if (Hdr.Seq == SIM_IO_Data.SimStateMsg.Seq + 1)
@@ -197,7 +197,7 @@ CFE_Status_t SIM_IO_OpenTx(void)
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/* Frame one RCS THRUSTER_CMD and send it to Unity.                         */
+/* Frame one RCS THRUSTER_CMD and send it to the simulation.                */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void SIM_IO_SendThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg)
 {
@@ -219,7 +219,7 @@ void SIM_IO_SendThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg)
     LastSimTime = SIM_IO_Data.LastRxSimTime_s;
     OS_MutSemGive(SIM_IO_Data.LastRxMutex);
 
-    /* Still forwarded — Unity discards it if it has moved on — but counted,
+    /* Still forwarded — the sim discards it if it has moved on — but counted,
     ** because in lock-step a stale answer means FSW (NAV -> GNC -> RCS) fell behind. */
     if (Msg->Seq != LastSeq)
         SIM_IO_Data.HkTlm.TxStaleSeq++;

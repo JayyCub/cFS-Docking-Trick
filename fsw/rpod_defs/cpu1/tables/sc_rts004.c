@@ -1,5 +1,5 @@
 /*
-** SC RTS 004 — FDIR re-arm (realism phase 3)
+** SC RTS 004 — FDIR re-arm
 **
 ** Overrides apps/sc/fsw/tables/sc_rts004.c. When an LC actionpoint fires it
 ** goes PASSIVE, so the same fault can't restart its RTS every sample — and a

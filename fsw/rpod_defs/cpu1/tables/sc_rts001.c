@@ -1,5 +1,5 @@
 /*
-** SC RTS 001 — docking mission power-on sequence (realism phase 3)
+** SC RTS 001 — docking mission power-on sequence
 **
 ** Overrides apps/sc/fsw/tables/sc_rts001.c. SC starts RTS 1 automatically on
 ** a power-on reset (RTS_ID_AUTO_POWER_ON), so this is the "bring FDIR up"

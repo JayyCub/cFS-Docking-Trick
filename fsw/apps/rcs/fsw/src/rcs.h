@@ -12,7 +12,7 @@
 **      thrust, scale the whole solution down if any pulse would overrun the
 **      cycle, and enforce the minimum impulse bit
 ** and publishes the on-times as SIM_IO_THRUSTER_CMD for the valve drivers
-** (SIM_IO -> Unity). Unity only opens and closes valves.
+** (SIM_IO -> the vehicle). The hardware side only opens and closes valves.
 */
 
 #include "cfe.h"

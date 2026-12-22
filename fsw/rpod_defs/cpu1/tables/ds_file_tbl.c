@@ -1,14 +1,13 @@
 /*
 ** DS Destination File Table — docking mission flight data recorder
-** (realism phase 3)
 **
 ** Overrides apps/ds/fsw/tables/ds_file_tbl.c. Two onboard recorder files:
 **
 **   0  /cf/fdr_evs<seq>.dat  every EVS event (the onboard event log)
-**   1  /cf/fdr_gnc<seq>.dat  per-cycle GNC STATE + valve commands, plus the
-**                            GNC / RCS / SIM_IO / LC / SC housekeeping — the
-**                            data a post-flight analysis needs (what the
-**                            "GNC #" console lines used to be abused for)
+**   1  /cf/fdr_gnc<seq>.dat  per-cycle GNC STATE, NAV SOLUTION and valve
+**                            commands, plus GNC / NAV / RCS / SIM_IO / LC / SC
+**                            housekeeping — the data a post-flight analysis
+**                            needs
 **
 ** Which packets go to which file is ds_filter_tbl.c. tools/fdr_decode.py turns
 ** a recorder file into CSV. /cf is used because it is the only volume the

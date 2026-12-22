@@ -68,7 +68,7 @@ typedef struct
     float  MaxPosSigma_m;    /* relative nav VALID only while position sigma <= this     */
     float  MaxVelSigma_ms;   /*   ... and velocity sigma <= this                         */
 
-    /* Sensor errors the filters estimate (realism phase 4b) */
+    /* Sensor errors the filters estimate */
     float AccelBiasWalk_mss;      /* accelerometer bias random walk (m/s² per sqrt s)     */
     float InitAccelBiasSigma_mss; /* accelerometer bias uncertainty at initialisation     */
     float GyroNoise_rads;         /* gyro rate noise per sample, 1-sigma (rad/s)          */

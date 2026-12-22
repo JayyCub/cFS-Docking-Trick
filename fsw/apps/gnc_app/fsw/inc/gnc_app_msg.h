@@ -9,7 +9,7 @@
 ** ground tool needs to talk to gnc_app: command codes, the 1 Hz HK packet and
 ** the per-cycle STATE packet.
 **
-** LC watchpoint tables (sample_defs/cpu1/tables/lc_def_wdt.c) read fields out of
+** LC watchpoint tables (fsw/rpod_defs/cpu1/tables/lc_def_wdt.c) read fields out of
 ** these packets with offsetof(), and ground_console.py / tools/fdr_decode.py
 ** decode them with fixed struct formats — the CompileTimeAsserts at the bottom
 ** catch a layout change that would silently break either.
@@ -26,7 +26,7 @@
 **                   free drift is passively safe), then IDLE; latched until GO.
 **
 ** HOLD and ABORT are also what the SC fault-response RTSs send
-** (sample_defs/cpu1/tables/sc_rts00N.c), so FDIR and ground drive the same paths.
+** (fsw/rpod_defs/cpu1/tables/sc_rts00N.c), so FDIR and ground drive the same paths.
 */
 #define GNC_APP_NOOP_CC           0
 #define GNC_APP_RESET_COUNTERS_CC 1
@@ -104,8 +104,9 @@ typedef struct
     float                     LateralOffset_m;
     float                     LatOffset_m[2];      /* NAV: port lateral offset, docking frame X/Y    */
     float                     AttErr_deg[3];       /* NAV quaternion error, body X/Y/Z (pitch/yaw/roll) */
-    float                     AngVel_rads[3];      /* gyro body rates                                 */
-    float                     RelPos_m[3];         /* NAV: chaser CoM - target ref, LVLH (+Y radial)  */
+    float                     AngVel_rads[3];      /* NAV: body rates relative to LVLH                */
+    float                     RelPos_m[3];         /* NAV: chaser CoM - ISS CoM, LVLH (+X V-bar,
+                                                   ** +Y negative orbit normal, +Z nadir)            */
     float                     RelVel_ms[3];
     float                     LinImpulseReq_Ns[3]; /* impulse requested from RCS this cycle (body)    */
     float                     AngImpulseReq_Nms[3];

@@ -3,11 +3,9 @@
 
 /*
 ** Dragon RCS geometry as FSW models it: body frame (+Z out the docking port,
-** +Y up, right-handed), relative to the CoM FSW believes in. Originally
-** extracted from the Unity scene (post 2026-07-25 cant fix) and converted to
-** the right-handed frame of SimLink v6 (X negated). The simulation's "as-built"
-** thrusters (sim/SIM_rpod/Modified_data/geometry.py) also carry per-unit thrust
-** and pointing errors FSW does not know about.
+** +Y up, right-handed), relative to the CoM FSW believes in. The simulation's
+** "as-built" thrusters (sim/SIM_rpod/Modified_data/geometry.py) also carry
+** per-unit thrust and pointing errors FSW does not know about.
 **
 **   T00-T03  aft-facing deorbit thrusters — disabled for proximity ops
 **   T04-T07  approach group (+Z, canted)
