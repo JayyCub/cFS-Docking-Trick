@@ -4,6 +4,7 @@ PURPOSE:
 *******************************************************************************/
 
 #include "../include/docking_mechanism.hh"
+#include "../../common/rpod_body.hh"
 #include "../../common/rpod_math.hh"
 
 #include <algorithm>
@@ -95,18 +96,6 @@ void DockingMechanism::command_retract()
 ** Kinematics helpers
 ** ------------------------------------------------------------------------- */
 
-/* Inertial position / velocity of a point fixed in a body (structural coords). */
-static void point_state(const jeod::DynBody & b, const double p[3], double pos_I[3], double vel_I[3])
-{
-    const double(*T)[3] = b.structure.state.rot.T_parent_this;
-    double d[3], w_I[3], wxr[3];
-    mt_xv(T, p, d);
-    v_add(b.structure.state.trans.position, d, pos_I);
-    mt_xv(T, b.structure.state.rot.ang_vel_this, w_I);
-    v_cross(w_I, d, wxr);
-    v_add(b.structure.state.trans.velocity, wxr, vel_I);
-}
-
 /* Torque about the composite CoM (structural) of a force F (structural)
 ** applied at point p (structural). */
 static void moment_about_cm(const jeod::DynBody & b, const double p[3], const double F[3], double out[3])
@@ -137,37 +126,12 @@ void DockingMechanism::port_alignment(const jeod::DynBody & dragon,
                                       double & angle,
                                       double & rel_speed) const
 {
-    double cp_I[3], cp_v[3], tp_I[3], tp_v[3], dr[3], dv[3], r_tp[3];
-    point_state(dragon, chaser_port_pos, cp_I, cp_v);
-    point_state(iss, target_port_pos, tp_I, tp_v);
-    v_sub(cp_I, tp_I, dr);
-    v_sub(cp_v, tp_v, dv);
-    /* Rate as seen from the (rotating) ISS: remove w_T x dr. */
-    {
-        double wT_I[3], wxr[3];
-        mt_xv(iss.structure.state.rot.T_parent_this, iss.structure.state.rot.ang_vel_this, wT_I);
-        v_cross(wT_I, dr, wxr);
-        v_sub(dv, wxr, dv);
-    }
-    double T_TP_I[3][3];
-    mt_xm(target_port_T, iss.structure.state.rot.T_parent_this, T_TP_I);
-    m_xv(T_TP_I, dr, r_tp);
-    axial = r_tp[2];
-    lateral = std::hypot(r_tp[0], r_tp[1]);
-    rel_speed = v_mag(dv);
-
-    /* T_TP_CP vs docked diag(-1, 1, -1) */
-    double T_I_CP[3][3], T_TP_CP[3][3], T_D_CP[3][3], rv[3];
-    mt_xm(dragon.structure.state.rot.T_parent_this, chaser_port_T, T_I_CP);
-    m_xm(T_TP_I, T_I_CP, T_TP_CP);
-    for(int j = 0; j < 3; ++j)
-    {
-        T_D_CP[0][j] = -T_TP_CP[0][j];
-        T_D_CP[1][j] = T_TP_CP[1][j];
-        T_D_CP[2][j] = -T_TP_CP[2][j];
-    }
-    rotvec_from_T(T_D_CP, rv);
-    angle = v_mag(rv);
+    PortRelState p;
+    port_relative_state(dragon, iss, chaser_port_pos, chaser_port_T, target_port_pos, target_port_T, p);
+    axial = p.pos_tp[2];
+    lateral = std::hypot(p.pos_tp[0], p.pos_tp[1]);
+    rel_speed = v_mag(p.dv_I);
+    angle = v_mag(p.att_rotvec);
 }
 
 /* ---------------------------------------------------------------------------

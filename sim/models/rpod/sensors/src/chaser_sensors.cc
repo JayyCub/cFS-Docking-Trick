@@ -4,6 +4,7 @@ PURPOSE:
 *******************************************************************************/
 
 #include "../include/chaser_sensors.hh"
+#include "../../common/rpod_body.hh"
 #include "../../common/rpod_math.hh"
 
 #include <algorithm>
@@ -20,8 +21,6 @@ PURPOSE:
 
 namespace rpod
 {
-
-static const double EARTH_EQ_RADIUS = 6378137.0; // m, WGS-84
 
 ChaserSensors::ChaserSensors()
     : seed(1),
@@ -116,14 +115,6 @@ void ChaserSensors::initialize()
     }
 }
 
-/* Inertial position of a point given in a body's structural frame. */
-static void struct_point_inertial(const jeod::DynBody & body, const double p_struct[3], double out_I[3])
-{
-    double d[3];
-    mt_xv(body.structure.state.rot.T_parent_this, p_struct, d);
-    v_add(body.structure.state.trans.position, d, out_I);
-}
-
 void ChaserSensors::accumulate(const jeod::DynBody & chaser, double dt)
 {
     /* After hard mate the chaser is a child in the ISS mass tree; the stack's
@@ -145,7 +136,7 @@ void ChaserSensors::accumulate(const jeod::DynBody & chaser, double dt)
     v_copy(alpha_root, alpha_I);
 
     double imu_I[3], r_I[3];
-    struct_point_inertial(chaser, imu_pos_struct, imu_I);
+    point_position(chaser, imu_pos_struct, imu_I);
     v_sub(imu_I, root.composite_body.state.trans.position, r_I);
 
     double axr[3], wxr[3], wxwxr[3];
@@ -195,7 +186,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
         v_unit(to_sun, to_sun);
         v_unit(chaser_I, nadir);
         v_scale(nadir, -1.0, nadir);
-        const double earth_ang_radius = std::asin(std::min(1.0, EARTH_EQ_RADIUS / v_mag(chaser_I)));
+        const double earth_ang_radius = std::asin(std::min(1.0, RPOD_R_EARTH_EQ / v_mag(chaser_I)));
 
         st_head_used = -1;
         for(int h = 0; h < RPOD_ST_HEADS; ++h)
@@ -253,8 +244,8 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
     /* ---------------- LIDAR ---------------- */
     {
         double sensor_I[3], refl_I[3], los_I[3], los_B[3], los_S[3];
-        struct_point_inertial(chaser, rps_pos_struct, sensor_I);
-        struct_point_inertial(iss, reflector_pos_iss, refl_I);
+        point_position(chaser, rps_pos_struct, sensor_I);
+        point_position(iss, reflector_pos_iss, refl_I);
         v_sub(refl_I, sensor_I, los_I);
         m_xv(T_B_I, los_I, los_B);
         mt_xv(rps_T_struct_sensor, los_B, los_S); // T_sensor_struct = T_struct_sensor^T
