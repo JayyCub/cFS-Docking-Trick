@@ -452,7 +452,7 @@ function appendLog(ts, type, app, msg) {
   const atBottom = log.scrollHeight - log.scrollTop < log.clientHeight + 40;
 
   const div = document.createElement('div');
-  div.className = 'log-entry';
+  div.className = 'log-entry ' + (LOG_TYPES.includes(type) ? type : '');
   div.innerHTML =
     `<span class="log-ts">${esc(ts || '')}</span>` +
     `<span class="log-type ${esc(type)}">${esc(type)}</span>` +
@@ -467,6 +467,36 @@ function appendLog(ts, type, app, msg) {
 
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
+
+// Event types shown, most severe first; DEBUG (the per-cycle trace) starts hidden
+const LOG_TYPES = ['CRIT', 'ERR', 'INF', 'DBG'];
+const LOG_SEV = { CRIT: 'red', ERR: 'orange', INF: 'cyan', DBG: 'gray' };
+let logShown = new Set(['CRIT', 'ERR', 'INF']);
+try {
+  const saved = JSON.parse(localStorage.getItem('logShown'));
+  if (Array.isArray(saved)) logShown = new Set(saved.filter(t => LOG_TYPES.includes(t)));
+} catch {}
+
+function applyLogFilters() {
+  const log = document.getElementById('event-log');
+  LOG_TYPES.forEach(t => log.classList.toggle('hide-' + t, !logShown.has(t)));
+  document.querySelectorAll('#log-filters button').forEach(b => b.setAttribute('aria-pressed', String(logShown.has(b.dataset.type))));
+  try { localStorage.setItem('logShown', JSON.stringify([...logShown])); } catch {}
+}
+
+LOG_TYPES.forEach(t => {
+  const b = document.createElement('button');
+  b.textContent = t;
+  b.dataset.type = t;
+  b.dataset.sev = LOG_SEV[t];
+  b.title = `Show ${t} events`;
+  b.addEventListener('click', () => {
+    if (logShown.has(t)) logShown.delete(t); else logShown.add(t);
+    applyLogFilters();
+  });
+  document.getElementById('log-filters').appendChild(b);
+});
+applyLogFilters();
 
 function clearLog() {
   document.getElementById('event-log').innerHTML = '';

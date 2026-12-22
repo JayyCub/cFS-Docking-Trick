@@ -59,6 +59,10 @@ header {
 }
 header h1 { font-size: 15px; font-weight: 600; white-space: nowrap; }
 .hdr-sub { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.hdr-nav { display: flex; gap: 2px; font-size: 12px; }
+.hdr-nav a { color: var(--ink-2); text-decoration: none; padding: 3px 8px; border-radius: 3px; border: 1px solid transparent; }
+.hdr-nav a:hover { color: var(--ink); border-color: var(--line); }
+.hdr-nav a[aria-current="page"] { color: var(--ink); background: var(--tile); border-color: var(--line); }
 #conn-badge {
   font-size: 12px;
   font-weight: 600;
@@ -283,7 +287,6 @@ body.stale #tiles { opacity: 0.55; filter: saturate(0.4); }
 .detail-ranges button:hover { border-color: var(--accent); }
 .detail-ranges button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); background: var(--tile-hi); }
 #detail-chart .chart-svg { flex: none; height: 290px; }
-.detail-empty { font-size: 12px; color: var(--ink-3); padding: 14px 0 4px; }
 .detail-scroll { max-height: 260px; overflow-y: auto; margin-top: 10px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .detail-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .detail-table th { text-align: right; font-size: 11px; font-weight: 600; color: var(--ink-3); padding: 3px 8px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--chrome); }
@@ -322,8 +325,21 @@ body.stale #tiles { opacity: 0.55; filter: saturate(0.4); }
 #log-mode-btn:hover { border-color: var(--accent); }
 #log-mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .log-title { white-space: nowrap; }
+#log-filters { display: flex; gap: 3px; margin-left: auto; }
+#log-filters button {
+  font: 600 10px var(--mono);
+  background: none;
+  border: 1px solid var(--line);
+  color: var(--ink-3);
+  padding: 1px 5px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+#log-filters button[aria-pressed="true"] { color: var(--sev); border-color: var(--sev); }
+.content[data-log="collapsed"] #log-filters, .content[data-log="semi"] #log-filters { display: none; }
+#event-log.hide-CRIT .log-entry.CRIT, #event-log.hide-ERR .log-entry.ERR,
+#event-log.hide-INF .log-entry.INF, #event-log.hide-DBG .log-entry.DBG { display: none; }
 #log-clear-btn {
-  margin-left: auto;
   font: 500 11px var(--sans);
   background: none;
   border: 1px solid var(--line);
@@ -352,13 +368,16 @@ body.stale #tiles { opacity: 0.55; filter: saturate(0.4); }
 .log-entry:hover { background: var(--tile); }
 .log-ts   { color: var(--ink-3); }
 .log-type { font-weight: 700; }
+/* Severity, most alarming first: CRIT red, ERR orange, INF cyan, DBG gray */
+.log-type.CRIT { color: var(--red); }
+.log-type.ERR  { color: var(--orange); }
 .log-type.INF  { color: var(--cyan); }
-.log-type.ERR  { color: var(--red); }
-.log-type.CRIT { color: var(--orange); }
 .log-type.DBG  { color: var(--ink-3); }
 .log-app  { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 6px; }
 .log-msg  { color: var(--ink); overflow-wrap: anywhere; }
-.log-msg.CRIT { color: var(--orange); font-weight: 700; }
+.log-msg.CRIT { color: var(--red); font-weight: 700; }
+.log-msg.ERR  { color: var(--orange); }
+.log-msg.DBG  { color: var(--ink-3); }
 
 /* ── Tooltip ── */
 #tip {
