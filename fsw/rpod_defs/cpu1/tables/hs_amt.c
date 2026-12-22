@@ -7,7 +7,12 @@
 ** cycles is declared hung and the action is taken.
 **
 ** Every mission app wakes at least once a second on its 1 Hz HK / wakeup
-** request, so 10 cycles is a genuine hang, not a paused sim. The action is an
+** request, so 10 cycles is a genuine hang, not a paused sim. The lab
+** command/telemetry/scheduler apps loop faster still (SCH_LAB every 100 ms
+** tick, TO_LAB on a 50 ms pipe timeout, CI_LAB on a 500 ms one); they are
+** monitored because the whole FDIR chain depends on them: SCH_LAB sends
+** every wakeup, HK request and LC sample, TO_LAB carries all telemetry
+** down, and CI_LAB is the only way a ground command gets in. The action is an
 ** event only: an app restart or processor reset is a flight-rules decision for
 ** later — a restarted GNC comes back abort-latched, which is safe, but a
 ** processor reset mid-approach is not something to automate casually.
@@ -38,6 +43,11 @@ HS_AMTEntry_t HS_AppMon_Tbl[HS_MAX_MONITORED_APPS] = {
     /*   9 */ {"SC",       0, 10, HS_AMTActType_EVENT},
     /*  10 */ {"DS",       0, 10, HS_AMTActType_EVENT},
     /*  11 */ {"NAV",      0, 10, HS_AMTActType_EVENT},
+
+    /* scheduler and the ground command / telemetry path */
+    /*  12 */ {"SCH_LAB",  0, 10, HS_AMTActType_EVENT},
+    /*  13 */ {"TO_LAB",   0, 10, HS_AMTActType_EVENT},
+    /*  14 */ {"CI_LAB",   0, 10, HS_AMTActType_EVENT},
 };
 
 CFE_TBL_FILEDEF(HS_AppMon_Tbl, HS.AppMon_Tbl, Dock HS AppMon Table, hs_amt.tbl)
