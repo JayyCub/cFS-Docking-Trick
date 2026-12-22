@@ -157,13 +157,26 @@ class Enumerations(unittest.TestCase):
         text = strip_comments(read(TABLES / "lc_def_adt.c"))
         entries = re.findall(r"\{\s*\.DefaultState\s*=\s*(\w+).*?\.RTSId\s*=\s*(\w+).*?\.EventText\s*=\s*\{\"([^\"]*)\"\}",
                              text, re.S)
-        active = [(rts, txt) for state, rts, txt in entries if state == "LC_APSTATE_ACTIVE"]
-        self.assertEqual(len(active), len(db.FDIR_APS))
+        defined = [e for e in entries if e[0] != "LC_APSTATE_NOT_USED"]
+        self.assertEqual(len(defined), len(db.FDIR_APS))
         responses = {"DOCK_RTS_ABORT": "ABORT", "DOCK_RTS_HOLD": "HOLD"}
-        for ap, (rts, event_text) in enumerate(active):
+        for ap, (state, rts, event_text) in enumerate(defined):
             with self.subTest(ap=ap):
-                self.assertTrue(db.FDIR_APS[ap].endswith("-> " + responses[rts]))
-                self.assertTrue(event_text.endswith(responses[rts]))
+                if ap in db.FDIR_MONITOR_APS:
+                    self.assertEqual(state, "LC_APSTATE_PASSIVE")
+                    self.assertTrue(db.FDIR_APS[ap].endswith("-> ALERT"))
+                else:
+                    self.assertEqual(state, "LC_APSTATE_ACTIVE")
+                    self.assertTrue(db.FDIR_APS[ap].endswith("-> " + responses[rts]))
+                    self.assertTrue(event_text.endswith(responses[rts]))
+
+    def test_monitor_aps_restored_by_rearm(self):
+        """RTS 4 sets every AP ACTIVE, then each monitor-only AP back to PASSIVE."""
+        d = defines(TABLES / "dock_fdir.h")
+        self.assertEqual({d["DOCK_AP_TABLE_CHECKSUM"]}, db.FDIR_MONITOR_APS)
+        text = strip_comments(read(TABLES / f"sc_rts{db.RTS_FDIR_REARM:03d}.c"))
+        self.assertIn("Payload.APNumber   = DOCK_AP_TABLE_CHECKSUM", text)
+        self.assertIn("Payload.NewAPState = LC_APSTATE_PASSIVE", text)
 
 
 class PacketLayouts(unittest.TestCase):

@@ -95,8 +95,12 @@ function ensureApTiles(fdir) {
     const [cond, response] = ap.label.split(' -> ');
     return {
       id: 'ap' + ap.ap, label: cond, wordy: false,
-      tip: { d: `LC actionpoint ${ap.ap}: ${cond}. On failure the response is ${response}.`, src: LC,
-             th: 'Green: active and passing. Red: failing. Yellow: actionpoint not ACTIVE.' },
+      tip: ap.monitor
+        ? { d: `LC actionpoint ${ap.ap}: ${cond}. Monitor only: it stays PASSIVE and starts no RTS; ` +
+               'a failure is an alert for the ground (CS names the table).', src: LC,
+            th: 'Green: passing. Red: failing.' }
+        : { d: `LC actionpoint ${ap.ap}: ${cond}. On failure the response is ${response}.`, src: LC,
+            th: 'Green: active and passing. Red: failing. Yellow: actionpoint not ACTIVE.' },
     };
   }));
   apRows.parent.appendChild(apRows.row);
@@ -351,8 +355,9 @@ function updateFdir(d) {
   ensureApTiles(fdir);
   fdir.forEach(ap => {
     const response = ap.label.split(' -> ')[1];
-    const sev = ap.state !== 'ACTIVE' ? 'yellow' : ap.result === 'FAIL' ? 'red' : 'green';
-    tile('ap' + ap.ap, ap.state === 'ACTIVE' ? ap.result : ap.state, sev,
+    const armed = ap.monitor ? ap.state === 'PASSIVE' : ap.state === 'ACTIVE';
+    const sev = !armed ? 'yellow' : ap.result === 'FAIL' ? 'red' : 'green';
+    tile('ap' + ap.ap, armed ? ap.result : ap.state, sev,
          { sub: `AP${ap.ap} · ${ap.state} / ${ap.result} · ${response}` });
   });
 

@@ -75,18 +75,21 @@ SCH_LAB_ScheduleTable_t SCH_TBL_Structure =
         ** by gnc_app's per-cycle request (which samples APs 1..5). Payload =
         ** LC_SampleAP_Payload_t {StartIndex, EndIndex, UpdateAge, Padding}. */
         {CFE_SB_MSGID_WRAP_VALUE(LC_SAMPLE_AP_MID),       10, 0, 8, {0, 0, 0, 0}},
+        /* AP 6 (CS table miscompare, monitor only) watches CS housekeeping:
+        ** wall-clock paced like the packet it reads. */
+        {CFE_SB_MSGID_WRAP_VALUE(LC_SAMPLE_AP_MID),       10, 0, 8, {6, 6, 0, 0}},
         {CFE_SB_MSGID_WRAP_VALUE(HS_WAKEUP_MID),          10, 0}, /* 1 Hz health & safety monitor cycle */
         {CFE_SB_MSGID_WRAP_VALUE(CF_SEND_HK_MID),         56, 0}, /* every 5.6 seconds */
-        {CFE_SB_MSGID_WRAP_VALUE(CF_WAKE_UP_MID),         1,  0}, /* every 0.1 seconds (example of 10 Hz packet) */
+        {CFE_SB_MSGID_WRAP_VALUE(CF_WAKE_UP_MID),         1,  0}, /* 10 Hz: CFDP engine tick */
         {CFE_SB_MSGID_WRAP_VALUE(MD_SEND_HK_MID),         58, 0}, /* every 5.8 seconds */
         {CFE_SB_MSGID_WRAP_VALUE(HS_SEND_HK_MID),         60, 0}, /* every 6.0 seconds */
         {CFE_SB_MSGID_WRAP_VALUE(SC_SEND_HK_MID),          62, 0}, /* every 6.2 seconds */
-        {CFE_SB_MSGID_WRAP_VALUE(SC_WAKEUP_MID),           10, 0}, /* every 1.0 seconds (example of 1 Hz packet) */
+        {CFE_SB_MSGID_WRAP_VALUE(SC_WAKEUP_MID),           10, 0}, /* 1 Hz: RTS/ATS command processing */
         {CFE_SB_MSGID_WRAP_VALUE(FM_SEND_HK_MID),          66, 0}, /* every 6.6 seconds */
         {CFE_SB_MSGID_WRAP_VALUE(DS_SEND_HK_MID),          68, 0}, /* every 6.8 seconds */
         {CFE_SB_MSGID_WRAP_VALUE(LC_SEND_HK_MID),          10, 0}, /* 1 Hz: actionpoint states for the ground console */
         {CFE_SB_MSGID_WRAP_VALUE(CS_SEND_HK_MID),          72, 0}, /* every 7.1 seconds */
-        {CFE_SB_MSGID_WRAP_VALUE(CS_BACKGROUND_CYCLE_MID), 5,  0}, /* every 0.5 seconds (example of 2 Hz packet) */
+        {CFE_SB_MSGID_WRAP_VALUE(CS_BACKGROUND_CYCLE_MID), 5,  0}, /* 2 Hz: background checksum pass */
         {CFE_SB_MSGID_WRAP_VALUE(MM_SEND_HK_MID),          74, 0}, /* every 7.4 seconds */
         {CFE_SB_MSGID_WRAP_VALUE(HK_SEND_HK_MID),          76, 0}, /* every 7.6 seconds */
     }

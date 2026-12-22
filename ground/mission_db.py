@@ -510,10 +510,13 @@ LC_STATES = {1: "ACTIVE", 2: "PASSIVE", 3: "DISABLED"}
 LC_AP_STATES = {0: "UNUSED", 1: "ACTIVE", 2: "PASSIVE", 3: "DISABLED"}
 LC_AP_RESULTS = {0: "PASS", 1: "FAIL", 2: "ERROR", 3: "STALE"}
 
-# The mission's FDIR actionpoints, "condition -> response" (lc_def_adt.c AP 0-5)
+# The mission's FDIR actionpoints, "condition -> response" (lc_def_adt.c AP 0-6)
 FDIR_APS = {0: "Link loss -> ABORT", 1: "Axial anomaly -> HOLD",
             2: "NAV lost on approach -> ABORT", 3: "LIDAR rejects -> HOLD",
-            4: "Approach overspeed -> HOLD", 5: "Out of corridor -> ABORT"}
+            4: "Approach overspeed -> HOLD", 5: "Out of corridor -> ABORT",
+            6: "Table checksum -> ALERT"}
+# Actionpoints that only report (PASSIVE by design, no RTS): normal state PASSIVE
+FDIR_MONITOR_APS = {6}
 
 # CFE_EVS_EventType (cfe_evs_extern_typedefs.h): short names for the console
 # log, full names for the recorder decode

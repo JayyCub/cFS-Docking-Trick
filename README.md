@@ -156,6 +156,7 @@ Flight apps only *measure* and publish counters; LC *decides* when a counter is 
 | AP3 | ≥ 5 LIDAR fixes rejected in a row | HOLD |
 | AP4 | Closing faster than the approach envelope for 5 cycles | HOLD |
 | AP5 | Outside the 15° approach cone inside 20 m for 5 cycles | ABORT |
+| AP6 | A checksummed table no longer matches (CS) | Alert only |
 
 After a response fires, its actionpoint goes passive; `gnc_cmd.py rearm` arms them all again.
 

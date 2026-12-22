@@ -57,7 +57,7 @@ class RoundTrip(unittest.TestCase):
 
     def test_lc_ap_results(self):
         """lc_ap_results() packs what the console's LC view unpacks."""
-        aps = {0: (1, 0), 1: (1, 1), 2: (2, 1), 3: (3, 3), 4: (1, 2), 5: (0, 0)}
+        aps = {0: (1, 0), 1: (1, 1), 2: (2, 1), 3: (3, 3), 4: (1, 2), 5: (0, 0), 6: (2, 1)}
         d = cs._decode_lc_hk(db.LC_HK.pack(lc_state=1, ap_results=db.lc_ap_results(aps)))
         self.assertEqual([(a["state"], a["result"]) for a in d["fdir"]],
                          [(db.LC_AP_STATES[st], db.LC_AP_RESULTS[r]) for st, r in aps.values()])
@@ -121,12 +121,15 @@ class ConsoleViews(unittest.TestCase):
         ap[0] = (1 << 2 | 0) | (1 << 2 | 1) << 4        # AP0 ACTIVE/PASS, AP1 ACTIVE/FAIL
         ap[1] = (2 << 2 | 1) | (3 << 2 | 3) << 4        # AP2 PASSIVE/FAIL, AP3 DISABLED/STALE
         ap[2] = (1 << 2 | 2) | (0 << 2 | 0) << 4        # AP4 ACTIVE/ERROR, AP5 UNUSED/PASS
+        ap[3] = (2 << 2 | 1)                            # AP6 PASSIVE/FAIL (monitor only)
         payload = struct.pack("<BBBB", 3, 0, 1, 0) + bytes(db.LC_WP_RESULT_BYTES) + bytes(ap) + bytes(20)
         d = cs._decode_lc_hk(tlm_packet(db.LC_HK_TLM_MID, payload))
         self.assertEqual(d["lc_state"], "ACTIVE")
         got = [(a["ap"], a["state"], a["result"]) for a in d["fdir"]]
         self.assertEqual(got, [(0, "ACTIVE", "PASS"), (1, "ACTIVE", "FAIL"), (2, "PASSIVE", "FAIL"),
-                               (3, "DISABLED", "STALE"), (4, "ACTIVE", "ERROR"), (5, "UNUSED", "PASS")])
+                               (3, "DISABLED", "STALE"), (4, "ACTIVE", "ERROR"), (5, "UNUSED", "PASS"),
+                               (6, "PASSIVE", "FAIL")])
+        self.assertEqual([a["monitor"] for a in d["fdir"]], [False] * 6 + [True])
         self.assertEqual([a["label"] for a in d["fdir"]], list(db.FDIR_APS.values()))
 
     def test_evs_long(self):

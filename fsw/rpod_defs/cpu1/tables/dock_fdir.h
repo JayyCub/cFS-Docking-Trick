@@ -17,6 +17,9 @@
 #define DOCK_RTS_HOLD     3 /* GNC HOLD — under-delivery, LIDAR rejects, overspeed   */
 #define DOCK_RTS_REARM    4 /* every LC actionpoint ACTIVE again (operator-started)  */
 
+/* LC actionpoint that only reports (PASSIVE by design; RTS 4 restores it) */
+#define DOCK_AP_TABLE_CHECKSUM 6 /* CS table miscompare (lc_def_adt.c AP 6) */
+
 /*
 ** CCSDS command checksum for a command stored in an RTS: the XOR of every
 ** byte of the packet must be 0xFF. SC validates it before sending (header
