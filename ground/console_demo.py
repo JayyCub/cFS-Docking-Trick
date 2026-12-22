@@ -227,7 +227,7 @@ class DemoHandler(gc.ConsoleHandler):
 
 def main():
     threading.Thread(target=demo_thread, daemon=True).start()
-    server = gc.ThreadedHTTPServer(("127.0.0.1", DEMO_PORT), DemoHandler)
+    server = gc.ConsoleHTTPServer(("127.0.0.1", DEMO_PORT), DemoHandler)
     print(f"[DEMO] Console demo at http://localhost:{DEMO_PORT} (Ctrl-C to stop)")
     try:
         server.serve_forever()

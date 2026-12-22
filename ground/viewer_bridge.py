@@ -16,11 +16,12 @@ import json
 import math
 import mimetypes
 import os
-import queue
 import socket
 import threading
 import time
 from pathlib import Path
+
+import sse
 
 ROOT = Path(__file__).resolve().parent.parent      # repository root
 VIEWER_DIR = Path(__file__).resolve().parent / "viewer"
@@ -95,8 +96,6 @@ def _variable_list():
 
 _VARS, _LAYOUT = _variable_list()
 
-_clients = []
-_clients_lock = threading.Lock()
 _latest = {"connected": False}
 _latest_lock = threading.Lock()
 _sock = None
@@ -106,14 +105,18 @@ _hc_deflected = False       # the last sticks set through us were off centre
 _hc_last = 0.0              # time.monotonic() of the last /viewer/hc
 
 
+def _snapshot():
+    with _latest_lock:
+        return dict(_latest)
+
+
+# /viewer/stream at the variable-server rate; a slow page skips frames
+# rather than stalling everyone (the next frame supersedes)
+_stream = sse.SSEBroker("truth", snapshot=_snapshot, queue_size=8, on_full="skip", keepalive_s=10.0)
+
+
 def _publish(snapshot):
-    msg = "event: truth\ndata: %s\n\n" % json.dumps(snapshot, separators=(",", ":"))
-    with _clients_lock:
-        for q in list(_clients):
-            try:
-                q.put_nowait(msg)
-            except queue.Full:
-                pass  # a slow page skips frames rather than stalling everyone
+    _stream.publish("truth", snapshot)
 
 
 def _send(cmd):
@@ -262,34 +265,6 @@ def _json(h, obj, code=200):
     h.wfile.write(body)
 
 
-def _serve_stream(h):
-    h.send_response(200)
-    h.send_header("Content-Type", "text/event-stream")
-    h.send_header("Cache-Control", "no-cache")
-    h.end_headers()
-    q = queue.Queue(maxsize=8)
-    with _clients_lock:
-        _clients.append(q)
-    try:
-        with _latest_lock:
-            first = dict(_latest)
-        h.wfile.write(("event: truth\ndata: %s\n\n" % json.dumps(first)).encode())
-        h.wfile.flush()
-        while True:
-            try:
-                msg = q.get(timeout=10)
-            except queue.Empty:
-                msg = ": keepalive\n\n"
-            h.wfile.write(msg.encode())
-            h.wfile.flush()
-    except OSError:
-        pass
-    finally:
-        with _clients_lock:
-            if q in _clients:
-                _clients.remove(q)
-
-
 def _serve_file(h, rel):
     path = (VIEWER_DIR / rel).resolve()
     if VIEWER_DIR.resolve() not in path.parents or not path.is_file():
@@ -325,7 +300,7 @@ def handle_get(h):
     elif p == "/viewer/":
         _serve_file(h, "index.html")
     elif p == "/viewer/stream":
-        _serve_stream(h)
+        _stream.serve(h)
     elif p == "/viewer/state":
         with _latest_lock:
             _json(h, dict(_latest))
