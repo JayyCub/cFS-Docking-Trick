@@ -36,7 +36,6 @@
 #include "to_lab_msgids.h"
 #include "ci_lab_msgids.h"
 
-#include "sample_app_msgids.h"
 #include "cf_msgids.h"
 #include "hs_msgids.h"
 #include "md_msgids.h"
@@ -47,10 +46,11 @@
 #include "sc_msgids.h"
 #include "ds_msgids.h"
 #include "hk_msgids.h"
+#include "gnc_app_msgids.h"
+#include "sim_io_msgids.h"
+#include "rcs_msgids.h"
+#include "nav_msgids.h"
 
-#ifdef CFS_SBN_ENABLED
-#include "sbn_msgids.h"
-#endif
 
 /* clang-format: off */
 TO_LAB_Subs_t TO_LAB_Subs =
@@ -75,7 +75,6 @@ TO_LAB_Subs_t TO_LAB_Subs =
         {CFE_SB_MSGID_WRAP_VALUE(CFE_ES_MEMSTATS_TLM_MID),    {0, 0}, 1},
 
         /* Other CFS apps */
-        {CFE_SB_MSGID_WRAP_VALUE(SAMPLE_APP_HK_TLM_MID), {0, 0}, 1},
         {CFE_SB_MSGID_WRAP_VALUE(CF_HK_TLM_MID),         {0, 0}, 1},
         {CFE_SB_MSGID_WRAP_VALUE(CF_EOT_TLM_MID),        {0, 0}, 1},
         {CFE_SB_MSGID_WRAP_VALUE(CF_CH0_TX_MID),        {0, 0}, 5},
@@ -93,25 +92,15 @@ TO_LAB_Subs_t TO_LAB_Subs =
         {CFE_SB_MSGID_WRAP_VALUE(DS_HK_TLM_MID),         {0, 0}, 1},
         {CFE_SB_MSGID_WRAP_VALUE(LC_HK_TLM_MID),         {0, 0}, 1},
         {CFE_SB_MSGID_WRAP_VALUE(CS_HK_TLM_MID),         {0, 0}, 1},
-        /* Docking mission apps (cpu1-only; raw MIDs because cpu2 shares this table) */
-        /* GNC_APP_HK_TLM_MID = 0x0893 */
-        {CFE_SB_MSGID_WRAP_VALUE(0x0893),                 {0, 0}, 1},
-        /* GNC_APP_STATE_TLM_MID = 0x0895, per lock-step cycle (5 Hz at real time, more when the sim runs fast) */
-        {CFE_SB_MSGID_WRAP_VALUE(0x0895),                 {0, 0}, 16},
-        /* SIM_IO_HK_TLM_MID = 0x0896 */
-        {CFE_SB_MSGID_WRAP_VALUE(0x0896),                 {0, 0}, 1},
-        /* RCS_HK_TLM_MID = 0x0899 */
-        {CFE_SB_MSGID_WRAP_VALUE(0x0899),                 {0, 0}, 1},
-        /* NAV_HK_TLM_MID = 0x08D0 (the per-cycle NAV_SOLUTION goes to the DS recorder;
-           GNC's STATE packet already carries the values GNC flew on) */
-        {CFE_SB_MSGID_WRAP_VALUE(0x08D0),                 {0, 0}, 1},
-#ifdef CFS_SBN_ENABLED
-        {CFE_SB_MSGID_WRAP_VALUE(SBN_HK_TLM_MID),         {0, 0}, 1},
-        {CFE_SB_MSGID_WRAP_VALUE(SBN_HKNET_TLM_MID),      {0, 0}, 1},
-        {CFE_SB_MSGID_WRAP_VALUE(SBN_HKPEER_TLM_MID),     {0, 0}, 1},
-        {CFE_SB_MSGID_WRAP_VALUE(SBN_HKMYSUBS_TLM_MID),   {0, 0}, 1},
-        {CFE_SB_MSGID_WRAP_VALUE(SBN_HKPEERSUBS_TLM_MID), {0, 0}, 1},
-#endif
+        /* Docking mission apps */
+        {CFE_SB_MSGID_WRAP_VALUE(GNC_APP_HK_TLM_MID),    {0, 0}, 1},
+        /* per lock-step cycle: 5 Hz at real time, more when the sim runs fast */
+        {CFE_SB_MSGID_WRAP_VALUE(GNC_APP_STATE_TLM_MID), {0, 0}, 16},
+        {CFE_SB_MSGID_WRAP_VALUE(SIM_IO_HK_TLM_MID),     {0, 0}, 1},
+        {CFE_SB_MSGID_WRAP_VALUE(RCS_HK_TLM_MID),        {0, 0}, 1},
+        /* The per-cycle NAV_SOLUTION goes to the DS recorder; GNC's STATE
+           packet already carries the values GNC flew on. */
+        {CFE_SB_MSGID_WRAP_VALUE(NAV_HK_TLM_MID),        {0, 0}, 1},
         /* TO_UNUSED entry to mark the end of valid MsgIds */
         {CFE_SB_MSGID_RESERVED, {0, 0}, 0}
     }

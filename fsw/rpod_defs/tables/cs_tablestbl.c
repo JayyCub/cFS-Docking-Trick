@@ -34,7 +34,7 @@ CS_Def_Tables_Table_Entry_t CS_TablesTable[CS_MAX_NUM_TABLES_TABLE_ENTRIES] = {
     /*         State             Name   */
 
     /*   0 */
-    { .State = CS_ChecksumState_DISABLED, .Name = "SAMPLE_APP.ExampleTable" },
+    { .State = CS_ChecksumState_EMPTY,    .Name = ""                        },
     /*   1 */
     { .State = CS_ChecksumState_EMPTY,    .Name = ""                        },
     /*   2 */
