@@ -199,11 +199,102 @@ def _broadcast(event_type: str, payload: dict):
 
 _seen_mids = set()
 
+
+def _publish_gnc(decoded: dict):
+    with _gnc_lock:
+        _gnc_state.update(decoded)
+    _broadcast("gnc", decoded)
+
+
+def _stamp(decoded: dict) -> dict:
+    """Receive time on GNC HK and STATE: the console's freshness markers."""
+    decoded["last_rx"] = time.strftime("%H:%M:%S")
+    decoded["rx_epoch"] = time.time()
+    return decoded
+
+
+def _state_view(st: dict) -> dict:
+    """The console's view of one GNC STATE packet."""
+    return {
+        "phase": _phase_name(st["phase"]),
+        "flags": _flag_names(st["flags"]),
+        "range_m": st["range_m"],
+        "closing_ms": st["closing_ms"],
+        "lateral_m": st["lateral_m"],
+        "att_err_deg": [st["pitch_err_deg"], st["yaw_err_deg"], st["roll_err_deg"]],
+        "ang_vel": [st["angvel_x"], st["angvel_y"], st["angvel_z"]],
+        "rel_pos": [st["relpos_x"], st["relpos_y"], st["relpos_z"]],
+        "rel_vel": [st["relvel_x"], st["relvel_y"], st["relvel_z"]],
+        "streak": st["under_delivery_streak"],
+        "overspeed": st["overspeed_streak"],
+        "corridor": st["corridor_streak"],
+        "drift_safe_m": st["drift_safe_range_m"],
+        "cam_dv": st["cam_dv_ms"],
+        "sim_time": st["sim_time"],
+    }
+
+
+def _on_gnc_hk(data: bytes):
+    decoded = _decode_gnc_hk(data)
+    if decoded:
+        _publish_gnc(_stamp(decoded))
+
+
+def _on_gnc_state(data: bytes):
+    st = _decode_gnc_state(data)
+    if st:
+        _recorder.write(st)
+        _publish_gnc(_stamp(_state_view(st)))
+
+
+def _on_lc_hk(data: bytes):
+    decoded = _decode_lc_hk(data)
+    if decoded:
+        _publish_gnc(decoded)
+
+
+def _on_nav_hk(data: bytes):
+    decoded = _decode_nav_hk(data)
+    if decoded:
+        _publish_gnc(decoded)
+
+
+def _on_evs_long(data: bytes):
+    decoded = _decode_evs_long(data)
+    if decoded:
+        decoded["ts"] = time.strftime("%H:%M:%S")
+        _broadcast("evs", decoded)
+
+
+# Telemetry the console decodes, by MID; anything else is counted and dropped
+_HANDLERS = {
+    db.GNC_APP_HK_TLM_MID: _on_gnc_hk,
+    db.GNC_APP_STATE_TLM_MID: _on_gnc_state,
+    db.LC_HK_TLM_MID: _on_lc_hk,
+    db.NAV_HK_TLM_MID: _on_nav_hk,
+    db.CFE_EVS_LONG_EVENT_MID: _on_evs_long,
+}
+
+
+def handle_packet(data: bytes):
+    """Decode one telemetry packet and publish what the console shows of it."""
+    if len(data) < 6:
+        return
+
+    mid = db.packet_mid(data)
+
+    if mid not in _seen_mids:
+        _seen_mids.add(mid)
+        print(f"[UDP] first MID seen: 0x{mid:04X} (len={len(data)})")
+
+    handler = _HANDLERS.get(mid)
+    if handler:
+        handler(data)
+
+
 def udp_recv_thread():
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-
     sock.bind(("0.0.0.0", TLM_LISTEN_PORT))
     sock.settimeout(2.0)
 
@@ -212,93 +303,13 @@ def udp_recv_thread():
     while True:
         try:
             data, addr = sock.recvfrom(4096)
-
         except socket.timeout:
             continue
-
         except Exception as e:
             print(f"[UDP] recv error: {e}")
             continue
 
-        if len(data) < 6:
-            continue
-
-        mid = db.packet_mid(data)
-
-        if mid not in _seen_mids:
-            _seen_mids.add(mid)
-
-            print(
-                f"[UDP] first MID seen: 0x{mid:04X} "
-                f"(len={len(data)})"
-            )
-
-        if mid == db.GNC_APP_HK_TLM_MID:
-            decoded = _decode_gnc_hk(data)
-
-            if decoded:
-                decoded["last_rx"] = time.strftime("%H:%M:%S")
-                decoded["rx_epoch"] = time.time()
-
-                with _gnc_lock:
-                    _gnc_state.update(decoded)
-
-                _broadcast("gnc", decoded)
-
-        elif mid == db.GNC_APP_STATE_TLM_MID:
-            st = _decode_gnc_state(data)
-
-            if st:
-                _recorder.write(st)
-                decoded = {
-                    "phase": _phase_name(st["phase"]),
-                    "flags": _flag_names(st["flags"]),
-                    "range_m": st["range_m"],
-                    "closing_ms": st["closing_ms"],
-                    "lateral_m": st["lateral_m"],
-                    "att_err_deg": [st["pitch_err_deg"], st["yaw_err_deg"], st["roll_err_deg"]],
-                    "ang_vel": [st["angvel_x"], st["angvel_y"], st["angvel_z"]],
-                    "rel_pos": [st["relpos_x"], st["relpos_y"], st["relpos_z"]],
-                    "rel_vel": [st["relvel_x"], st["relvel_y"], st["relvel_z"]],
-                    "streak": st["under_delivery_streak"],
-                    "overspeed": st["overspeed_streak"],
-                    "corridor": st["corridor_streak"],
-                    "drift_safe_m": st["drift_safe_range_m"],
-                    "cam_dv": st["cam_dv_ms"],
-                    "sim_time": st["sim_time"],
-                    "last_rx": time.strftime("%H:%M:%S"),
-                    "rx_epoch": time.time(),
-                }
-
-                with _gnc_lock:
-                    _gnc_state.update(decoded)
-
-                _broadcast("gnc", decoded)
-
-        elif mid == db.LC_HK_TLM_MID:
-            decoded = _decode_lc_hk(data)
-
-            if decoded:
-                with _gnc_lock:
-                    _gnc_state.update(decoded)
-
-                _broadcast("gnc", decoded)
-
-        elif mid == db.NAV_HK_TLM_MID:
-            decoded = _decode_nav_hk(data)
-
-            if decoded:
-                with _gnc_lock:
-                    _gnc_state.update(decoded)
-
-                _broadcast("gnc", decoded)
-
-        elif mid == db.CFE_EVS_LONG_EVENT_MID:
-            decoded = _decode_evs_long(data)
-
-            if decoded:
-                decoded["ts"] = time.strftime("%H:%M:%S")
-                _broadcast("evs", decoded)
+        handle_packet(data)
 
 # ---------------------------------------------------------------------------
 # Command sender
