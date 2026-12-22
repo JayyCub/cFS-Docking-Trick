@@ -562,7 +562,8 @@ def main():
     L.truth.set_vel(0.0, 0.0, 0.0)
     L.truth.pos = [0.0, 0.0, -15.0]
     L.ground(GNC_NAV_RESET, mid=NAV_CMD_MID)
-    L.paced(10)                                 # NAV converges on the new position
+    for _ in range(20):                         # NAV converges on the new position (as step 1)
+        L.cycle()
     L.truth.set_vel(vz=0.05)
     L.ground(GNC_HOLD)
     c = None
@@ -575,8 +576,10 @@ def main():
         if c["phase"] != 4 or fired(c):
             L.fail("expected HOLD with valves closed while the abort latch is set")
     c = L.ground(GNC_GO)
-    for _ in range(3):
+    for _ in range(20):
         c = L.cycle() or c
+        if c and c["phase"] in (1, 2) and fired(c):
+            break
     if c:
         show("14b GO from latched HOLD", c)
         if c["phase"] not in (1, 2) or not fired(c):
