@@ -21,7 +21,7 @@ PAIRS="Dragon_packaged:dragon ISS_Reduced:iss"
 for pair in $PAIRS; do
     in="$SRC/${pair%%:*}.fbx"
     size=$(($(wc -c < "$in")))
-    if [ "$size" -lt 1024 ] || head -c 64 "$in" | grep -q "git-lfs.github.com"; then
+    if [ "$size" -lt 1024 ] || [ "$(head -c 64 "$in" | grep -c "git-lfs.github.com")" -gt 0 ]; then
         echo "$in is a Git LFS pointer ($size bytes), not the model: see the 'git lfs smudge' lines at the top of $0" >&2
         exit 1
     fi

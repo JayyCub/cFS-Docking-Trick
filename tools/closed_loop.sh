@@ -21,7 +21,7 @@
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-# shellcheck source=../scripts/lib.sh
+# shellcheck source=scripts/lib.sh
 source "$ROOT/scripts/lib.sh"
 RUN="${1:-RUN_nominal}"
 STOP="${2:-2400}"
@@ -36,6 +36,7 @@ mkdir -p "$LOGS"
 
 SIM_PID=""
 CFS_STARTED=0
+# shellcheck disable=SC2329  # run by the EXIT trap below
 cleanup() {
     [ -n "$SIM_PID" ] && kill "$SIM_PID" 2>/dev/null
     # Only the container this run started: an early exit (no build, Docker

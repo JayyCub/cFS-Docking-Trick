@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Source this file to put NASA Trick and JEOD on the path for this project:
 #
 #   source scripts/env.sh

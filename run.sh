@@ -82,10 +82,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 console_up() { curl -fsS -o /dev/null --max-time 2 "$CONSOLE_URL/state" 2>/dev/null; }
-nav_valid()  { curl -fsS --max-time 2 "$CONSOLE_URL/state" 2>/dev/null | grep -q '"RELNAV"'; }
+nav_valid()  { grep -q '"RELNAV"' <<<"$(curl -fsS --max-time 2 "$CONSOLE_URL/state" 2>/dev/null)"; }
 # The console's own enable can still be dropped, so resend until telemetry appears.
 telemetry_flowing() {
-    curl -fsS --max-time 2 "$CONSOLE_URL/state" 2>/dev/null | grep -q '"last_rx": "'
+    grep -q '"last_rx": "' <<<"$(curl -fsS --max-time 2 "$CONSOLE_URL/state" 2>/dev/null)"
 }
 
 # --- Preflight -------------------------------------------------------------
