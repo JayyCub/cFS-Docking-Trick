@@ -314,13 +314,13 @@ function updateApproach(d) {
     sub: closing > limit ? `Over the ${limit.toFixed(2)} m/s envelope` : closing > 0 ? `Envelope ${limit.toFixed(2)} m/s here` : 'Not closing',
   });
 
-  const gate = L.lat_approach_gate_m;
-  tile('lateral', lateral.toFixed(3), lateral <= 0.10 ? 'green' : lateral <= gate ? 'yellow' : 'red', {
+  const gate = L.lat_entry_m;
+  const allowed = coneAllowedLateral(range);
+  tile('lateral', lateral.toFixed(3), lateral < gate ? 'green' : lateral <= allowed ? 'yellow' : 'red', {
     pct: Math.min(lateral / 1.0 * 100, 100),
-    sub: `APPROACH gate ${gate.toFixed(2)} m`,
+    sub: `APPROACH entry gate ${gate.toFixed(2)} m`,
   });
 
-  const allowed = coneAllowedLateral(range);
   const corrPct = Math.min(lateral / allowed * 100, 100);
   tile('corridor', corrPct.toFixed(0), corrPct < 80 ? 'green' : corrPct < 100 ? 'yellow' : 'red',
        { pct: corrPct, sub: `Of ${allowed.toFixed(2)} m cone here` });

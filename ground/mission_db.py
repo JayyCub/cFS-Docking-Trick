@@ -443,7 +443,8 @@ HS_HK = TlmPacket(
 
 # Applications HS watches, by AppMonEnables bit (hs_amt.c). A cleared bit
 # means HS saw that app stop counting and took the entry's action.
-HS_MONITORED_APPS = {5: "GNC_APP", 6: "RCS", 7: "SIM_IO", 8: "LC", 9: "SC", 10: "DS", 11: "NAV"}
+HS_MONITORED_APPS = {5: "GNC_APP", 6: "RCS", 7: "SIM_IO", 8: "LC", 9: "SC", 10: "DS", 11: "NAV",
+                     12: "SCH_LAB", 13: "TO_LAB", 14: "CI_LAB"}
 
 # DS_HkTlm_Payload_t (default_ds_msgdefs.h), CFE_MISSION_MAX_PATH_LEN = 64
 DS_HK = TlmPacket(
@@ -539,8 +540,8 @@ LIMITS = {
     "corridor_check_range_m": 20.0,                         # CorridorCheckRange_m
     "att_revert_deg": 6.0,                                  # AttRevertThreshold_deg
     "passive_safe_range_m": 10.0,                           # PassiveSafeRange_m
-    # gnc_app.h: lateral offset gate for entering APPROACH
-    "lat_approach_gate_m": 0.50,                            # GNC_LAT_APPROACH_GATE
+    "lat_entry_m": 0.05,                                    # LatEntryThreshold_m: port
+                                                            # offset to reach before APPROACH
     # lc_def_wdt.c watchpoint thresholds; the actionpoints fire on the first
     # failing sample (MaxFailsBeforeRTS = 1)
     "stale_abort_s": 2,                 # WP 0 TlmStaleSec >= 2 -> AP 0 -> RTS 2 ABORT
