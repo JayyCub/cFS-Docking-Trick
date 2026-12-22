@@ -39,7 +39,8 @@ def own_markdown():
 def slug(heading: str) -> str:
     """GitHub's anchor for a heading: lower case, punctuation dropped, spaces to hyphens."""
     h = re.sub(r"<[^>]+>", "", heading).strip().lower()
-    h = re.sub(r"[`*_~]", "", h)
+    h = re.sub(r"[`*~]", "", h)
+    h = re.sub(r"(?<!\w)_+|_+(?!\w)", "", h)  # _emphasis_ markers, not snake_case
     h = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", h)
     h = re.sub(r"[^\w\- ]", "", h)
     return h.replace(" ", "-")
