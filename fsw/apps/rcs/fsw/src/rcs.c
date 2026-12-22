@@ -34,7 +34,9 @@ static void RCS_ProcessActReq(const RCS_ActReqMsg_t *Req)
     }
     else
     {
+        CFE_ES_PerfLogEntry(RCS_ALLOC_PERF_ID);
         RCS_Allocate(Tbl, Req->LinImpulse_Ns, Req->AngImpulse_Nms, &Res);
+        CFE_ES_PerfLogExit(RCS_ALLOC_PERF_ID);
         CFE_TBL_ReleaseAddress(RCS_Data.ThrTblHandle);
     }
 

@@ -116,7 +116,9 @@ static void NAV_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
     }
     else
     {
+        CFE_ES_PerfLogEntry(NAV_FILTER_PERF_ID);
         NAV_Step(&NAV_Data.State, Cfg, &Msg->State, &Out);
+        CFE_ES_PerfLogExit(NAV_FILTER_PERF_ID);
         CFE_TBL_ReleaseAddress(NAV_Data.CfgTblHandle);
 
         if (Out.Status & NAV_STATUS_RPS_USED)
