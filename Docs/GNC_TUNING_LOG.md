@@ -16,7 +16,7 @@ limit), `ApproachCorridor` (the drawn approach cone), `ThrusterDiagnostic`
 docking mechanism is `sim/models/rpod/docking` (physical petal and latch
 contact, `sim/SIM_rpod/Modified_data/docking.py`) and the corridor cone is
 drawn by `viewer/viewer.js`. Dates are the development dates of each change.
-"LAT_CORR" is the console name of the CORRECT phase.
+"LAT_CORR" is the former name of the CORRECT phase (console and event text until v1.0).
 
 ## Summary of the changes
 

@@ -123,7 +123,7 @@ cFS logs:
 
 ```
 GNC_APP: GO — guidance ENABLED, starting from CORRECT
-GNC mode: LAT_CORR → APPROACH (lat=0.05m rng=24.31m ...)
+GNC mode: CORRECT → APPROACH (lat=0.05m rng=24.31m ...)
 ```
 
 GNC will:
