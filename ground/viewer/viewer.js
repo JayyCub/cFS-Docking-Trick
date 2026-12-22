@@ -47,7 +47,12 @@ earthshine.position.copy(ZENITH);
 scene.add(earthshine);
 scene.add(new THREE.AmbientLight(0xffffff, 0.04));
 
-// Stars: fixed directions far away (they don't move with LVLH here; fine for a view).
+// Stars: fixed in inertial space, far away. LVLH turns at the orbit rate n
+// about the orbit normal (-Y), so inertially fixed directions appear to turn
+// about +Y at n: a star on the horizon ahead (+X) climbs to zenith (-Z) in a
+// quarter orbit. updateScene() sets the angle from the sim's n and time.
+const stars = new THREE.Group();
+scene.add(stars);
 {
   const n = 3000, pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -56,7 +61,7 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.04));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false })));
+  stars.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false })));
 }
 
 // Earth below (nadir = +Z), with a thin atmosphere rim.
@@ -267,6 +272,7 @@ function updateScene() {
     p.scale.set(0.6 + 0.6 * l, 0.001 + 2.2 * l, 0.6 + 0.6 * l);
     p.material.opacity = 0.55 * l;
   });
+  if (Number.isFinite(truth.n) && Number.isFinite(truth.t)) stars.rotation.set(0, truth.n * truth.t, 0);
   // Earth: centre straight down (nadir) by radius + altitude.
   const alt = truth.alt ?? 418000;
   earth.position.set(0, 0, EARTH_R + alt);
@@ -344,7 +350,7 @@ function setText(id, text, cls) {
   if (el.className !== className) el.className = className;
 }
 const f = (v, d = 2, u = '') => (v === null || v === undefined || Number.isNaN(v)) ? '—' : v.toFixed(d) + u;
-const deg = (r) => r * 57.29578;
+const deg = (r) => r * THREE.MathUtils.RAD2DEG;
 function banner(msg) {
   const b = document.getElementById('banner');
   b.textContent = msg || '';
