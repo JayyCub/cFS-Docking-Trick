@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GNC Mission Console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.5' fill='none' stroke='%235cc8d6' stroke-width='2'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%235cc8d6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="console.css">
+<script type="module" src="console.js"></script>
+</head>
+<body>
+
+<header>
+  <h1>GNC Mission Console</h1>
+  <span class="hdr-sub">cFS / Docking Simulator</span>
+  <nav class="hdr-nav"><a href="/" aria-current="page">Console</a><a href="/viewer/">3D View</a></nav>
+  <span id="met" class="met" title="Mission elapsed time: simulation time">MET -:--:--</span>
+  <span id="tacc" class="met" title="Simulation time per wall-clock second"></span>
+  <span id="conn-badge" class="wait">&#9675; CONNECTING</span>
+  <span class="clock" id="clock"></span>
+</header>
+
+<div class="workspace">
+
+  <aside class="rail">
+    <!-- Buttons come from the command dictionary (/defs.json), by group -->
+    <div>
+      <div class="rail-title">Guidance</div>
+      <div class="cmd-stack" data-group="Guidance"></div>
+      <div id="cmd-result" class="cmd-result"></div>
+    </div>
+
+    <div>
+      <div class="rail-title">System</div>
+      <div class="cmd-pair" data-group="System"></div>
+    </div>
+
+    <div>
+      <div class="rail-title">Diagnostics</div>
+      <div class="cmd-stack" data-group="Diagnostics"></div>
+    </div>
+
+    <div>
+      <div class="rail-title">Command Log</div>
+      <div id="cmd-history"></div>
+    </div>
+
+    <div class="rail-timeline">
+      <div class="rail-title">Phase Timeline</div>
+      <div id="phase-history"></div>
+    </div>
+  </aside>
+
+  <div class="content">
+    <main id="tiles"></main>
+
+    <section class="log">
+      <div class="log-header">
+        <span class="log-title">EVS Event Log</span>
+        <span id="log-count">0</span>
+        <span id="log-filters" role="group" aria-label="Show event types"></span>
+        <button id="log-clear-btn">Clear</button>
+        <button id="log-mode-btn"></button>
+      </div>
+      <div class="log-cols"><span>Time</span><span>Severity</span><span>App</span><span>Message</span></div>
+      <div id="event-log"></div>
+    </section>
+  </div>
+</div>
+
+<div id="tip" role="tooltip" hidden></div>
+
+<dialog id="detail" aria-labelledby="detail-title">
+  <div class="detail-head">
+    <h2 id="detail-title"></h2>
+    <button class="detail-close" aria-label="Close">&#10005;</button>
+  </div>
+  <div class="detail-grid">
+    <div class="detail-main">
+      <div class="detail-now" id="detail-now">
+        <span id="detail-v"></span><span id="detail-u"></span><span id="detail-sub"></span>
+      </div>
+      <div class="detail-ranges" id="detail-ranges">
+        <button data-win="30">30 s</button>
+        <button data-win="60">1 min</button>
+        <button data-win="300">5 min</button>
+        <button data-win="all">All</button>
+      </div>
+      <div id="detail-chart"></div>
+      <div class="detail-scroll">
+        <table class="detail-table"><thead id="detail-thead"></thead><tbody id="detail-tbody"></tbody></table>
+      </div>
+    </div>
+    <aside class="detail-info">
+      <div class="detail-lbl">In plain terms</div>
+      <p id="detail-plain"></p>
+      <div class="detail-lbl">Technical detail</div>
+      <p id="detail-desc"></p>
+      <div id="detail-colors">
+        <div class="detail-lbl">What the colors mean</div>
+        <p id="detail-th"></p>
+      </div>
+      <div class="detail-lbl">Source</div>
+      <p id="detail-src"></p>
+    </aside>
+  </div>
+</dialog>
+
+</body>
+</html>
