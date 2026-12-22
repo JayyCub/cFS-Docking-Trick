@@ -41,6 +41,10 @@ Approach envelope (realism phase 5):
      with the thrusters dead                 -> overspeed -> LC AP 4 -> RTS 3 HOLD
  13. re-arm; chaser 6 m off-axis at 15 m     -> out of corridor -> LC AP 5 -> RTS 2 ABORT
 
+Command authority:
+ 14. HOLD after the abort, drifting in        -> HOLD recorded, valves closed (only GO
+                                                clears the abort latch); GO -> pulses
+
 Usage (cFS running, SIM_IO DestHost resolving to this machine, CI_LAB on --ci-port):
     python3 tools/simlink_smoke.py [--host 127.0.0.1]
 
@@ -148,6 +152,7 @@ PHASES = db.PHASES
 
 GNC_CMD_MID = db.GNC_APP_CMD_MID
 GNC_GO, GNC_ABORT = db.GNC_APP_GO_CC, db.GNC_APP_ABORT_CC
+GNC_HOLD = db.GNC_APP_HOLD_CC
 NAV_CMD_MID = db.NAV_CMD_MID
 GNC_NAV_RESET = db.NAV_RESET_FILTER_CC
 
@@ -550,6 +555,34 @@ def main():
         show("13 out of corridor at 15 m (LC AP5)", c)
     if not c or c["phase"] != 6:
         L.fail("expected FDIR ABORT (DEPART) outside the approach corridor")
+    wait_phase(L, 0, 40)
+
+    # 14. HOLD while guidance is inhibited (the abort latch from step 13): accepted,
+    #     but no thrust until GO — even with the chaser drifting toward the port
+    L.truth.set_vel(0.0, 0.0, 0.0)
+    L.truth.pos = [0.0, 0.0, -15.0]
+    L.ground(GNC_NAV_RESET, mid=NAV_CMD_MID)
+    L.paced(10)                                 # NAV converges on the new position
+    L.truth.set_vel(vz=0.05)
+    L.ground(GNC_HOLD)
+    c = None
+    for _ in range(10):
+        c = L.cycle() or c
+        if c and fired(c):
+            break
+    if c:
+        show("14a HOLD after abort (latched)", c)
+        if c["phase"] != 4 or fired(c):
+            L.fail("expected HOLD with valves closed while the abort latch is set")
+    c = L.ground(GNC_GO)
+    for _ in range(3):
+        c = L.cycle() or c
+    if c:
+        show("14b GO from latched HOLD", c)
+        if c["phase"] not in (1, 2) or not fired(c):
+            L.fail("expected GO to clear the latch and fly CORRECT/APPROACH")
+    L.tx.sendto(ccsds_cmd(GNC_CMD_MID, GNC_ABORT), (a.host, a.ci_port))
+    wait_phase(L, 6, 10, pace=0.2)
     wait_phase(L, 0, 40)
 
     if L.rtts:
