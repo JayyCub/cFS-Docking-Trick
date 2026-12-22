@@ -398,28 +398,17 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     ** Lateral offset gate with hysteresis.
     **
     ** Entry (CORRECT -> APPROACH) uses a fixed absolute threshold: initial
-    ** convergence should mean actually near the axis, not just "within some
-    ** fraction of however forgiving the corridor happens to be at this range"
-    ** (a corridor-relative entry gate let LAT_CORR hand off to APPROACH 4.46 m
-    ** off-axis at 33 m range).
+    ** convergence should mean actually near the axis, not just inside however
+    ** forgiving the corridor happens to be at this range. A position check
+    ** alone is a single sample, so entry also needs lateral speed and attitude
+    ** rate under their own thresholds, all held for EntrySettleCycles
+    ** consecutive cycles (SettleCounter): "stopped and steady", so axial
+    ** closure doesn't start while residual motion is still settling.
     **
-    ** RETUNED 2026-07-18: position-only was a single-sample check — the instant
-    ** LateralOffset_m ticked under the threshold, APPROACH committed and started
-    ** axial closure (Channel 1 floors at MinCloseSpeed) even though lateral
-    ** velocity and attitude rate were often still actively changing at that
-    ** exact moment (a 2026-07-18 run entered APPROACH at Lat=0.10m while attitude
-    ** was still visibly drifting on all three axes). That's what "slow and smooth
-    ** to the centerline, get still, THEN approach" was asking for and position-only
-    ** couldn't deliver — closure and residual attitude motion ended up fighting
-    ** each other from the first APPROACH cycle. Entry now also requires lateral
-    ** speed and attitude rate under their own thresholds, held for
-    ** EntrySettleCycles consecutive cycles (SettleCounter below) — a real
-    ** "stopped and steady," not just "position happened to cross a line."
-    **
-    ** Revert (APPROACH -> CORRECT) stays corridor-relative: "allowed" is the
-    ** radius of the real docking corridor cone at the current range, so once
-    ** underway, the gate tightens automatically as the vehicle closes in
-    ** instead of using one constant across the whole approach.
+    ** Revert (APPROACH -> CORRECT) is corridor-relative: "allowed" is the
+    ** radius of the docking corridor cone at the current range, so once
+    ** underway the gate tightens automatically as the vehicle closes in.
+    ** The history behind both gates is in Docs/GNC_TUNING_LOG.md.
     */
     {
         const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
