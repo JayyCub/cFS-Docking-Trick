@@ -14,13 +14,13 @@ Used by console_server.py:
 
 import json
 import math
-import mimetypes
 import os
 import socket
 import threading
 import time
 from pathlib import Path
 
+import http_static
 import sse
 
 ROOT = Path(__file__).resolve().parent.parent      # repository root
@@ -265,23 +265,12 @@ def _json(h, obj, code=200):
     h.wfile.write(body)
 
 
+# Produced by tools/vendor_three.sh and tools/convert_models.sh, not edited by hand
+CACHEABLE = ("vendor/", "assets/")
+
+
 def _serve_file(h, rel):
-    path = (VIEWER_DIR / rel).resolve()
-    if VIEWER_DIR.resolve() not in path.parents or not path.is_file():
-        h.send_error(404)
-        return
-    ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-    if path.suffix in (".js", ".mjs"):
-        ctype = "text/javascript"
-    elif path.suffix == ".glb":
-        ctype = "model/gltf-binary"
-    data = path.read_bytes()
-    h.send_response(200)
-    h.send_header("Content-Type", ctype)
-    h.send_header("Content-Length", str(len(data)))
-    h.send_header("Cache-Control", "no-cache" if path.suffix in (".html", ".js") else "max-age=3600")
-    h.end_headers()
-    h.wfile.write(data)
+    http_static.serve_file(h, VIEWER_DIR, rel, max_age=86400 if rel.startswith(CACHEABLE) else 0)
 
 
 def _redirect(h, location):
