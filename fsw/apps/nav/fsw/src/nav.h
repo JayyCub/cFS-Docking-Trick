@@ -16,6 +16,7 @@
 */
 
 #include "cfe.h"
+#include "cfe_perfids.h"
 #include "nav_msgids.h"
 #include "nav_msg.h"
 #include "nav_tbl.h"

@@ -1409,7 +1409,9 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
     GNC_APP_CheckActuatorHealth(&tlm, GNC_APP_Data.ParamTblPtr);
 
     /* Run the control law for the active phase and request the impulse */
+    CFE_ES_PerfLogEntry(GNC_APP_CONTROL_PERF_ID);
     ctrl = GNC_APP_ComputeControl(&tlm, GNC_APP_Data.Phase, dt);
+    CFE_ES_PerfLogExit(GNC_APP_CONTROL_PERF_ID);
     GNC_APP_PublishCommand(&ctrl, Msg->Seq);
 
     /* Health baseline for next cycle: PrevBurnValid is set again only once the

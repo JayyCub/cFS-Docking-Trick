@@ -16,6 +16,7 @@
 */
 
 #include "cfe.h"
+#include "cfe_perfids.h"
 #include "rcs_msgids.h"
 #include "rcs_msg.h"
 #include "rcs_tbl.h"
