@@ -10,7 +10,7 @@
 ** the per-cycle STATE packet.
 **
 ** LC watchpoint tables (fsw/rpod_defs/cpu1/tables/lc_def_wdt.c) read fields out of
-** these packets with offsetof(), and ground_console.py / tools/fdr_decode.py
+** these packets with offsetof(), and ground/mission_db.py / tools/fdr_decode.py
 ** decode them with fixed struct formats — the CompileTimeAsserts at the bottom
 ** catch a layout change that would silently break either.
 */

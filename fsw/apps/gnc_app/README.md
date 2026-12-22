@@ -77,7 +77,7 @@ Commands (`fsw/inc/gnc_app_msg.h`): `NOOP` (0, reports the version),
 holds every gain, limit and threshold. It also holds flight software's model
 of the vehicle mass and inertia, which is deliberately separate from the
 simulation's as-built values. Each value carries its rationale in the table
-source, and the tuning history is in `Docs/GNC_TUNING_LOG.md`. `GNC_CheckParams`
+source, and the tuning history is in `docs/GNC_TUNING_LOG.md`. `GNC_CheckParams`
 checks every field on load (finite, physically sensible, consistently ordered).
 GNC holds the table address only while one cycle runs, and calls
 `CFE_TBL_Manage` from the HK wakeup, so a new image is activated between

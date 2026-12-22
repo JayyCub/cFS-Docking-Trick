@@ -1,9 +1,9 @@
 # Implementing Attitude Autopilot — A Learning Guide
 
-> **Historical document.** This was the step-by-step guide written before realism phase 4, when Unity computed attitude errors and sent them to cFS in a hand-built packet; the files and structs it names no longer exist. Unity was replaced by NASA Trick + JEOD in December 2026; for the current system see [PROJECT_OVERVIEW.md](../PROJECT_OVERVIEW.md) (§9.4 navigation, §9.5 attitude control) and [DEV_REFERENCE.md](DEV_REFERENCE.md).
+> **Historical document.** This was the step-by-step guide written before realism phase 4, when Unity computed attitude errors and sent them to cFS in a hand-built packet; the files and structs it names no longer exist. Unity was replaced by NASA Trick + JEOD in December 2026; for the current system see [ARCHITECTURE.md](../ARCHITECTURE.md) (§9.4 navigation, §9.5 attitude control) and [DEV_REFERENCE.md](../DEV_REFERENCE.md).
 
 
-> **Status: historical.** This was written as a self-guided learning exercise *before* the attitude autopilot existed. The work described here is now complete — it shipped as Phase 5F (see [PROJECT.md](PROJECT.md)): the telemetry packet carries per-axis `PitchError_deg`/`YawError_deg`/`RollError_deg`, and Channel 3 of `GNC_APP_ComputeControl()` runs the full PD law (`AttKp`/`MaxAttRate` in the parameter table) described below. Kept as a record of the reasoning process and as a template for tackling the next open item (Phase 6-6, stuck-thruster fault injection) the same way — not as a live TODO.
+> **Status: historical.** This was written as a self-guided learning exercise *before* the attitude autopilot existed. The work described here is now complete — it shipped as Phase 5F (see [UNITY_ERA.md](UNITY_ERA.md)): the telemetry packet carries per-axis `PitchError_deg`/`YawError_deg`/`RollError_deg`, and Channel 3 of `GNC_APP_ComputeControl()` runs the full PD law (`AttKp`/`MaxAttRate` in the parameter table) described below. Kept as a record of the reasoning process and as a template for tackling the next open item (Phase 6-6, stuck-thruster fault injection) the same way — not as a live TODO.
 
 This guide gives you the map, the right questions, and pointers to the relevant code. It does not give you the implementation. The goal is for you to reason through each decision yourself.
 
@@ -75,7 +75,7 @@ Think about: where do your new fields go? What byte offset do they start at? Wha
 
 Find `GNC_APP_UnityTlm_t`. Add the corresponding fields to the struct. The order and types must match the order Unity writes them exactly — this is a raw memory copy over UDP, no serialization library.
 
-After changing the struct, update `SIMLINK_SimState_t` in `sim_io/fsw/inc/simlink_icd.h` (its `_Static_assert` size) and `SimLinkProtocol.cs` together — see `Docs/SIMLINK_ICD.md`. SIM_IO rejects and counts (`RxBadFrame`) any frame whose size does not match, so a mismatch shows up in SIM_IO HK and a single EVS error instead of silently corrupting fields.
+After changing the struct, update `SIMLINK_SimState_t` in `sim_io/fsw/inc/simlink_icd.h` (its `_Static_assert` size) and `SimLinkProtocol.cs` together — see `docs/SIMLINK_ICD.md`. SIM_IO rejects and counts (`RxBadFrame`) any frame whose size does not match, so a mismatch shows up in SIM_IO HK and a single EVS error instead of silently corrupting fields.
 
 ---
 

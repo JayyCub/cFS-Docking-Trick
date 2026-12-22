@@ -1,8 +1,8 @@
-# cFS Docking Simulator: System Overview
+# cFS Docking Simulator: Architecture
 
-*The master guide to what this project is, how its parts fit together, and how each subsystem works, as of the Trick/JEOD overhaul (December 2026).*
+*The master guide to what this project is, how its parts fit together, and how each subsystem works.*
 
-This document explains the whole system: the big picture, the design patterns behind it, every major subsystem in detail, how it's tested, and how it got here. For step-by-step instructions on running it, see [Docs/OPERATIONS.md](Docs/OPERATIONS.md). For tuning and "how do I change X" recipes, see [Docs/DEV_REFERENCE.md](Docs/DEV_REFERENCE.md). For the byte-level interface, see [Docs/SIMLINK_ICD.md](Docs/SIMLINK_ICD.md).
+This document explains the whole system: the big picture, the design patterns behind it, every major subsystem in detail, how it's tested, and how it got here. For step-by-step instructions on running it, see [OPERATIONS.md](OPERATIONS.md). For tuning and "how do I change X" recipes, see [DEV_REFERENCE.md](DEV_REFERENCE.md). For the byte-level interface, see [SIMLINK_ICD.md](SIMLINK_ICD.md).
 
 ---
 
@@ -38,8 +38,8 @@ The project splits the world the way a real spacecraft program does:
 |---|---|---|
 | The universe (orbits, gravity, atmosphere, contact) | Reality | **NASA Trick + JEOD**: both vehicles as 6-DOF bodies in Earth orbit, GGM05C gravity, MET drag, Sun/Moon, Earth rotation, contact |
 | The vehicle hardware (sensors, valves, latches, CMGs) | Avionics boxes, mechanisms | **C++ models on JEOD** (`sim/models/rpod`): sensors, Draco RCS, docking mechanism, ISS attitude control |
-| The flight computer | RTOS + flight software | **cFS** in a Docker container: the custom apps `sim_io`, `nav`, `gnc_app` and `rcs`, plus NASA's LC, SC, DS, HS and others |
-| Mission control | Ground system | `ground_console.py` (browser console), the three.js viewer, `gnc_cmd.py` (command uplink), `tools/fdr_decode.py` (recorder playback) |
+| The flight computer | RTOS + flight software | **cFS** in a Docker container: the custom apps `sim_io`, `nav`, `gnc_app` and `rcs`, plus twelve NASA apps for fault protection, recording, health and safety, table integrity, housekeeping, memory diagnostics and file management |
+| Mission control | Ground system | `ground/console_server.py` (browser console), the three.js viewer, `ground/gnc_cmd.py` (command uplink), `tools/fdr_decode.py` (recorder playback), all decoding through one mission database (`ground/mission_db.py`) |
 
 The rule that governs everything: **the simulation is only the physical world. All decision-making is flight software.** The sim doesn't know where the docking port is from flight software's point of view. It produces noisy sensor readings, and cFS has to work out its own navigation solution, decide what to do, choose thrusters and command valves. It also has to notice when something is wrong. That separation makes this a flight-software project rather than a game.
 
@@ -103,9 +103,9 @@ flowchart LR
     end
 
     subgraph GROUND["Ground segment (host)"]
-        CONSOLE["ground_console.py<br/>browser console :8080"]
-        VIEW["viewer/ (three.js)<br/>:8080/viewer/"]
-        CMD["gnc_cmd.py"]
+        CONSOLE["ground/console_server.py<br/>browser console :8080"]
+        VIEW["ground/viewer (three.js)<br/>:8080/viewer/"]
+        CMD["ground/gnc_cmd.py"]
         FDR["tools/fdr_decode.py"]
     end
 
@@ -127,7 +127,7 @@ In words, once every 0.2 s of simulated time:
 5. `rcs` decides which thrusters fire and for how long (`THRUSTER_CMD`).
 6. `sim_io` sends those valve on-times back; the sim opens the valves and JEOD integrates the next 0.2 s (40 steps of 5 ms).
 
-Around that loop, NASA's standard apps record data (DS), watch for faults (LC), respond to them (SC), check the apps are alive (HS), and talk to the ground (TO_LAB/CI_LAB).
+Around that loop, NASA's standard apps record data (DS), watch for faults (LC), respond to them (SC), check the apps are alive (HS), checksum the tables and code (CS), build a vehicle summary packet (HK), sample flight-software internals (MD), and talk to the ground (TO_LAB/CI_LAB). See §9.7.
 
 ---
 
@@ -146,11 +146,11 @@ Apps never call each other. Each publishes messages with a message ID (MID), and
 
 ### 3.4 Lock-step on simulation time
 cFS is never scheduled by a wall clock for control. **The arrival of a `SIM_STATE` is the clock tick.** The sim holds its integration until the answer comes back, so:
-- every run with the same inputs and seeds gives the same result;
 - a slow frame or a breakpoint never desynchronises the two sides;
-- the simulation runs faster than real time (about 18×), or paced to the wall clock for watching.
+- the simulation runs faster than real time (about 18×), or paced to the wall clock for watching;
+- the world and its sensor noise are reproducible from the seed.
 
-The only wall-clock work is housekeeping at 1 Hz, plus the link-loss watchdog, which has to work precisely when no `SIM_STATE` arrives.
+The wall-clock work is the background schedule (`sch_lab_table.c`): 1 Hz housekeeping, LC sampling and the link-loss watchdog (which has to work precisely when no `SIM_STATE` arrives), plus CS's 2 Hz checksum pass and CF's 10 Hz engine tick. Because that schedule and the host's UDP timing interleave with the lock-step cycle, a closed-loop run is not bit-for-bit repeatable: two runs of the same seed agree to well within the dispersions, not to the last digit. Flight-software changes are therefore judged statistically, with a 20-seed Monte Carlo compared against a baseline (`tools/mc_compare.py`, §13.4).
 
 ### 3.5 Separate copies of "the truth"
 Flight software has its **own** model of the vehicle in configuration tables: thruster geometry (`rcs_thr_tbl.c`), mass and inertia (`gnc_param_tbl.c`), port and sensor mounting (`nav_cfg_tbl.c`). The sim's "as-built" values live in `sim/SIM_rpod/Modified_data/geometry.py` and the hardware models. They deliberately differ in the ways real ones do: the true CoM moves as propellant burns, each thruster has its own thrust and pointing error, the ISS attitude is only known to 0.02°. The Monte Carlo disperses all of these.
@@ -168,7 +168,7 @@ Per-cycle state goes out as fixed-layout telemetry packets (GNC `STATE`, `NAV_SO
 Every structure that crosses a boundary has `_Static_assert`s on its size. The Trick sim compiles the cFS SimLink header itself (through a two-line `common_types.h` shim), so the two ends cannot disagree; the Python test stand-in mirrors it with `struct` formats and its own size asserts.
 
 ### 3.10 Use NASA's frameworks to the max
-Where NASA has a model, the project uses it rather than writing its own: JEOD for orbital and rigid-body dynamics, gravity, atmosphere, ephemerides, mass trees and contact; Trick for scheduling, integration, recording, the variable server and frame profiling; cFS's LC/SC/DS/HS for fault protection and recording. Custom code is limited to what NASA doesn't supply: the vehicle-specific hardware models and the flight apps.
+Where NASA has a model, the project uses it rather than writing its own: JEOD for orbital and rigid-body dynamics, gravity, atmosphere, ephemerides, mass trees and contact; Trick for scheduling, integration, recording, the variable server and frame profiling; cFS's LC/SC/DS/HS/CS/HK/MD/MM/CF/FM for fault protection, recording, integrity checking, housekeeping, diagnostics and files. Custom code is limited to what NASA doesn't supply: the vehicle-specific hardware models and the flight apps.
 
 ---
 
@@ -229,13 +229,13 @@ All frames are right-handed (SimLink v6).
 - **Approach geometry.** Dragon starts about 25 m ahead of the station on **+V-bar** and closes in the −X (LVLH) direction onto the forward port, IDA-2 on PMA-2 at Node 2. That's the real Dragon approach.
 - **Quaternions** are `(x, y, z, w)`, Hamilton product, and `q_A_B` rotates vectors from frame B into frame A with `v' = q v q*`. JEOD's own `Quaternion` class uses a different convention; the sim models work with JEOD's transformation matrices (`T_parent_this`) and convert at the boundary (`sim/models/rpod/common/rpod_math.hh`).
 - **The docking roll index** is explicit in the NAV table: `DockedQuat_TP` = 180° about Y.
-- **From Unity.** The Unity world was left-handed (+Y radial, −Z along-track, +X cross-track) and its LVLH didn't rotate. The geometry was carried over by a reflection: Dragon body X was negated (so +Z stays out the port and +Y up), and the scene's start pose was re-expressed in NASA LVLH relative to the port. Torques transform as pseudovectors under that reflection; the conversion was checked numerically.
+- **From Unity.** The earlier Unity world was left-handed (+Y radial, −Z along-track, +X cross-track) and its LVLH didn't rotate. The geometry was carried over by a reflection: Dragon body X was negated (so +Z stays out the port and +Y up), and the scene's start pose was re-expressed in NASA LVLH relative to the port. Torques transform as pseudovectors under that reflection; the conversion was checked numerically.
 
 ---
 
 ## 6. SimLink: the simulation ⇄ cFS interface
 
-A small binary protocol with real-avionics framing. The full layout is in [Docs/SIMLINK_ICD.md](Docs/SIMLINK_ICD.md).
+A small binary protocol with real-avionics framing. The full layout is in [SIMLINK_ICD.md](SIMLINK_ICD.md).
 
 ```
 ┌──────────────────────── Header (24 B) ─────────────────────────┐┌─ payload ─┐┌─ Trailer (4 B) ─┐
@@ -328,7 +328,7 @@ Port-to-port position and rate in the ISS port frame, attitude error to the dock
 | **ISS broadcast** | The ISS's own GPS state (same error model) and attitude (0.02° Gauss-Markov, τ 600 s, + 0.002° white), at 1 Hz | | |
 | **Mechanism switches** | `DockingMechanism` state | none | none |
 
-**Determinism.** Each device has its own seeded generator, so turning one sensor off doesn't change another's noise, and lock-stepped runs repeat exactly.
+**Independent noise streams.** Each device has its own seeded generator, so turning one sensor off doesn't change another's noise.
 
 **Fault injection.** `hw.sensors.imu_fail`, `st_fail`, `rps_fail`, `gps_fail` and `iss_link_fail` drop a device's valid bit.
 
@@ -349,8 +349,14 @@ Port-to-port position and rate in the ISS port frame, attitude error to the dock
 | LC | NASA | Limit Checker: watchpoints + actionpoints = fault detection |
 | SC | NASA | Stored Command: relative-time sequences (RTSs) = fault responses |
 | DS | NASA | Data Storage: onboard flight-data recorder files |
-| HS | NASA | Health & Safety: alerts if a flight app stops running |
-| SCH_LAB | NASA sample | 1 Hz housekeeping requests and LC wall-clock sampling (**not** the control cycle) |
+| HS | NASA | Health & Safety: alerts if a flight app (or the lab I/O apps) stops running; watches for critical events |
+| CS | NASA | Checksum: background CRC of every mission table, the cFE core and the apps' code |
+| HK | NASA | Housekeeping: copies fields from many packets into one 1 Hz vehicle summary |
+| MD | NASA | Memory Dwell: samples `GNC_APP_Data` internals by symbol name |
+| MM | NASA | Memory Manager: ground peek and poke by symbol or address |
+| CF | NASA | CFDP file transfer engine |
+| FM | NASA | File Manager: directory listings, copies, deletes, free space |
+| SCH_LAB | NASA sample | The background schedule: housekeeping requests, LC wall-clock sampling, HS/SC/MD wakeups, CS and CF cycles (**not** the control cycle) |
 | CI_LAB / TO_LAB | NASA sample | Command uplink (UDP 1234) / telemetry downlink (UDP 2234) |
 
 ### 9.2 Message map (custom apps)
@@ -362,7 +368,9 @@ Port-to-port position and rate in the ISS port frame, attitude error to the dock
 | 0x08A2 | `RCS_ACT_REQ` | gnc_app → rcs |
 | 0x0898 | `SIM_IO_THRUSTER_CMD` | rcs → sim_io (to the sim), gnc_app (achieved impulse), DS |
 | 0x0895 | `GNC_STATE` (per cycle) | gnc_app → TO_LAB, DS, LC |
-| 0x0893 / 0x0896 / 0x0899 / 0x08D0 | HK (1 Hz) | gnc_app / sim_io / rcs / nav → TO_LAB, DS, LC |
+| 0x0893 / 0x0896 / 0x0899 / 0x08D0 | HK (1 Hz) | gnc_app / sim_io / rcs / nav → TO_LAB, DS, LC, HK |
+| 0x089C | `RPOD_SUMMARY` (1 Hz) | HK (copy table `hk_cpy_tbl.c`) → TO_LAB |
+| 0x0891 | MD dwell packet (1 Hz) | MD (dwell table `md_dw01.c`) → TO_LAB |
 | 0x1893 / 0x1896 / 0x1899 / 0x18D0 | ground commands | CI_LAB or SC → each app |
 
 ### 9.3 `sim_io`: the device-interface app
@@ -443,6 +451,7 @@ stateDiagram-v2
     HOLD --> DEPART: ABORT
     DEPART --> IDLE: retreat done +<br/>free drift passively safe
     IDLE --> CORRECT: GO (after abort)
+    IDLE --> HOLD: HOLD (thrust inhibited<br/>until GO if ABORT is latched)
     DOCKED --> [*]
     note right of DEPART: GO and HOLD are refused<br/>until the manoeuvre ends
     note left of IDLE: any undocked phase → MANUAL<br/>on a stick deflection; GO → CORRECT
@@ -453,7 +462,7 @@ stateDiagram-v2
 | **IDLE** | Nothing fires. Boot state, and after an abort manoeuvre. |
 | **CORRECT** | Holds range (axial station-keep), drives the port onto the docking axis. |
 | **APPROACH** | Closes along the axis, holding the centreline. Speed = clamp(0.02 × range, 0.10, cap); cap 0.30 m/s before hold point 1, 0.10 after; never above 90 % of the approach envelope. |
-| **HOLD** | Station-keeps at the range where it stopped (position + velocity feedback). Released by GO. |
+| **HOLD** | Station-keeps at the range where it stopped (position + velocity feedback). Released by GO. Commanded while the ABORT latch is set (after an abort, or at boot), HOLD is recorded but nothing fires until GO. Commanded without a usable relative solution, the hold range is captured when NAV becomes valid, and the vehicle only damps its velocity until then. |
 | **MANUAL** | Crew flies: translation stick = acceleration command; rotation stick = rate command with **rate hold** (released stick → damps to zero). |
 | **DEPART** | Abort: collision-avoidance manoeuvre (below). |
 | **DOCKED** | Soft capture sensed. Nothing fires; the mechanism retracts and hard-mates on its own. |
@@ -496,7 +505,7 @@ flowchart LR
     N -- "no: safety can't be checked" --> M["Retreat the full 0.30 m/s<br/>(IMU-measured, or RCS achieved<br/>impulse if the IMU is out)"] --> F
 ```
 
-**Passive safety check.** Every cycle, GNC propagates NAV's centre-of-mass state with the **closed-form Clohessy-Wiltshire (Hill) solution** (in NASA LVLH axes), assuming every thruster stops now and attitude is held. It finds the closest the chaser port would come to the ISS port over the next orbit, and publishes that as `DriftSafeRange_m` (shown on the console's FDIR panel). A posigrade retreat from +V-bar rises and drifts behind the station, so a 0.1 m/s retreat is typically safe by tens of metres.
+**Passive safety check.** Every cycle, GNC propagates NAV's centre-of-mass state with the **closed-form Clohessy-Wiltshire (Hill) solution** (in NASA LVLH axes, at the mean motion NAV derives from the ISS broadcast; GNC falls back to its nominal 0.00113 rad/s when LVLH is invalid or the value is outside a LEO band), assuming every thruster stops now and attitude is held. It finds the closest the chaser port would come to the ISS port over the next orbit, and publishes that as `DriftSafeRange_m` (shown on the console's FDIR panel). A posigrade retreat from +V-bar rises and drifts behind the station, so a 0.1 m/s retreat is typically safe by tens of metres.
 
 **When navigation is lost** (the usual reason for a fault-protection abort), the passive-safety check is impossible, so DEPART takes the conservative branch and delivers the full 0.30 m/s. Flying against JEOD showed why: with the IMU failed at 7 m, the old 0.10 m/s retreat only cancelled the 0.10 m/s approach, and orbital motion then carried Dragon past PMA-2 with 0.53 m to spare. With the full retreat the range grows steadily (27 m → 157 m over the next 11 minutes).
 
@@ -507,6 +516,23 @@ GNC's impulse request becomes valve on-times in two steps:
 2. **Pulse-width modulation.** On-time = J / 400 N. If any pulse would exceed **0.19 s**, the whole solution is scaled down, which preserves direction. Pulses shorter than the **20 ms minimum impulse bit** round up if they're at least half of it and are dropped otherwise.
 
 `rcs` publishes the on-times plus the **achieved** impulse, so GNC's health check compares against what was really commanded.
+
+### 9.7 Spacecraft services (NASA apps)
+The four mission apps fly the vehicle; NASA's standard apps do what every cFS spacecraft also needs. Each is configured by a mission table in `fsw/rpod_defs`, not by changes to NASA's code.
+
+| App | What it does here | Configured in |
+|---|---|---|
+| **LC / SC** | Fault protection (§10) | `lc_def_wdt.c`, `lc_def_adt.c`, `sc_rts001.c`–`sc_rts004.c` |
+| **DS** | Flight recorder (§11.4) | `ds_file_tbl.c`, `ds_filter_tbl.c` |
+| **HS** | Watches the four mission apps, LC, SC, DS and the SCH_LAB, TO_LAB and CI_LAB I/O apps; raises an event if one stops counting | `hs_amt.c` |
+| **CS** | Background CRC of the 20 tables that define the vehicle's behaviour (every mission-app table and the LC, SC, HS, DS, CF, FM, HK, SCH_LAB and TO_LAB tables), worked through a slice at a time on a 2 Hz background cycle. A miscompare raises an event and trips LC AP 6 (§10) | `cs_tablestbl.c` |
+| **HK** | Builds `RPOD_SUMMARY` (0x089C), a 104-byte, 1 Hz packet of the numbers a flight controller watches: phase, range, closing speed, lateral offset, NAV status and sigmas, link health, LC results, HS enables, CS and DS counters. One packet instead of ten for a thin downlink | `hk_cpy_tbl.c` (layout in `fsw/rpod_defs/inc/rpod_summary_tlm.h`, offsets checked at compile time) |
+| **MD** | Samples 16 `GNC_APP_Data` internals by symbol name at 1 Hz (phase, latches, hold-point arming, `HoldRange_m`, under-delivery streak, the mean motion NAV supplied, …): state that no telemetry packet carries. RTS 1 loads and activates the dwell table at boot | `md_dw01.c` |
+| **MM** | Ground peek and poke of memory, by address or by symbol (the PSP's RAM-direct mode is enabled for it). Used by `tools/table_integrity_check.py` to corrupt a live table on purpose | — |
+| **CF** | The CFDP file-transfer engine, ticked at 10 Hz | NASA's default configuration table |
+| **FM** | File management: directory listings, copy, move, delete, free space | NASA's default monitor table |
+
+`ground/mission_db.py` decodes `RPOD_SUMMARY` and the MD dwell packet, and `tests/ground/test_fsw_parity.py` checks its formats against the C headers.
 
 ---
 
@@ -521,6 +547,7 @@ flowchart LR
         M3["NAV SOLUTION: ConsecRpsRejects"]
         M4["GNC STATE: OverspeedStreak"]
         M5["GNC STATE: CorridorStreak"]
+        M6["CS HK: TablesCSErrCounter"]
     end
     subgraph DECIDE["Decide (LC watchpoints → actionpoints)"]
         A0["AP0 link loss"]
@@ -529,6 +556,7 @@ flowchart LR
         A3["AP3 LIDAR rejects"]
         A4["AP4 overspeed"]
         A5["AP5 out of corridor"]
+        A6["AP6 table checksum<br/>(monitor only)"]
     end
     subgraph ACT["Act (SC stored sequences)"]
         R2["RTS 2 → GNC ABORT<br/>(retreat manoeuvre)"]
@@ -540,6 +568,7 @@ flowchart LR
     M3 --> A3 --> R3
     M4 --> A4 --> R3
     M5 --> A5 --> R2
+    M6 --> A6 -. event to the ground .-> GROUNDALERT["ALERT"]
 ```
 
 | AP | Fault | Trips when | Response |
@@ -555,38 +584,45 @@ flowchart LR
 AP6 stays PASSIVE by design. CS checksums the 20 tables that define the vehicle's behaviour (`fsw/rpod_defs/tables/cs_tablestbl.c`) in the background; a miscompare has no single safe automatic response, so LC reports it and the ground decides. `tools/table_integrity_check.py` flips one byte of a live table with MM and checks the whole chain.
 
 **Two sampling rate groups.**
-- AP0 is sampled by SCH_LAB at 1 Hz of wall-clock time, because it must work while the simulation is silent.
+- AP0 and AP6 are sampled by SCH_LAB at 1 Hz of wall-clock time: AP0 because it must work while the simulation is silent, AP6 because CS runs in the background.
 - APs 1–5 are sampled by `gnc_app` at the end of every lock-step cycle, so their persistence counts **simulation cycles**.
 
 **Re-arming.**
 - **RTS 1** runs at boot: it turns LC on and enables RTS 2–4.
-- After a response fires, its actionpoint goes PASSIVE, so a persisting fault doesn't re-trigger every cycle. **RTS 4** (`gnc_cmd.py rearm`) sets them all ACTIVE again.
+- After a response fires, its actionpoint goes PASSIVE, so a persisting fault doesn't re-trigger every cycle. **RTS 4** (`gnc_cmd.py rearm`) sets them all ACTIVE again, then returns AP 6 to PASSIVE.
+- The RTS numbers and the AP numbers live in one header, `fsw/rpod_defs/cpu1/tables/dock_fdir.h`, which the LC and SC tables include and the ground parity tests read.
 - **HS** separately raises an event if any mission app stops running.
 
 ---
 
 ## 11. Ground segment
 
-### 11.1 Ground console (`ground_console.py`, http://localhost:8080)
-A Python server receives TO_LAB telemetry (UDP 2234), decodes the packets, and streams them to a browser page (`console.html`) over server-sent events. Panels:
+Everything on the ground decodes through one **mission database**, `ground/mission_db.py`: message IDs, packet formats, the command dictionary (with each command's hazard class and expected verification event), phase names, event IDs and limits. The console, the command line, the test drivers and the recorder decoder all import it, and `tests/ground/test_fsw_parity.py` checks it against the flight-software headers and tables, so the ground cannot drift from the flight software unnoticed.
+
+### 11.1 Ground console (`ground/console_server.py`, http://localhost:8080)
+A Python server (standard library only) receives TO_LAB telemetry (UDP 2234), decodes it and streams it to the browser page (`ground/web/console/`) over server-sent events. Panels:
 
 | Panel | Shows |
 |---|---|
-| Phase and status | Phase badge, flags, range, closing speed, lateral offset, attitude errors (all from NAV, i.e. what flight software believes) |
-| **FDIR** | LC state, each actionpoint ARMED/FIRED and PASS/FAIL, the under-delivery / overspeed / corridor streaks, the predicted free-drift closest approach, abort retreat Δv, and a **RE-ARM** button |
-| **NAV** | Relative nav valid/converging, attitude source (star tracker / + LIDAR pose / gyro-only), position, velocity and attitude σ, LIDAR fixes used / rejected / missing, last innovation, filter inits, live **gyro and accelerometer bias estimates** |
+| **Approach** | Phase, range, closing speed, lateral offset, corridor used, attitude errors (all from NAV, i.e. what flight software believes), GNC flags |
+| **Attitude, Position & Velocity** | Strip charts of the approach |
+| **Link & Commanding** | Telemetry staleness, SIM_STATE and cycle counts, command counters |
+| **FDIR** | LC state, each actionpoint ARMED/FIRED and PASS/FAIL (AP 6 shown as a monitor), the under-delivery / overspeed / corridor streaks, the predicted free-drift closest approach, abort retreat Δv |
+| **Navigation** | Relative nav and LVLH validity, attitude source, position / velocity / attitude σ, last innovation, LIDAR accept and reject counts, gyro and accelerometer bias estimates |
+| **Thrusters & Sim Link** | RCS requests and saturation, SimLink frame counters |
+| **Onboard Services** | SC sequences enabled and running, HS apps alive and CPU load, DS recorder state and counts |
 | Events | The cFS event log |
-| Commands | GO / HOLD / ABORT / NOOP buttons and keyboard shortcuts |
+| Commands | GO / HOLD / ABORT / NOOP / RESET / FDIR re-arm / TLM enable buttons, with keys G H A N R F T. Each command is verified: the console waits for the matching event or counter change and marks it accepted, rejected or unverified |
 
-The console also writes every STATE packet to `run_logs/gnc_state_<time>.csv`.
+Click any tile for what it means, which packet it comes from and what its colours mean. `--demo` replays scripted telemetry with no cFS or sim. The console also writes every STATE packet to `run_logs/gnc_state_<time>.csv`.
 
-> The console sends the "start telemetry" command to TO_LAB once, at startup. If you start it before cFS, press `t` (Enable TO_LAB TLM).
+> The console sends the "start telemetry" command to TO_LAB once, at startup. If you start it before cFS, press `T`.
 
-### 11.2 Commands (`gnc_cmd.py`)
-`noop`, `reset`, `go`, `hold`, `abort`, `rearm` (re-arm fault protection), `trace-on` / `trace-off` (per-cycle GNC debug line), `nav-reset` (re-initialise NAV's translation filter).
+### 11.2 Commands (`ground/gnc_cmd.py`)
+`noop`, `reset`, `go`, `hold`, `abort`, `rearm` (re-arm fault protection), `trace-on` / `trace-off` (per-cycle GNC debug line), `nav-reset` (re-initialise NAV's translation filter), `tlm-enable`. `--list` prints the whole command dictionary.
 
-### 11.3 The 3D viewer (`viewer/`, http://localhost:8080/viewer/)
-A three.js page with no build step and no physics: it draws what the simulation says is true. `viewer_bridge.py` (inside the ground console) subscribes to the Trick variable server on port 7777 and streams truth at 20 Hz on its own server-sent-event channel; the page also reads the console's telemetry stream, so its HUD puts **simulation truth beside flight software's belief**.
+### 11.3 The 3D viewer (`ground/viewer/`, http://localhost:8080/viewer/)
+A three.js page with no build step and no physics: it draws what the simulation says is true. `ground/viewer_bridge.py` (inside the ground console) subscribes to the Trick variable server on port 7777 and streams truth at 20 Hz on its own server-sent-event channel; the page also reads the console's telemetry stream, so its HUD puts **simulation truth beside flight software's belief**.
 
 | Feature | Detail |
 |---|---|
@@ -597,7 +633,7 @@ A three.js page with no build step and no physics: it draws what the simulation 
 | Sticks | WASD/RF translate, arrows + Q/E rotate: sent to the sim, which passes them to cFS in `SIM_STATE` |
 | Debug (`G`) | The JEOD contact geometry the sim actually uses (petals, rims, hull capsules) |
 
-The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. Model alignment is in `viewer/model_align.js`.
+The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. Model alignment is in `ground/viewer/model_align.js`.
 
 ### 11.4 Flight data recorder
 DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all housekeeping) and `/cf/fdr_evs<seq>.dat` (every event) next to `core-cpu1`. `tools/fdr_decode.py` turns them into CSVs (`.gnc_state.csv`, `.nav_solution.csv`, `.thruster_cmd.csv`, `.nav_hk.csv`, …) and an events text file.
@@ -608,12 +644,14 @@ DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all h
 
 | Table | File | Holds |
 |---|---|---|
-| `GNC_APP.ParamTbl` | `cFS/apps/gnc_app/fsw/tables/gnc_param_tbl.c` | Mass and inertia; approach speeds and hold points; lateral and attitude gains and deadbands; phase-plane deceleration; CW accumulator release; approach envelope and corridor; abort Δv and passive-safety criteria; `LatVelAtPort` (port vs CoM velocity) |
-| `NAV.CfgTbl` | `cFS/apps/nav/fsw/tables/nav_cfg_tbl.c` | Chaser port and LIDAR mounting; ISS port pose (relative to the ISS CoM) and docked roll index; ISS-broadcast age limit and attitude jitter; relative-GPS noise; sensor noise models; process noise; bias models; gates; validity limits |
-| `RCS.ThrTbl` | `cFS/apps/rcs/fsw/tables/rcs_thr_tbl.c` | 16 thruster positions, directions (right-handed body frame), enables; thrust; min/max on-time |
-| `SIM_IO.CfgTbl` | `cFS/apps/sim_io/fsw/tables/sim_io_cfg_tbl.c` | UDP ports and destination host |
-| LC / SC / DS / HS | `cFS/sample_defs/cpu1/tables/` | Watchpoints and actionpoints, RTS 1–4, recorder files and filters, app monitor |
-| TO_LAB / SCH_LAB | `cFS/sample_defs/tables/` | Downlink subscriptions, 1 Hz schedule |
+| `GNC_APP.ParamTbl` | `fsw/apps/gnc_app/fsw/tables/gnc_param_tbl.c` | Mass and inertia; approach speeds and hold points; lateral and attitude gains and deadbands; phase-plane deceleration; CW accumulator release; approach envelope and corridor; abort Δv and passive-safety criteria; `LatVelAtPort` (port vs CoM velocity) |
+| `NAV.CfgTbl` | `fsw/apps/nav/fsw/tables/nav_cfg_tbl.c` | Chaser port and LIDAR mounting; ISS port pose (relative to the ISS CoM) and docked roll index; ISS-broadcast age limit and attitude jitter; relative-GPS noise; sensor noise models; process noise; bias models; gates; validity limits |
+| `RCS.ThrTbl` | `fsw/apps/rcs/fsw/tables/rcs_thr_tbl.c` | 16 thruster positions, directions (right-handed body frame), enables; thrust; min/max on-time |
+| `SIM_IO.CfgTbl` | `fsw/apps/sim_io/fsw/tables/sim_io_cfg_tbl.c` | UDP ports and destination host |
+| LC / SC / DS / HS / HK / MD | `fsw/rpod_defs/cpu1/tables/` | Watchpoints and actionpoints, RTS 1–4, recorder files and filters, app monitor, summary copy table, dwell table; `dock_fdir.h` numbers the APs and RTSs |
+| CS / TO_LAB / SCH_LAB | `fsw/rpod_defs/tables/` | Checksummed-table list, downlink subscriptions, the background schedule |
+
+Mission tables in `fsw/rpod_defs` replace the NASA apps' example tables by name at build time (`fsw/rpod_defs/cpu1/install_custom.cmake`), so the NASA submodules stay unmodified.
 
 Every custom table has a load-time **validator**. An image that fails it (a non-unit quaternion, a negative sigma, a profile with ranges out of order, and so on) is rejected with an event, and the last good table stays active.
 
@@ -627,10 +665,10 @@ Testing happens in layers, from fast and narrow to slow and complete:
 flowchart BT
     L0["⓪ World-model checks<br/>dynamics vs closed form, momentum, sensor statistics"]
     L1["① Compile gates<br/>-std=c99 -pedantic -Wall -Werror · _Static_assert layouts<br/>sim compiles the cFS ICD header itself"]
-    L2["② SimLink smoke test<br/>real cFS (all apps, LC/SC) + Python world stand-in, 13 steps, ~4 min"]
+    L2["② SimLink smoke test + table integrity<br/>real cFS (all apps, LC/SC/CS/MM) + Python world stand-in, 14 steps, ~4 min"]
     L3["③ Closed loop<br/>real cFS + full Trick/JEOD world + stand-in operator, ~1 min per docking"]
-    L4["④ Monte Carlo<br/>closed loop × N dispersed seeds, JSON verdict per case"]
-    L5["⑤ Flight test<br/>run-mac.sh + viewer + console, by hand"]
+    L4["④ Monte Carlo<br/>closed loop × N dispersed seeds, JSON verdict per case,<br/>compared statistically against a baseline"]
+    L5["⑤ Flight test<br/>run.sh + viewer + console, by hand"]
     L0 --> L1 --> L2 --> L3 --> L4 --> L5
 ```
 
@@ -648,8 +686,8 @@ Runs `RUN_checks`, the Trick/JEOD world for 10 minutes with no flight software a
 
 The momentum check earned its keep: it showed that giving the ring a coarser gravity field than Dragon (a speed shortcut) put a spurious ~5e-3 N·m torque on the vehicle, so every body now uses the same field.
 
-### 13.1 Compile gates
-The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the build. Every interface struct has size asserts, and the Trick sim compiles the cFS SimLink header (the v6 GPS and ISS blocks also have offset asserts), so a mismatched layout can't build on either side.
+### 13.1 Compile gates and static analysis
+The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the build. Every interface struct has size asserts, and the Trick sim compiles the cFS SimLink header (the v6 GPS and ISS blocks also have offset asserts), so a mismatched layout can't build on either side. Mission tables that copy fields by offset (HK, MD, LC) are checked with `CompileTimeAssert`s on the structures they name. cppcheck and CodeQL run over the mission apps and tables in CI.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
 Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v6: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
@@ -672,12 +710,15 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 14 | HOLD after the abort, drifting in | HOLD recorded, valves closed until GO |
 
 ```bash
-./cfs-dev.sh bash -c 'cd build-native_std/exe/cpu1 && exec ./core-cpu1'   # in one terminal
-python3 tools/simlink_smoke.py                                          # in another
+scripts/cfs-dev.sh bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1'   # in one terminal
+python3 tools/simlink_smoke.py                                              # in another
+python3 tools/table_integrity_check.py                                      # CS → LC chain, below
 ```
 
+**Table integrity** (`tools/table_integrity_check.py`) checks the CS → LC chain against the same running cFS: it asks cFE TBL where `GNC_APP.ParamTbl` lives, has MM flip one byte of it, and expects CS to report the miscompare, LC AP 6 to go from PASS to FAIL and CS's error counter to rise; then it restores the byte.
+
 ### 13.3 Closed loop: `tools/closed_loop.sh`
-Starts cFS in Docker and the full Trick/JEOD sim, with `tools/auto_go.py` standing in for the operator (GO once NAV is valid and at each hold point). The sim runs as fast as cFS answers, so a docking from 25 m (approach, two holds, contact, soft capture, retraction, hard mate) takes about a minute. Logs land in `run_logs/closed_loop_<stamp>_{cfs,sim,auto_go}.log` and the truth recording in `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (read it with `tools/trk.py`). `tools/run_summary.py` turns a run into a JSON verdict: docked or not, contact conditions, capture and mate times, mate alignment, propellant, aborts.
+Starts cFS in Docker and the full Trick/JEOD sim, with `tools/auto_go.py` standing in for the operator (GO once NAV is valid and at each hold point). The sim runs as fast as cFS answers, so a docking from 25 m (approach, two holds, contact, soft capture, retraction, hard mate) takes one to two minutes. Logs land in `run_logs/closed_loop_<stamp>_{cfs,sim,auto_go}.log` and the truth recording in `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (read it with `tools/trk.py`). `tools/run_summary.py` turns a run into a JSON verdict: docked or not, contact conditions, capture and mate times, mate alignment, propellant, aborts.
 
 Nominal result: contact at 0.100 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. NAV's docking-port estimate stays within 1–3 cm of truth for the whole approach.
 
@@ -708,16 +749,31 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 | Lock-step | no timeouts (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
 
 ```bash
-tools/monte_carlo.sh 1 20        # seeds 1..20, ~1 minute each
+tools/monte_carlo.sh 1 20                                      # seeds 1..20, ~2 minutes each
+MC_BASELINE=run_logs/mc_<stamp>/results.jsonl tools/monte_carlo.sh 1 20   # and compare with a baseline
+python3 tools/mc_compare.py <baseline.jsonl> <candidate.jsonl>    # or compare two runs afterwards
 ```
+
+The Monte Carlo builds the sim and cFS once and flies every case on that build. **Regression gate.** Because closed-loop runs are not bit-for-bit repeatable (§3.4), a change to flight software is judged against a baseline run of the same seeds: `tools/mc_compare.py` fails if any case loses docking, aborts or reports a link, lock-step or summary error, and flags any metric whose mean moved by more than one baseline standard deviation or whose spread more than doubled.
 
 This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_filter_sim.c`) of the Unity era. Both carried their own simplified world in the old frames; the Trick/JEOD world is now the only truth model.
 
-### 13.5 Profiling
+### 13.5 Continuous integration
+`.github/workflows/ci.yml` runs on every push and pull request:
+
+| Job | Runs |
+|---|---|
+| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), shellcheck |
+| `fsw` | The full flight-software build in Ubuntu 22.04, then the SimLink smoke test and the table-integrity check against the real executable |
+| `static` | cppcheck over the mission apps and tables |
+
+`codeql.yml` runs CodeQL's security-and-quality queries over the same code. Trick and JEOD are not built in CI (they need a native install), so the world-model checks, closed loop and Monte Carlo are run locally.
+
+### 13.6 Profiling
 `RUN_profile` is the nominal run with Trick's frame logging on. `log_frame_userjobs_main.trk` gives each job's time per frame. It showed gravity evaluation dominating, which led to the 8×8 truncation and the narrower petal/rim contact window (6× → 29× real time); keeping hull contact on for the whole run brings it to about 18×.
 
-### 13.6 Flight test
-`./run-mac.sh`, the console and the viewer, flown by hand: GO, the sticks, faults.
+### 13.7 Flight test
+`./run.sh`, the console and the viewer, flown by hand: GO, the sticks, faults.
 
 ---
 
@@ -747,6 +803,9 @@ The planned "phase 6, physics realism" (real contact, a real capture sequence, C
 | Viewer | Unity scene, HUD, cameras | three.js page on the Trick variable server; truth vs flight-software HUD |
 | Testing | Python stand-in + C harnesses with their own worlds | Smoke test on v6, closed loop and Monte Carlo on the real world model |
 
+### 14.3 Its own project (December 2026)
+With Trick and JEOD settled, the flight software moved out of a fork of NASA's cFS bundle into this repository (`fsw/`), with cFE, OSAL, PSP and each NASA app as its own pinned submodule and the mission's configuration in `fsw/rpod_defs`. The remaining NASA apps (CS, HK, MD, MM, CF, FM) were put to work, the ground tools were rebuilt around one mission database, and CI was added. See [CHANGELOG.md](../CHANGELOG.md).
+
 Flight software changed to match the more realistic world, never the reverse:
 - **SimLink v6** with the GPS and ISS-broadcast blocks and right-handed frames.
 - **NAV** estimates inertial attitude, builds LVLH from the ISS broadcast (with mean motion), runs CW in NASA LVLH axes, uses relative GPS as a fallback, reports rate relative to LVLH, and models the ISS-attitude jitter in its LIDAR fix noise.
@@ -765,12 +824,30 @@ Lessons that shaped the sim (each one a real bug found by flying the loop):
 ## 15. Repository map
 
 ```
-cFS_Project/
-├── README.md                     project introduction and journal
-├── PROJECT_OVERVIEW.md           this document
-├── run-mac.sh                    one-command launch: cFS + sim + console + viewer
-├── env.sh                        TRICK_HOME / JEOD_HOME / JAVA_HOME / MAKEFLAGS
-├── Docs/                         OPERATIONS, DEV_REFERENCE, SIMLINK_ICD, RCS, attitude guide, roadmap
+cFS-Docking-Trick/
+├── README.md, CHANGELOG.md, LICENSE, NOTICE, THIRD_PARTY.md
+├── run.sh                        one-command launch: cFS + sim + console + viewer
+├── scripts/
+│   ├── env.sh                    TRICK_HOME / JEOD_HOME / JAVA_HOME / MAKEFLAGS
+│   ├── lib.sh                    shared launcher functions (cFS container, sim executable)
+│   └── cfs-dev.sh                run a command in the flight-software container
+├── docker/Dockerfile             the flight-software build and runtime image
+├── docs/                         this guide, OPERATIONS, DEV_REFERENCE, SIMLINK_ICD, RCS geometry,
+│                                 GNC tuning log, img/, history/ (the Unity era)
+├── fsw/                          the flight software
+│   ├── Makefile                  wrapper around the cFE mission build (build/exe/cpu1/core-cpu1)
+│   ├── cfe, osal, psp            NASA cFS framework (submodules)
+│   ├── apps/
+│   │   ├── sim_io/               device I/O; simlink_icd.h is the interface definition
+│   │   ├── nav/                  navigation (nav_filter.c has no cFE calls)
+│   │   ├── gnc_app/              guidance & control
+│   │   ├── rcs/                  thruster allocation + PWM
+│   │   └── lc, sc, ds, hs, cs, hk, md, mm, cf, fm, ci_lab, to_lab, sch_lab   NASA apps (submodules)
+│   ├── rpod_defs/                the mission: targets, platform config, startup script,
+│   │   ├── inc/                  rpod_summary_tlm.h (the HK summary layout)
+│   │   ├── cpu1/tables/          LC, SC, DS, HS, HK, MD tables; dock_fdir.h
+│   │   └── tables/               CS, TO_LAB, SCH_LAB tables
+│   └── tools/                    elf2cfetbl, tblCRCTool (submodules)
 ├── sim/
 │   ├── build.sh                  build SIM_rpod (auto-clean when headers change)
 │   ├── SIM_rpod/
@@ -789,38 +866,39 @@ cFS_Project/
 │       ├── simlink/              SimLinkBridge (+ shim/common_types.h)
 │       ├── truth/                RpodTruth
 │       └── common/rpod_math.hh   frame / quaternion helpers
-├── viewer/                       index.html, viewer.js, model_align.js, assets/*.glb, vendor/three
-├── viewer_bridge.py              Trick variable server → viewer; hand controllers → sim
-├── ground_console.py + console.html   browser ground console (also serves the viewer)
-├── gnc_cmd.py                    command uplink
+├── ground/
+│   ├── mission_db.py             the mission database: MIDs, packet formats, commands, events
+│   ├── console_server.py         browser ground console (also serves the viewer)
+│   ├── web/console/              the console page
+│   ├── viewer/                   three.js viewer: index.html, viewer.js, model_align.js, assets/*.glb
+│   ├── viewer_bridge.py          Trick variable server → viewer; hand controllers → sim
+│   ├── gnc_cmd.py                command uplink
+│   └── cmd_verify.py, sse.py, http_static.py, demo_tlm.py   console internals
 ├── tools/
 │   ├── simlink_smoke.py          cFS-only end-to-end test (Python world stand-in)
+│   ├── table_integrity_check.py  CS → LC chain test, with MM peek/poke
 │   ├── closed_loop.sh, auto_go.py   unattended cFS + sim run
-│   ├── monte_carlo.sh, run_summary.py   Monte Carlo and verdicts
+│   ├── monte_carlo.sh, run_summary.py, mc_compare.py   Monte Carlo, verdicts, regression gate
 │   ├── check_world.py            world-model checks (dynamics, momentum, sensor statistics)
+│   ├── check_consistency.py      flight tables vs the sim's as-built values
+│   ├── check_docs_links.py       Markdown link check
+│   ├── lint_sim.sh               sim C++ lint
 │   ├── sim_set.py                set / read sim variables live (fault injection)
 │   ├── trk.py                    Trick recording reader
 │   └── fdr_decode.py             flight data recorder → CSV
-├── cfs-dev.sh, Dockerfile        cFS container
-└── cFS/                          NASA cFS (submodule)
-    ├── apps/
-    │   ├── sim_io/               device I/O; simlink_icd.h is the interface definition
-    │   ├── nav/                  navigation (nav_filter.c has no cFE calls)
-    │   ├── gnc_app/              guidance & control
-    │   ├── rcs/                  thruster allocation + PWM
-    │   └── lc, sc, ds, hs, ...   NASA apps
-    └── sample_defs/              targets, LC/SC/DS/HS mission tables, TO_LAB/SCH_LAB tables
+├── tests/                        ground/ and tools/ unit tests (python3 -m unittest)
+└── .github/workflows/            CI and CodeQL
 ```
 
 ---
 
 ## 16. Quick start
 
-Full detail is in [Docs/OPERATIONS.md](Docs/OPERATIONS.md).
+Full detail is in [OPERATIONS.md](OPERATIONS.md).
 
-1. **Install** Docker Desktop, and build NASA Trick and JEOD natively (see OPERATIONS). `env.sh` points at them.
-2. **Launch:** `./run-mac.sh`. It builds cFS and the sim if needed, starts cFS, the console and the sim in order, waits for lock-step and a valid NAV solution, and opens the console and the viewer.
-3. **Fly:** press **GO** on the console, or run `python3 gnc_cmd.py go`. GNC corrects, approaches, stops at the 20 m and 3 m hold points (press GO at each), and docks; watch the ring take the load, latch and retract in the viewer. The viewer's keyboard sticks take over at any time (MANUAL); GO gives control back.
+1. **Install** Docker Desktop, and build NASA Trick and JEOD natively (see OPERATIONS). `scripts/env.sh` points at them.
+2. **Launch:** `./run.sh`. It builds cFS and the sim if needed, starts cFS, the console and the sim in order, waits for lock-step and a valid NAV solution, and opens the console and the viewer.
+3. **Fly:** press **GO** on the console, or run `python3 ground/gnc_cmd.py go`. GNC corrects, approaches, stops at the 20 m and 3 m hold points (press GO at each), and docks; watch the ring take the load, latch and retract in the viewer. The viewer's keyboard sticks take over at any time (MANUAL); GO gives control back.
 4. **Try a fault** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1`. Relative nav needs the IMU, so after 2 s it's "NAV lost" → LC → SC → retreat. Set it back to 0, then `rearm` and `go`. Others: `hw.sensors.rps_fail` (LIDAR blind: NAV dead-reckons, then relative GPS), `hw.rcs.enabled[5] 0` (a Draco fails closed; flight software doesn't know, keeps allocating to it, and the delivered impulse falls short of the commanded one, which is what GNC's actuator-health check watches).
 
 ---
@@ -831,4 +909,5 @@ Full detail is in [Docs/OPERATIONS.md](Docs/OPERATIONS.md).
 - **Plume impingement** loads on the station, and thruster failure injection from the console.
 - **Navigation after capture.** Once the LIDAR is inside its minimum range, NAV falls back to relative GPS and goes invalid. Harmless when docked (GNC is in DOCKED, FDIR doesn't monitor it), but untidy; the mechanism switches could gate it.
 - **Mechanism trade studies** with the Monte Carlo: approach speed, attenuator tuning and latch windows against capture margin.
-- **UT-Assert unit tests** for the cFS apps.
+- **UT-Assert unit tests** for the four mission apps, and requirements traceability with a verification report.
+- **CFDP downlink** of the flight-recorder files through CF, and an FM file panel on the console.

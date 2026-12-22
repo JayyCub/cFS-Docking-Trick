@@ -1,0 +1,78 @@
+# Changelog
+
+Notable changes to the project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases will use [Semantic Versioning](https://semver.org/). Before the first tagged release, milestones are listed by date.
+
+## [Unreleased]
+
+The project becomes self-contained: the flight software lives here, the idle NASA apps do real jobs, and every layer has automated checks.
+
+### Flight software
+
+- **Moved into this repository** (`fsw/`). NASA's cFE, OSAL, PSP, each NASA app and the table tools are pinned as direct submodules and left unmodified; the mission's configuration is `fsw/rpod_defs` (`MISSIONCONFIG=rpod`), a single-CPU build with NASA's bundle demos removed. The flight software previously lived in the JayyCub/cFS-RPOD-Trick fork of NASA's cFS bundle.
+- **CS** checksums the 20 tables that define the vehicle's behaviour. A miscompare raises LC **actionpoint 6** (monitor only: it alerts the ground and commands nothing).
+- **HK** builds `RPOD_SUMMARY` (0x089C), a 1 Hz, 104-byte vehicle summary from eight apps' telemetry, with its copy offsets checked at compile time.
+- **MD** dwells on 16 GNC internals by symbol name at 1 Hz. The power-on RTS loads, validates and activates the dwell table.
+- **MM** can peek and poke RAM (PSP RAM-direct mode enabled).
+- **HS** also watches SCH_LAB, TO_LAB and CI_LAB.
+- **GNC: HOLD under the abort latch** is recorded but nothing fires until GO, and a HOLD with no usable navigation solution captures its hold range once NAV becomes valid, instead of holding at a stale range.
+- **GNC: measured orbit rate.** The CW feed-forward and the passive-safety drift prediction use the mean motion NAV derives from the ISS broadcast, with the nominal value as a bounded fallback.
+- **GNC:** the remaining fixed thresholds moved into the parameter table, and every table field is checked before a load is accepted. Per-cycle error events are filtered. Phase-transition events name CORRECT as the console does (was LAT_CORR).
+- **NAV:** the quaternion tolerance and the no-gyro rate sigma moved into the table. The quaternion helpers are shared with GNC.
+- **SIM_IO** copies its link configuration at init and releases the table.
+- Public `<app>_eventids.h` headers, ES performance markers around the NAV, GNC and RCS hot paths, the app version in each NOOP event, a README per mission app, and `CompileTimeAssert` layout checks.
+- The FDIR tables share `dock_fdir.h` for actionpoint and RTS numbers and command checksums. TO_LAB's OUTPUT_ENABLE checksum now covers the whole packet.
+
+### Simulation
+
+- The sim compiles the SimLink ICD header straight from `fsw/apps/sim_io`.
+- Independent sensor noise streams: one distribution per engine, and the ISS link on its own engine.
+- Exact closed-form step-average thrust in the Draco model.
+- LVLH and orbital-element derived states are computed at the display rate.
+- An optional broad-phase distance gate for ISS hull contact (off by default).
+- Docking events and link health are recorded in the `.trk` file.
+- Hand-controller deflections can no longer stick.
+- Comment and frame-convention pass; shared body-kinematics helpers.
+
+### Ground
+
+- **One mission database** (`ground/mission_db.py`) for MIDs, packet formats, the command dictionary, events and limits, checked against the flight-software headers and tables by parity tests.
+- **Console rebuilt** (`ground/console_server.py`, `ground/web/console/`). Every command is verified from the target app's counters and events. New panels for thrusters, SimLink, SC, HS and DS. Charts run on simulation time. Limits come from the flight software's own values. There is a `--demo` mode that pushes real packets through the real decoders.
+- **Console server:** local-only by default, and commands are accepted only from its own pages. One server-sent-events fan-out feeds both the console and the viewer.
+- **Viewer:** GNC phase names come from the mission database, stars turn at the orbit rate, there are no per-frame allocations, and it says when telemetry goes stale.
+- `gnc_cmd.py` is generated from the command dictionary (`--list`).
+
+### Verification and tooling
+
+- `tools/table_integrity_check.py`: MM corrupts a live table, and the check expects CS to detect it and LC to raise it.
+- `tools/mc_compare.py`: a Monte Carlo regression gate against a baseline run (`MC_BASELINE=`). The Monte Carlo builds both sides once and counts every seed.
+- SimLink smoke test step 14: HOLD after an abort stays inhibited until GO.
+- `tools/check_consistency.py` (sim vs flight-software vehicle model), `tools/lint_sim.sh` (strict warnings for the sim models), `tools/check_docs_links.py` (Markdown links).
+- Ground unit tests (`tests/ground`, `tests/tools`): golden command bytes, decoder round trips, flight/ground parity.
+- **CI** (`.github/workflows/ci.yml`): ground tests, link check and shellcheck; a flight-software build that then runs the smoke test and the integrity check; cppcheck; and a separate CodeQL workflow.
+- Every shell script passes shellcheck. A single `run.sh` launches on macOS and Linux; the helpers live in `scripts/`, the image in `docker/`.
+
+### Documentation
+
+- `docs/` reorganised: `ARCHITECTURE.md` (was `PROJECT_OVERVIEW.md`), the operations and developer guides brought up to date, and a known-limitations section added. The RCS thruster tables were regenerated in the right-handed body frame. The Unity-era documents and the project journal moved to `docs/history/`.
+- Licensing: Apache-2.0, with `NOTICE` and `THIRD_PARTY.md`.
+
+## 2026-12 — NASA Trick and JEOD
+
+- Unity removed. The world is a NASA Trick simulation on NASA JEOD (`sim/SIM_rpod`): both vehicles in a real orbit, a CMG-controlled ISS, Draco valve dynamics, propellant as its own mass body, sensors that report what real ones do, and an IDSS-style docking system on JEOD contact.
+- SimLink v6 with right-handed NASA frames. NAV builds LVLH from the ISS broadcast and models the broadcast's attitude jitter. A no-NAV abort retreats with the full delta-v, counted from RCS's achieved impulse.
+- A three.js viewer fed by the Trick variable server.
+- World-model verification (`tools/check_world.py`), the closed loop and a Monte Carlo on the Trick/JEOD world. The stand-alone C harnesses were retired.
+
+## 2026-09 to 2026-10 — The realism overhaul
+
+Five phases moved every decision out of Unity and into cFS:
+
+1. `sim_io` and lock-step SimLink.
+2. The `rcs` app: thruster allocation and PWM.
+3. Fault protection in LC/SC, plus the per-cycle GNC state packet.
+4. The `nav` app (attitude MEKF, sensor-bias estimation, NAV fault responses).
+5. Guidance and control: the collision-avoidance abort, approach-envelope fault protection and the Monte Carlo.
+
+## 2026-05 to 2026-08 — Unity era
+
+`gnc_app` on cFS flying a Unity scene over UDP. See [docs/history/](docs/history/JOURNAL.md); that code lives in JayyCub/cFS_Project and JayyCub/cFS.

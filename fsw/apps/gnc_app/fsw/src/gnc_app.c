@@ -483,7 +483,7 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     ** Revert (APPROACH -> CORRECT) is corridor-relative: "allowed" is the
     ** radius of the docking corridor cone at the current range, so once
     ** underway the gate tightens automatically as the vehicle closes in.
-    ** The history behind both gates is in Docs/GNC_TUNING_LOG.md.
+    ** The history behind both gates is in docs/GNC_TUNING_LOG.md.
     */
     {
         const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
@@ -1546,7 +1546,7 @@ static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
     /* Per-cycle one-liner, now a DEBUG event: the STATE packet above is the
     ** data channel (ground console, DS recorder). EVS filters DEBUG out by
     ** default; enable it for a console trace with EVS ENABLE_APP_EVENT_TYPE
-    ** (GNC_APP, DEBUG) — see Docs/OPERATIONS.md.
+    ** (GNC_APP, DEBUG) — see docs/OPERATIONS.md.
     ** PYR = pitch/yaw/roll error (deg), W = body rates (rad/s), C/D = in
     ** corridor / captured, N = NAV relative solution usable,
     ** P = linear impulse request (N·s), L = angular impulse request (N·m·s). */

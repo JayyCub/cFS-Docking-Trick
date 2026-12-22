@@ -5,7 +5,7 @@
 ** SimLink ICD — wire format between the simulated world (NASA Trick + JEOD:
 ** orbital dynamics and the vehicle "hardware") and cFS (SIM_IO app). The Trick
 ** sim compiles against this same header (sim/models/simlink), so there is a
-** single definition; see Docs/SIMLINK_ICD.md for the full interface.
+** single definition; see docs/SIMLINK_ICD.md for the full interface.
 **
 ** Every frame is:
 **

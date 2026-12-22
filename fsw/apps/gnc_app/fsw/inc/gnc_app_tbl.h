@@ -29,7 +29,7 @@
 ** Frames: D docking frame (+Z along the docking axis toward the port, X/Y
 ** lateral), body B (+Z out the docking port). The values and the reason for
 ** each are in gnc_param_tbl.c; their tuning history is in
-** Docs/GNC_TUNING_LOG.md.
+** docs/GNC_TUNING_LOG.md.
 **
 ** Layout: all 4-byte fields, naturally aligned; no padding.
 */

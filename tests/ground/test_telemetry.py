@@ -108,7 +108,7 @@ class ConsoleViews(unittest.TestCase):
         self.assertTrue(d["nav_st"])
         self.assertFalse(d["nav_filter"])
         self.assertFalse(d["nav_pose"])
-        self.assertIn("RELNAV", d["nav_status"])   # run-mac.sh's NAV-valid check greps for it
+        self.assertIn("RELNAV", d["nav_status"])   # run.sh's NAV-valid check greps for it
         self.assertEqual(d["nav_rps"], [40, 2, 5])
         self.assertEqual(d["nav_att_rej"], 6)
         self.assertEqual(d["nav_sigma"], [0.25, 0.125])

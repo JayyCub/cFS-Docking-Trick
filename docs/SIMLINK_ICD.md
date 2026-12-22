@@ -4,8 +4,8 @@ SimLink is the interface between the simulated world (NASA Trick + JEOD: orbital
 
 | Item | Source of truth |
 |---|---|
-| Definition (C) | `cFS/apps/sim_io/fsw/inc/simlink_icd.h`, compiled unchanged into both sides |
-| cFS endpoint | `cFS/apps/sim_io` (config table `SIM_IO.CfgTbl`) |
+| Definition (C) | `fsw/apps/sim_io/fsw/inc/simlink_icd.h`, compiled unchanged into both sides |
+| cFS endpoint | `fsw/apps/sim_io` (config table `SIM_IO.CfgTbl`) |
 | Simulation endpoint | `sim/models/rpod/simlink/` (`SimLinkBridge`, the lock-step master) |
 | Simulation sensor models | `sim/models/rpod/sensors/` (`ChaserSensors`) |
 | Python mirror (test stand-in) | `tools/simlink_smoke.py` |

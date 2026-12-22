@@ -1,4 +1,4 @@
-# DockingSim — Operations Guide
+# Operations Guide
 
 How to install, build, run and operate the cFS + NASA Trick/JEOD docking simulation.
 
@@ -8,7 +8,7 @@ How to install, build, run and operate the cFS + NASA Trick/JEOD docking simulat
 
 | Tool | Purpose |
 |------|---------|
-| macOS (Intel or Apple silicon) + Xcode command-line tools | Host for the simulation, console and viewer |
+| macOS (Intel or Apple silicon) + Xcode command-line tools, or Linux | Host for the simulation, console and viewer |
 | Docker Desktop | Runs cFS in a Linux container |
 | NASA Trick 25.1+ | Simulation executive (built natively) |
 | NASA JEOD 5.4+ | Orbital dynamics models (built by the first sim build) |
@@ -17,7 +17,7 @@ How to install, build, run and operate the cFS + NASA Trick/JEOD docking simulat
 
 ### Installing Trick and JEOD
 
-Both live outside this repository. `env.sh` expects them at `~/Documents/NASA_Trick_Playground/trick` and `~/Documents/NASA_Trick_Playground/jeod`; set `TRICK_HOME` / `JEOD_HOME` before sourcing it to use other locations.
+Both live outside this repository. `scripts/env.sh` expects them at `~/Documents/NASA_Trick_Playground/trick` and `~/Documents/NASA_Trick_Playground/jeod`; set `TRICK_HOME` / `JEOD_HOME` before sourcing it to use other locations.
 
 **Trick** needs LLVM/clang ≥ 14 with its static libraries, SWIG 4, Python 3 with headers, and udunits (`brew install swig udunits`). Apple's clang doesn't ship the LLVM libraries Trick's code generator links against, so build or install a full LLVM (this machine uses LLVM 20 in `~/opt/llvm20`). Then:
 
@@ -28,7 +28,7 @@ cd ~/Documents/NASA_Trick_Playground/trick
 make
 ```
 
-Trick's Java tools (`trick-tv`, `trick-dp`) are optional; `env.sh` sets `JAVA_HOME` if a JDK is installed.
+Trick's Java tools (`trick-tv`, `trick-dp`) are optional; `scripts/env.sh` sets `JAVA_HOME` if a JDK is installed.
 
 **JEOD** needs no separate build:
 
@@ -43,17 +43,18 @@ The first `sim/build.sh` compiles JEOD once into its **trickified** library (abo
 ## Directory Layout
 
 ```
-cFS_Project/
-├── run-mac.sh          ← one-command launch
-├── env.sh              ← TRICK_HOME / JEOD_HOME
-├── sim/                ← Trick/JEOD simulation (build with sim/build.sh)
-├── viewer/             ← three.js viewer (served by the ground console)
-├── ground_console.py   ← console + viewer server (http://localhost:8080)
-├── gnc_cmd.py          ← ground command sender
-├── tools/              ← tests, Monte Carlo, fault injection, log readers
-├── cfs-dev.sh, Dockerfile ← cFS container
-└── cFS/                ← cFS source, bind-mounted into the container at /cfs
+cFS-Docking-Trick/
+├── run.sh            ← one-command launch
+├── scripts/          ← env.sh (TRICK_HOME / JEOD_HOME), cfs-dev.sh (the cFS container), lib.sh
+├── docker/           ← the cFS container image
+├── fsw/              ← the flight software, bind-mounted into the container at /cfs
+├── sim/              ← Trick/JEOD simulation (build with sim/build.sh)
+├── ground/           ← console server, mission database, command sender, viewer
+├── tools/            ← tests, Monte Carlo, fault injection, log readers
+└── tests/            ← ground and tool unit tests
 ```
+
+The full map is in [ARCHITECTURE.md §15](ARCHITECTURE.md#15-repository-map).
 
 ### Ports
 
@@ -71,13 +72,13 @@ cFS_Project/
 ## Running: one command
 
 ```bash
-./run-mac.sh             # real time, for watching
-./run-mac.sh --fast      # as fast as cFS answers (~18x real time)
+./run.sh             # real time, for watching
+./run.sh --fast      # as fast as cFS answers (~18x real time)
 ```
 
 It runs, in order, waiting for a real signal from each stage:
 
-1. **cFS** in Docker (builds it first; a from-scratch build takes 10+ minutes, a rebuild about 3).
+1. **cFS** in Docker (builds it first: the Docker image once, then the flight software, about 1.5 minutes from scratch).
 2. **The ground console**, then re-sends the telemetry-enable command until telemetry flows.
 3. **The simulation**: `sim/build.sh` (a no-op if nothing changed), then `RUN_nominal`. The sim holds at t = 0 until cFS answers, so the vehicle never drifts off its start pose.
 4. Waits for **lock-step** and a **valid NAV solution**, then opens the console and the viewer.
@@ -88,13 +89,14 @@ Guidance stays inhibited until you send GO. Ctrl+C stops everything. Logs: `run_
 
 ```bash
 # 1. cFS
-./cfs-dev.sh bash -c 'make native_std.install && cd build-native_std/exe/cpu1 && exec ./core-cpu1'
+scripts/cfs-dev.sh bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1'
 
 # 2. ground console (new terminal)
-python3 ground_console.py                  # http://localhost:8080, viewer at /viewer/
+python3 ground/console_server.py           # http://localhost:8080, viewer at /viewer/
+python3 ground/console_server.py --demo    # scripted telemetry, no cFS or sim needed
 
 # 3. simulation (new terminal)
-source env.sh
+source scripts/env.sh
 sim/build.sh
 cd sim/SIM_rpod && ./S_main_*.exe RUN_nominal/input.py
 ```
@@ -109,14 +111,14 @@ Simulation switches (environment variables, see the top of `RUN_nominal/input.py
 | `RPOD_SEED=<n>` | Monte Carlo case: dispersed start, mass properties, orbit geometry, hardware errors |
 | `RPOD_CFS_HOST`, `RPOD_VS_PORT` | Where SIM_IO is; variable-server port |
 
-**Rebuild the sim** with `sim/build.sh` after any change under `sim/`. It switches to a clean build by itself when a header or `S_define` changed (an incremental build would leave Trick's generated member offsets stale, and the sim would silently read and write the wrong memory). Input-file (`Modified_data/*.py`) changes need no rebuild. **Rebuild cFS** after C changes with `make native_std.install` in the container; table `.c` files are rebuilt the same way.
+**Rebuild the sim** with `sim/build.sh` after any change under `sim/`. It switches to a clean build by itself when a header or `S_define` changed (an incremental build would leave Trick's generated member offsets stale, and the sim would silently read and write the wrong memory). Input-file (`Modified_data/*.py`) changes need no rebuild. **Rebuild cFS** after C changes with `scripts/cfs-dev.sh make` (the flight build goes to `fsw/build/exe/cpu1`); table `.c` files are rebuilt the same way. `CFS_NO_PORTS=1 CFS_CONTAINER=cfs-build scripts/cfs-dev.sh make` builds next to a running cFS without fighting it for the ports.
 
 ---
 
 ## Flying
 
 ```bash
-python3 gnc_cmd.py go
+python3 ground/gnc_cmd.py go        # or press GO (key G) on the console
 ```
 
 cFS logs:
@@ -135,7 +137,7 @@ GNC will:
 
 ### The viewer
 
-http://localhost:8080/viewer/ (opened by `run-mac.sh`).
+http://localhost:8080/viewer/ (opened by `run.sh`).
 
 | Key | Action |
 |---|---|
@@ -171,51 +173,55 @@ Set a fault back to 0 to clear it. After an automatic response, `rearm` and `go`
 
 ## Ground Commands
 
-All commands are sent from the Mac terminal using `gnc_cmd.py`. cFS must be running.
+Every command is a button on the console (with a key), or can be sent from a terminal with `ground/gnc_cmd.py`. cFS must be running. Both read the command dictionary in `ground/mission_db.py`; `python3 ground/gnc_cmd.py --list` prints it.
 
 ```bash
-python3 gnc_cmd.py <command>
+python3 ground/gnc_cmd.py <command>
 ```
 
 | Command | Effect |
 |---------|--------|
 | `noop` | Heartbeat. Verifies the command link is alive. Increments CmdCount in HK. |
 | `reset` | Zeros HK counters (CmdCount, CmdErrCount, SimStateCount). |
-| `hold` | Immediately freeze at current range. GNC station-keeps — no axial closure. |
-| `go` | Release a `hold` or the startup pre-latch. Resumes guidance. |
-| `abort` | **Collision-avoidance manoeuvre.** GNC enters DEPART: it backs away along the docking axis (at least 0.1 m/s, more if needed so the free drift stays clear of the station), then coasts in IDLE. `go` is refused until the manoeuvre finishes; after that, nothing fires until you send `go`. |
+| `hold` | Freeze at the current range: GNC station-keeps, no axial closure. Refused while docked or during the abort manoeuvre. Sent while guidance is inhibited (at boot or after an abort) it is recorded, but nothing fires until `go`. Sent while NAV has no usable relative solution, the hold range is set once NAV becomes valid. |
+| `go` | Release a `hold`, a hold point, MANUAL, or the ABORT latch (set at boot and by `abort`). Resumes guidance from CORRECT. |
+| `abort` | **Collision-avoidance manoeuvre.** GNC enters DEPART: it backs away along the docking axis (at least 0.1 m/s, more if needed so the free drift stays clear of the station; the full 0.3 m/s if navigation can't check that), then coasts in IDLE. `go` is refused until the manoeuvre finishes; after that, nothing fires until you send `go`. |
 | `rearm` | Re-arm fault protection (SC RTS 4) after an automatic ABORT or HOLD. See [Fault Protection](#fault-protection). |
 | `trace-on` / `trace-off` | Show / hide the per-cycle `GNC #` line in the cFS console (EVS DEBUG events for GNC_APP). |
 | `nav-reset` | Drop NAV's translation filter; it re-initialises from the next LIDAR fix (or relative GPS). NAV also does this by itself after 2 s of LIDAR fixes it disagrees with. |
+| `tlm-enable` | Tell TO_LAB where to send telemetry (the console does this at start). |
+
+The console verifies each command it sends: it watches for the matching event or counter change and marks the command accepted, rejected or unverified.
 
 ### Typical Sequence
 
 ```bash
 # Confirm command link
-python3 gnc_cmd.py noop
+python3 ground/gnc_cmd.py noop
 
 # Start guidance (required after every cFS restart)
-python3 gnc_cmd.py go
+python3 ground/gnc_cmd.py go
 
 # Pause at any point during approach
-python3 gnc_cmd.py hold
+python3 ground/gnc_cmd.py hold
 
 # Resume
-python3 gnc_cmd.py go
+python3 ground/gnc_cmd.py go
 
 # Emergency stop
-python3 gnc_cmd.py abort
+python3 ground/gnc_cmd.py abort
 
 # Resume after abort
-python3 gnc_cmd.py go
+python3 ground/gnc_cmd.py go
 ```
 
 ### What GO Accepts / Rejects
 
-GO is only valid when the GNC is in HOLD or when the AbortLatch is set (startup or post-ABORT). Sending GO while guidance is already running returns an error in EVS:
+GO is valid in HOLD, in MANUAL, or when the ABORT latch is set (startup or after an abort manoeuvre). Otherwise it is rejected with an error event and GNC's command-error counter goes up:
 
 ```
 GNC_APP: GO rejected — guidance already active (phase=2)
+GNC_APP: GO rejected — abort manoeuvre in progress
 ```
 
 ---
@@ -229,11 +235,11 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `GNC_APP initialized...` | 1 | App started OK. Guidance is pre-latched. |
 | `SIM_IO: listening for SimLink frames on port 5005` | SIM_IO 5 | Recv socket bound. Frames can now arrive from the sim. |
 | `RCS initialized: ...` | RCS 1 | Thruster table loaded; allocation ready. |
-| `GNC #N [PHASE] Rng=... P=... L=...` | 2 | One per lock-step cycle, only after `gnc_cmd.py trace-on` (DEBUG). Phase, nav state, and the impulse requested from RCS. |
+| `GNC #N [PHASE] Rng=... P=... L=...` | 2 | One per lock-step cycle, only after `trace-on` (DEBUG). Phase, nav state, and the impulse requested from RCS. |
 | `GNC mode: X → Y` | 11 | Phase transition. Includes lateral offset and range at the moment of transition. |
 | `GNC_APP: NOOP` | 12 | NOOP received and accepted. |
 | `GNC_APP: counters reset` | 13 | RESET_COUNTERS accepted. |
-| `GNC_APP: HOLD — station-keep at X m` | 14 | HOLD accepted. Range shown for reference. |
+| `GNC_APP: HOLD — station-keep at X m (await GO)` | 14 | HOLD accepted. Range shown for reference. Variants: `no usable relative nav; hold range set when NAV is valid`, then `relative nav usable, station-keep at X m`; and `HOLD with guidance inhibited — no thrust until GO` when the ABORT latch is set. |
 | `GNC_APP: GO — guidance ENABLED` | 15 | GO accepted. |
 | `GNC_APP: *** ABORT *** collision-avoidance manoeuvre …` | 16 | ABORT accepted: DEPART phase, retreating. Severity = CRITICAL. |
 | `GNC_APP: abort manoeuvre complete — X m/s …, free drift passively safe` | 31 | The retreat is done and the predicted free drift stays at least 10 m from the port for an orbit. GNC is now IDLE; send `go` to start over. |
@@ -242,7 +248,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `GNC_APP: parameter table updated` | 19 | An uplinked table image was activated — new gains are live. |
 | `GNC_APP: HOLD POINT 1 — braking to ...` | 21 | Autonomous outer hold point (20 m default) reached during APPROACH. |
 | `GNC_APP: HOLD POINT 2 — braking to ...` | 22 | Autonomous inner hold point (3 m default) reached during APPROACH. |
-| `SIM_IO: rejected N-byte frame (bad ...)` | 6 | The sim and cFS disagree on the SimLink format — rebuild both (`sim/build.sh`, cFS `make native_std.install`) from the same commit. |
+| `SIM_IO: rejected N-byte frame (bad ...)` | 6 | The sim and cFS disagree on the SimLink format — rebuild both (`sim/build.sh`, `scripts/cfs-dev.sh make`) from the same commit. |
 | `NAV: translation filter initialised from LIDAR at range X m` | NAV 9 | First LIDAR fix (or after `nav-reset`); NAV can also initialise from relative GPS. Relative nav becomes VALID a few seconds later, once the velocity estimate has converged. |
 | `NAV: relative nav VALID / INVALID …` | NAV 11 | Whether GNC may steer on NAV's position and velocity. INVALID = translation coasts (attitude is still held). |
 | `NAV: filter disagreed with LIDAR … re-initialised` | NAV 10 | 10 LIDAR fixes in a row failed the innovation gate, so NAV trusted the sensor again. Should not happen in a nominal run; look for a sensor fault or a bad ISS broadcast. |
@@ -258,15 +264,17 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `NAV: attitude filter initialised from the star tracker` | NAV 16 | First attitude fix. The gyro bias estimate settles over the first minute or two. |
 | `LC 1004: Approach overspeed: HOLD …` | LC 1004 | Closing faster than the approach envelope for 5 cycles; RTS 3 (GNC HOLD). |
 | `LC 1005: Out of corridor: ABORT …` | LC 1005 | Outside the approach cone for 5 cycles while inside 20 m; RTS 2 (GNC ABORT → retreat). |
+| `LC 1006: Table checksum miscompare …` | LC 1006 | AP 6, the CS chain below. Monitor only: nothing is commanded. |
 | `LC 60: AP failed while passive` | LC 60 | The fault is still present but the response already ran. Run `rearm` once recovered. For AP = 6 this is the table-checksum alert, which is always passive. |
 | `CS 29: Checksum Failure: Table T, Expected …, Calculated …` | CS 29 | Table T changed in memory without a table load (corruption). LC AP6 reports it. If you loaded T on purpose, send CS "Recompute Table" for it: CS keeps the old reference until then. |
 | `HS …: App Monitor Failure: APP:(NAME): Action: Event Only` | HS | A flight app stopped running (hung), not just a paused sim. |
+| `HS …: Error in system monitor initialization` | HS | Expected under Docker Desktop: see [Known limitations](#known-limitations). |
 
 ---
 
 ## Fault Protection
 
-cFS watches for two faults on its own. The response is the same command you would send, and it arrives as an event in the log and on the ground console's FDIR panel:
+cFS watches for these faults on its own (LC decides, SC responds). The response is the same command you would send, and it arrives as an event in the log and on the ground console's FDIR panel:
 
 | Fault | Detected when | Automatic response |
 |-------|---------------|--------------------|
@@ -276,12 +284,13 @@ cFS watches for two faults on its own. The response is the same command you woul
 | LIDAR disagreeing on approach | During APPROACH, 5 LIDAR fixes in a row rejected by NAV's innovation gate | **HOLD** |
 | Approach overspeed | During APPROACH or HOLD, closing faster than the approach envelope (0.36 m/s beyond 20 m, tapering to 0.15 m/s inside 10 m) for 5 cycles | **HOLD** |
 | Out of the approach corridor | Inside 20 m, outside the 15° approach cone for 5 cycles | **ABORT** |
+| Table corrupted | CS finds a checksummed table that no longer matches its reference | none: an alert for the ground (AP 6 is monitor-only) |
 
 Every ABORT, automatic or yours, is now an active **collision-avoidance manoeuvre** (DEPART on the console): the vehicle backs away along the docking axis and only then coasts. Watch the FDIR panel's *Free drift: closest approach*. It's GNC's prediction of how close the port would come if every thruster stopped now, and the retreat continues until it reads 10 m or more.
 
-After an automatic response, recover the way you would from your own ABORT or HOLD (fix the cause, then `go`), **and** send `python3 gnc_cmd.py rearm`. A response only fires once until it is re-armed. The ground console's FDIR panel shows each response as `ACTIVE` (armed) or `PASSIVE` (fired, needs re-arm). Stopping or freezing the sim for more than a few seconds while guidance is active counts as link loss by design. Expect an ABORT when it resumes.
+After an automatic response, recover the way you would from your own ABORT or HOLD (fix the cause, then `go`), **and** send `python3 ground/gnc_cmd.py rearm`. A response only fires once until it is re-armed. The ground console's FDIR panel shows each response as `ACTIVE` (armed) or `PASSIVE` (fired, needs re-arm). Stopping or freezing the sim for more than a few seconds while guidance is active counts as link loss by design. Expect an ABORT when it resumes.
 
-How it works and how to change it: Docs/DEV_REFERENCE.md, *Fault Protection*.
+How it works and how to change it: [DEV_REFERENCE.md, *Fault Protection*](DEV_REFERENCE.md#fault-protection).
 
 ---
 
@@ -300,14 +309,15 @@ The ground console's NAV panel shows validity, the σ's, LIDAR fixes used/reject
 
 ## Flight Data
 
-- **Ground console** (`python3 ground_console.py`, http://localhost:8080) writes every per-cycle STATE packet to `run_logs/gnc_state_<time>.csv`.
+- **Ground console** (`python3 ground/console_server.py`, http://localhost:8080) writes every per-cycle STATE packet to `run_logs/gnc_state_<time>.csv`.
 - **Onboard recorder (DS)** writes `cf/fdr_gnc<seq>.dat` (STATE, NAV solution, valve commands, GNC/NAV/RCS/SIM_IO/LC/SC HK) and `cf/fdr_evs<seq>.dat` (all events) next to `core-cpu1`. Each run overwrites the previous one, so copy the files off first to keep them. Decode them with:
 
 ```bash
-python3 tools/fdr_decode.py build-native_std/exe/cpu1/cf/fdr_gnc00000001.dat
+python3 tools/fdr_decode.py fsw/build/exe/cpu1/cf/fdr_gnc00000001.dat
 # -> .gnc_state.csv, .nav_solution.csv, .thruster_cmd.csv, .gnc_hk.csv, .nav_hk.csv  (fdr_evs -> .events.txt)
 ```
 
+- **Vehicle summary and GNC internals.** TO_LAB also downlinks HK's 1 Hz `RPOD_SUMMARY` packet (0x089C) and MD's 1 Hz dwell of `GNC_APP_Data` internals (0x0891); `ground/mission_db.py` decodes both (`decode_md_gnc_dwell`).
 - **Simulation truth** goes to `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (Trick binary recording at 5 Hz: port-to-port state, attitude errors, RCS forces, sensor readings, ISS controller, propellant, link status). Read it with `tools/trk.py` (list channels, or dump chosen channels as CSV), or in Python with `from trk import read_trk`. `tools/run_summary.py <sim log>` prints a one-line JSON verdict for a run.
 
 ---
@@ -316,13 +326,18 @@ python3 tools/fdr_decode.py build-native_std/exe/cpu1/cf/fdr_gnc00000001.dat
 
 | Test | Command | Takes |
 |---|---|---|
+| Ground and tool unit tests (mission database, flight/ground parity, console, Monte Carlo gate) | `python3 -m unittest discover -s tests/ground` and `-s tests/tools` | seconds |
+| Markdown link check | `python3 tools/check_docs_links.py` | seconds |
+| Flight vs sim table consistency | `python3 tools/check_consistency.py` | seconds |
 | World-model checks (no cFS): free drift vs closed-form CW, angular momentum vs predicted tidal torque, every sensor's bias and noise vs spec | `tools/check_world.py` | ~1 min |
-| SimLink smoke test (cFS + Python world stand-in, 13 FDIR / mode scenarios) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
-| Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | ~1 min |
-| Monte Carlo | `tools/monte_carlo.sh 1 20` | ~1 min per case |
+| SimLink smoke test (cFS + Python world stand-in, 14 FDIR / mode scenarios) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
+| Table integrity (CS → LC AP 6, with an MM poke into a live table) | start cFS, then `python3 tools/table_integrity_check.py` | ~1 min |
+| Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | 1–2 min |
+| Monte Carlo | `tools/monte_carlo.sh 1 20` | ~2 min per case |
+| Monte Carlo regression gate | `MC_BASELINE=<results.jsonl> tools/monte_carlo.sh 1 20`, or `python3 tools/mc_compare.py <baseline> <candidate>` | seconds after the run |
 | Profiling (Trick per-job timing) | `tools/closed_loop.sh RUN_profile 1100`, then read `RUN_profile/log_frame_userjobs_main.trk` | ~1 min |
 
-`closed_loop.sh` exits 0 when GNC reports DOCKED, 2 on an ABORT, 1 on a timeout. Monte Carlo results land in `run_logs/mc_<stamp>/results.jsonl`, with each case's logs and truth recording beside it.
+`closed_loop.sh` exits 0 when GNC reports DOCKED, 2 on an ABORT, 1 on a timeout. Monte Carlo results land in `run_logs/mc_<stamp>/results.jsonl`, with each case's logs and truth recording beside it. Closed-loop runs are not bit-for-bit repeatable (cFS's background schedule and the host's UDP timing interleave with the lock-step cycle), so compare Monte Carlo runs statistically with `mc_compare.py`, not case by case.
 
 ---
 
@@ -346,13 +361,23 @@ It happened once on this Intel Mac with the full unit-test build: the engine ret
 
 ### Commands not reaching cFS
 1. Is cFS running? The container must be up with port 1234 mapped.
-2. Send `python3 gnc_cmd.py noop` and look for `GNC_APP: NOOP` in the EVS log.
+2. Send `python3 ground/gnc_cmd.py noop` and look for `GNC_APP: NOOP` in the EVS log.
 
 ### No telemetry in the console
-The console sends the TO_LAB enable once at start. If cFS started later, press `t` on the console (or restart it). `run-mac.sh` resends it until telemetry flows.
+The console sends the TO_LAB enable once at start. If cFS started later, press `T` on the console (or restart it). `run.sh` resends it until telemetry flows.
 
 ### The viewer says "Waiting for the simulation"
 The console's viewer bridge can't reach the Trick variable server on port 7777. Is the sim running? It reconnects by itself every two seconds.
 
 ### Vehicle behaves differently from its tables
 Flight software's model of the vehicle (`gnc_param_tbl.c`, `rcs_thr_tbl.c`, `nav_cfg_tbl.c`) is deliberately separate from the sim's as-built values (`sim/SIM_rpod/Modified_data/geometry.py`, `hardware.py`). Small differences are realistic and absorbed by the closed loop. After deliberately changing the vehicle (moving a thruster, a new port location), update both, then rebuild cFS (or uplink a new table image).
+
+---
+
+## Known limitations
+
+- **HS CPU and system monitoring under Docker Desktop.** HS's Linux system monitor reads `/proc/schedstat`, which Docker Desktop's VM kernel doesn't provide. HS logs `Error in system monitor initialization` at boot and reports no CPU load (the console shows `---`). Application monitoring, event monitoring and everything else in HS work normally. On a Linux host with a standard kernel the monitor works.
+- **Closed-loop runs are statistically, not bitwise, repeatable.** See [Testing](#testing).
+- **Trick and JEOD are a native install.** The flight software and ground tools run anywhere Docker and Python do; the simulation needs Trick and JEOD built on the host (macOS or Linux). CI therefore builds and tests the flight software against the Python world stand-in, not against Trick.
+- **After capture** NAV falls back to relative GPS and reports invalid (the LIDAR is inside its minimum range). Harmless once docked.
+- **The Dragon 3D model's licence is unknown** (see [THIRD_PARTY.md](../THIRD_PARTY.md)); it is a visual asset only.

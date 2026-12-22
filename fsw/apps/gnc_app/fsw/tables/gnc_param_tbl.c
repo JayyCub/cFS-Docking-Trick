@@ -6,7 +6,7 @@
 **
 ** Field meanings are in gnc_app_tbl.h; each value below carries the reason it
 ** has that value. How the values got there (what was tried, what telemetry
-** and the Monte Carlo runs showed) is in Docs/GNC_TUNING_LOG.md.
+** and the Monte Carlo runs showed) is in docs/GNC_TUNING_LOG.md.
 **
 ** To change gains without recompiling the application:
 **   1. Edit the values below.
