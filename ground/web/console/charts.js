@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Line charts: shared by the dashboard panels and the detail window.
 
 import { samples, nowS } from './history.js';

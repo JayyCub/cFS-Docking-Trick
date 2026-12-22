@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (ISS attitude control: a control-moment-gyro (CMG) style controller that

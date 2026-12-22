@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Copy the few three.js files the viewer imports into viewer/vendor/three, so
 # the page runs with no npm step or network access. Run after `npm install`.
 set -euo pipefail

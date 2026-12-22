@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Small vector / rotation helpers shared by the RPOD models.

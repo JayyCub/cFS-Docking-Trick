@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """SSEBroker: snapshot on connect, and what each overflow policy does with a
 page that stops reading."""
 

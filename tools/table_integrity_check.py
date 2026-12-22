@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Table integrity end-to-end check: corrupt one byte of a live table, watch
 the flight software catch it, put the byte back.
 

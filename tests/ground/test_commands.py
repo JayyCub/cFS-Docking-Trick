@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Command building: golden bytes for every command in the dictionary, and the
 checksum and header properties every command packet must have."""
 

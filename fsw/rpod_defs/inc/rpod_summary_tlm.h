@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #ifndef RPOD_SUMMARY_TLM_H
 #define RPOD_SUMMARY_TLM_H
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // How the glTF models sit in the vehicles' structural frames.
 //
 // Each entry maps model (glTF) coordinates to the vehicle's structural frame:

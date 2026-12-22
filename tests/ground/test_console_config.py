@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Console configuration (defaults < environment < options) and the TO_LAB
 destination choice."""
 

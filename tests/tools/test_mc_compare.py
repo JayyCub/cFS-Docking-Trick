@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """tools/mc_compare.py: the Monte Carlo regression gate."""
 
 import sys

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 World-model verification: runs (or reads) sim/SIM_rpod/RUN_checks and checks
 

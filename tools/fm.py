@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Ground front end for FM, the cFS File Manager: list an onboard directory or
 show one file's state, size and CRC.
 

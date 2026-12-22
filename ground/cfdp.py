@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """CFDP (CCSDS 727.0-B-5) receiving side for class 1 (unacknowledged) file
 downlink from the cFS CF app.
 

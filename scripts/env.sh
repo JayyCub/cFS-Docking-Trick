@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # shellcheck shell=bash
 # Source this file to put NASA Trick and JEOD on the path for this project:
 #

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Chaser sensor hardware models; see chaser_sensors.hh.)

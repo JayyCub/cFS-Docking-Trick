@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // GNC Mission Console: builds the dashboard from layout.js, follows the
 // ground console's /events stream and sends commands to /cmd.
 

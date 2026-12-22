@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Dragon's IDSS-compatible docking system (soft capture + hard capture)

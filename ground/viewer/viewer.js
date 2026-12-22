@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Dragon / ISS 3D view. Draws what the Trick/JEOD simulation says is true
 // (via the ground console's /viewer/stream) next to what the cFS flight
 // software believes (the console's /events telemetry). No physics here.

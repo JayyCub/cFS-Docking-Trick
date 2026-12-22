@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Compiler warnings for the RPOD sim models, without building the sim:
 # clang (or $CXX) -fsyntax-only with strict warnings over every
 # sim/models/rpod/**/*.cc, against the Trick and JEOD headers env.sh finds.

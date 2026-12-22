@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Check the repository's Markdown for broken relative links.
 
 Every [text](target) and <img src="target"> in the project's own Markdown is

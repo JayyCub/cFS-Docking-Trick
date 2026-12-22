@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Build SIM_rpod against the trickified JEOD library.
 #
 #   sim/build.sh              incremental; switches to a clean build by itself

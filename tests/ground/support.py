@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Shared helpers for the ground tests: repository paths and a small reader
 for the flight software's C headers and tables (#defines, struct layouts)."""
 

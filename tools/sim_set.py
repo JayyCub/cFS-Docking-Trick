@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Set (or read) a variable in the running Trick simulation through its variable
 server, e.g. to inject a fault mid-run:

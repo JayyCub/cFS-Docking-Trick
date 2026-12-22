@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The --demo vehicle: every packet it makes decodes cleanly through the
 console's own path, the story reaches its states, and commands are counted."""
 

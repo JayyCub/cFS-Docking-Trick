@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Unattended closed-loop run: cFS (Docker) + the Trick/JEOD sim, with
 # tools/auto_go.py standing in for the operator's GO at each hold point.
 #

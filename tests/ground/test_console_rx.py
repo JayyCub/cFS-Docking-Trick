@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """console_server's telemetry path, driven through handle_packet() with no
 sockets: what reaches the page, and what happens to packets that don't decode."""
 

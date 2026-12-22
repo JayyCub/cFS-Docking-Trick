@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Ground front end for MM, the cFS Memory Manager: look up a symbol, peek,
 dump and (deliberately) poke flight-software memory by symbol name or address.
 

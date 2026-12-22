@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #include "cfe_tbl_filedef.h"
 #include "sim_io_tbl.h"
 

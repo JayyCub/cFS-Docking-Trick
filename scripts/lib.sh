@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # shellcheck shell=bash
 # Shared helpers for the launch scripts (run.sh, tools/closed_loop.sh).
 # Source it after setting ROOT to the repository root:

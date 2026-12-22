@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """A minimal command-and-telemetry link to a running cFS, for ground tools.
 
 Commands go to CI_LAB over UDP; telemetry comes back from TO_LAB over UDP.

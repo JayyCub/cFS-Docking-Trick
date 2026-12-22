@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 Static files for the console and 3D-view pages.
 

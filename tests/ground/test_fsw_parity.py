@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Parity between the ground's mission database and the flight software's own
 headers and tables. Each test reads the C source, so a change on the flight
 side that the ground did not follow fails here instead of on the console.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
 ** LC Actionpoint Definition Table — docking mission
 **

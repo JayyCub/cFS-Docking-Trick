@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #ifndef SIM_IO_VERSION_H
 #define SIM_IO_VERSION_H
 

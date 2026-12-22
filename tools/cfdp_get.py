@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Downlink onboard files with CFDP: ask the cFS CF app to send them (class 1,
 keeping the onboard copy), receive the PDUs over TO_LAB, reassemble and verify
 each file against the sender's size and checksum.
