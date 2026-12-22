@@ -19,7 +19,12 @@ PURPOSE:
        ISS link     the ISS's own navigated state vector and attitude,
                     broadcast at a fixed rate
 
-     Every random process uses its own seeded generator, so runs repeat.)
+     Every random process uses its own seeded generator, so runs repeat.
+
+     Configuration: Modified_data/hardware.py (and dispersions.py) set every
+     configuration value and are the source of truth; the constructor values
+     are only fallbacks for a bare instance and are not kept in step with
+     them.)
 
 ASSUMPTIONS AND LIMITATIONS:
     ((GPS is modelled as a navigation-solution output, not pseudoranges.)

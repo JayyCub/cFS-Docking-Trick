@@ -28,7 +28,11 @@ PURPOSE:
 
      Frames: ring structural = Dragon port axes (+Z toward the ISS), origin
      at the ring's mating-face centre. Latch / striker positions are in ring
-     structural and ISS structural respectively.)
+     structural and ISS structural respectively.
+
+     Configuration: Modified_data/docking.py sets every configuration value
+     and is the source of truth; the constructor values are only fallbacks
+     for a bare instance and are not kept in step with it.)
 
 ASSUMPTIONS AND LIMITATIONS:
     ((The attenuation system is a linear six-DOF spring-damper per axis, a
@@ -130,7 +134,9 @@ public:
     double contact_speed_mps;         //!< trick_units(m/s) closing speed at first contact
     double contact_lateral_m;         //!< trick_units(m) lateral miss at first contact
     double contact_angle_rad;         //!< trick_units(rad) misalignment at first contact
-    unsigned int mech_flags;          //!< trick_units(--) SIMLINK_MECH_* bits
+    unsigned int mech_flags;          //!< trick_units(--) SIMLINK_MECH_* bits: CAPTURE from soft capture on,
+                                      //!<   RING_CONTACT while the ring is loaded or deflected off its rest
+                                      //!<   pose (before hard mate), HARD_MATE once the hooks close
     int ring_contact_on;              //!< trick_units(--) ring petal / rim facets being evaluated
 
     /* Forces / torques for the coming evaluation, each in its body's structural

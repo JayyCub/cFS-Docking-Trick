@@ -307,6 +307,9 @@ void DockingMechanism::update(double t,
                     ring_load_N);
     }
 
+    /* Mechanism switches reported to flight software (SIMLINK_MECH_*). Ring
+    ** contact: the ring is loaded or deflected off its rest pose, between first
+    ** contact and hard mate. */
     mech_flags = 0;
     if(mode == DOCK_SOFT_CAPTURE || mode == DOCK_RETRACTING || mode == DOCK_HARD_MATED)
     {
