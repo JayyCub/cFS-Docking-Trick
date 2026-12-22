@@ -11,6 +11,7 @@ endif()
 #   lc + sc            fault protection (watchpoints, actionpoints, RTSs)
 #   ds + hs            flight data recorder and the app monitor
 #   hk                 the vehicle summary packet, built from all of the above
+#   md                 memory dwell on GNC internals: also GNC's private header
 set(APP_INCLUDE_TABLE_LIST
     $<TARGET_PROPERTY:ci_lab,INCLUDE_DIRECTORIES>
     $<TARGET_PROPERTY:to_lab,INCLUDE_DIRECTORIES>
@@ -32,9 +33,10 @@ set(APP_INCLUDE_TABLE_LIST
     $<TARGET_PROPERTY:nav,INCLUDE_DIRECTORIES>
 )
 
-foreach(TBL_APP to_lab sch_lab lc sc ds hs hk)
+foreach(TBL_APP to_lab sch_lab lc sc ds hs hk md)
     target_include_directories(${TBL_APP}.table INTERFACE ${APP_INCLUDE_TABLE_LIST})
 endforeach()
+target_include_directories(md.table INTERFACE $<TARGET_PROPERTY:gnc_app,SOURCE_DIR>/fsw/src)
 
 # This executes the startup script generator
 install(SCRIPT ${MISSION_DEFS}/generate_startup.cmake)

@@ -467,6 +467,31 @@ RPOD_SUMMARY = TlmPacket(
      "ds_filtered_pkts", "ds_passed_pkts"],
     total_size=104)
 
+# MD dwell packet 1 (MD_DwellPkt_t, fsw/rpod_defs/cpu1/tables/md_dw01.c), 1 Hz:
+# GNC_APP_Data fields read from RAM by Memory Dwell, packed back to back in
+# table order. Header: TableId, AddrCount, ByteCount, Rate, Signature[32].
+MD_DWELL_GNC_MID = 0x0891       # MD_DWELL_PKT_MID_BASE + 0
+MD_DWELL_HDR = struct.Struct("<BBHI32s")
+MD_GNC_DWELL = (("Phase", "I"), ("AbortLatch", "?"), ("HoldPt1Armed", "?"), ("HoldPt2Armed", "?"),
+                ("HoldRangePending", "?"), ("BadCtrlLatched", "?"), ("DriftSafe", "?"),
+                ("NavInvalidLatched", "?"), ("HoldRange_m", "f"), ("SettleCounter", "I"),
+                ("UnderDeliveryStreak", "I"), ("PrevAchievedPz_Ns", "f"), ("CamCycles", "I"),
+                ("CamLastCmd_ms", "f"), ("HwSeqMismatches", "I"), ("LatestIn.MeanMotion_rads", "f"))
+MD_GNC_DWELL_STRUCT = struct.Struct("<" + "".join(f for _, f in MD_GNC_DWELL))
+
+
+def decode_md_gnc_dwell(data: bytes):
+    """GNC internals from MD dwell packet 1, or None if the packet does not
+    carry exactly the table above (another table loaded, or a short packet)."""
+    off = TLM_HDR_LEN + MD_DWELL_HDR.size
+    if len(data) < off:
+        return None
+    table_id, count, nbytes, _rate, _sig = MD_DWELL_HDR.unpack_from(data, TLM_HDR_LEN)
+    if (table_id, count, nbytes) != (1, len(MD_GNC_DWELL), MD_GNC_DWELL_STRUCT.size) or len(data) < off + nbytes:
+        return None
+    return dict(zip((n for n, _ in MD_GNC_DWELL), MD_GNC_DWELL_STRUCT.unpack_from(data, off)))
+
+
 # Command counters only: the first two bytes of CFE_EVS_HousekeepingTlm_Payload_t
 # (default_cfe_evs_msgdefs.h) and TO_LAB_HkTlm_Payload_t (default_to_lab_msgdefs.h)
 EVS_HK = TlmPacket("EVS_HK", CFE_EVS_HK_TLM_MID, "<BB", ["cmd_count", "cmd_err_count"])

@@ -80,6 +80,7 @@ TO_LAB_Subs_t TO_LAB_Subs =
         {CFE_SB_MSGID_WRAP_VALUE(CF_CH0_TX_MID),        {0, 0}, 5},
         {CFE_SB_MSGID_WRAP_VALUE(CF_CH1_TX_MID),        {0, 0}, 5},
         {CFE_SB_MSGID_WRAP_VALUE(MD_HK_TLM_MID),         {0, 0}, 1},
+        {CFE_SB_MSGID_WRAP_VALUE(MD_DWELL_PKT_MID_BASE), {0, 0}, 1}, /* dwell table 1: GNC internals */
         {CFE_SB_MSGID_WRAP_VALUE(HS_HK_TLM_MID),         {0, 0}, 1},
         {CFE_SB_MSGID_WRAP_VALUE(HK_HK_TLM_MID),         {0, 0}, 1},
         {CFE_SB_MSGID_WRAP_VALUE(HK_COMBINED_PKT1_MID),  {0, 0}, 1}, /* RPOD vehicle summary */

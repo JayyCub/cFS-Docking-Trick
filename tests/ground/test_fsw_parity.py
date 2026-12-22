@@ -7,6 +7,7 @@ The mission apps (fsw/apps/{gnc_app,nav,rcs,sim_io}) and tables
 tests that need them skip when the submodule is not checked out.
 """
 
+import functools
 import re
 import unittest
 
@@ -170,6 +171,41 @@ class Enumerations(unittest.TestCase):
                     self.assertEqual(state, "LC_APSTATE_ACTIVE")
                     self.assertTrue(db.FDIR_APS[ap].endswith("-> " + responses[rts]))
                     self.assertTrue(event_text.endswith(responses[rts]))
+
+    def test_rts1_string_checksums(self):
+        """RTS 1's string payloads: the hand-written XOR terms match the strings,
+        and the file and table it loads are dwell table 1's."""
+        d = {}
+        text = read(TABLES / "sc_rts001.c")
+        for name in ("RTS1_MD_DWELL_FILE", "RTS1_MD_DWELL_TABLE", "RTS1_XOR_MD_DWELL_FILE", "RTS1_XOR_MD_DWELL_TABLE"):
+            m = re.search(r"#define\s+" + name + r"\s+(\"[^\"]*\"|0x[0-9A-Fa-f]+)", text)
+            self.assertIsNotNone(m, name)
+            d[name] = m.group(1).strip('"') if m.group(1).startswith('"') else int(m.group(1), 16)
+        xor = lambda s: functools.reduce(lambda a, b: a ^ b, s.encode(), 0)  # noqa: E731
+        self.assertEqual(xor(d["RTS1_MD_DWELL_FILE"]), d["RTS1_XOR_MD_DWELL_FILE"])
+        self.assertEqual(xor(d["RTS1_MD_DWELL_TABLE"]), d["RTS1_XOR_MD_DWELL_TABLE"])
+        dw = read(TABLES / "md_dw01.c")
+        self.assertIn("MD.DWELL_TABLE1", dw)
+        self.assertIn(d["RTS1_MD_DWELL_FILE"].rsplit("/", 1)[1], dw)
+
+    def test_md_gnc_dwell(self):
+        """mission_db decodes dwell table 1 field for field, with each field's
+        C type size, and MD sends the table as one 1 Hz snapshot."""
+        text = strip_comments(read(TABLES / "md_dw01.c"))
+        entries = re.findall(r"MD_GNC\(\s*([\w.]+)\s*,\s*(\d+)\s*\)", text)
+        self.assertEqual([f for f, _ in entries], [n for n, _ in db.MD_GNC_DWELL])
+        self.assertEqual([int(d) for _, d in entries], [0] * (len(entries) - 1) + [1])
+        self.assertIn("MD_Dwell_States_ENABLED", text)
+        gnc = strip_comments(read(APPS / "gnc_app" / "fsw" / "src" / "gnc_app.h"))
+        body = gnc[gnc.rindex("typedef struct", 0, gnc.index("} GNC_APP_Data_t;")):gnc.index("} GNC_APP_Data_t;")]
+        inp = gnc[gnc.rindex("typedef struct", 0, gnc.index("} GNC_APP_Input_t;")):gnc.index("} GNC_APP_Input_t;")]
+        sizes = {"bool": "?", "float": "f", "uint32": "I", "GNC_Phase_t": "I"}
+        for name, fmt in db.MD_GNC_DWELL:
+            with self.subTest(name):
+                field, src = (name.split(".")[1], inp) if name.startswith("LatestIn.") else (name, body)
+                m = re.search(r"\b(\w+)\s+" + field + r"\s*;", src)
+                self.assertIsNotNone(m, field)
+                self.assertEqual(sizes[m.group(1)], fmt)
 
     def test_monitor_aps_restored_by_rearm(self):
         """RTS 4 sets every AP ACTIVE, then each monitor-only AP back to PASSIVE."""
