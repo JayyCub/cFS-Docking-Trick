@@ -37,7 +37,7 @@ mkdir -p "$LOGS"
 
 SIM_PID=""
 CFS_STARTED=0
-# shellcheck disable=SC2329  # run by the EXIT trap below
+# shellcheck disable=SC2317,SC2329  # run by the EXIT trap below (0.9 says SC2317, 0.10+ SC2329)
 cleanup() {
     [ -n "$SIM_PID" ] && kill "$SIM_PID" 2>/dev/null
     # Only the container this run started: an early exit (no build, Docker
