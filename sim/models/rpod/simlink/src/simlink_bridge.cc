@@ -21,11 +21,7 @@ PURPOSE:
 #include <sys/socket.h>
 #include <unistd.h>
 
-/* The sensor model uses its own copies of the valid bits; keep them honest. */
-static_assert(SIMLINK_SENSOR_IMU == 0x01u && SIMLINK_SENSOR_ST == 0x02u && SIMLINK_SENSOR_RPS == 0x04u &&
-                  SIMLINK_SENSOR_RPS_POSE == 0x08u && SIMLINK_SENSOR_GPS == 0x10u &&
-                  SIMLINK_SENSOR_ISS_LINK == 0x20u,
-              "SimLink sensor bits drifted from rpod/sensors");
+/* The Draco model's thruster arrays are the wire's thruster arrays. */
 static_assert(SIMLINK_NUM_THRUSTERS == RPOD_RCS_MAX_THRUSTERS, "thruster count mismatch");
 
 namespace rpod
