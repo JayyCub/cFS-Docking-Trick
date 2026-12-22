@@ -182,10 +182,10 @@ def lc_hk(stage):
 
 def gnc_hk(stage, cycle):
     return {
-        "wakeup": cycle,
+        "cycle_count": cycle,
         "cmd_cnt": 3 + stage,
         "cmd_err": 1 if stage >= 3 else 0,
-        "udp_pkts": cycle,
+        "sim_state_count": cycle,
         "stale_sec": [0, 0, 2, 6, 0][stage],   # green, yellow, red
         "last_rx": stamp(),
         "rx_epoch": time.time(),

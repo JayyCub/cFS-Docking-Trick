@@ -99,10 +99,10 @@ EVS_LONG_MIN_LEN = db.EVS_LONG.size
 
 _gnc_state = {
     "phase": "---",
-    "wakeup": 0,
+    "cycle_count": 0,
     "cmd_cnt": 0,
     "cmd_err": 0,
-    "udp_pkts": 0,
+    "sim_state_count": 0,
     "flags": [],
     "closing_ms": 0.0,
     "lateral_m": 0.0,
@@ -147,10 +147,10 @@ def _decode_gnc_hk(data: bytes):
 
     return {
         "phase": _phase_name(hk["phase"]),
-        "wakeup": hk["cycle_count"],
+        "cycle_count": hk["cycle_count"],
         "cmd_cnt": hk["cmd_count"],
         "cmd_err": hk["cmd_err_count"],
-        "udp_pkts": hk["sim_state_count"],
+        "sim_state_count": hk["sim_state_count"],
         "flags": _flag_names(hk["flags"]),
         "stale_sec": hk["tlm_stale_sec"],
     }
