@@ -83,6 +83,11 @@ GNC_ParamTbl_t GNC_ParamTbl =
        appears in telemetry, 2.0 is the earlier value to fall back on. */
     .AttDeadband_deg =  1.0f,   /* deg — skip correction when all errors < this  */
 
+    /* Wide in CORRECT, where lateral burns disturb attitude; tight in
+       APPROACH for nose-on-port precision. */
+    .AttDbApproachScale = 0.5f,
+    .AttDbCorrectScale  = 2.0f,
+
     /* 0.003 rad/s (0.17 deg/s) would cross the 1° deadband in ~6 s. If W_Z sits
        at 0.001-0.003 rad/s for many cycles without tripping it (straddling the
        noise floor), use 0.006. */
@@ -113,6 +118,9 @@ GNC_ParamTbl_t GNC_ParamTbl =
     .ManualRate_rads         = 0.0175f,
     .ManualRateDeadband_rads = 0.0008f,
 
+    /* Half deflection: a deliberate input, not a brushed stick. */
+    .HcTakeoverThreshold = 0.5f,
+
     /* Lateral channel steers on the docking-port point velocity (NAV), the
        derivative of the port offset it controls. 0 = CoM velocity. */
     .LatVelAtPort = 1,
@@ -126,6 +134,13 @@ GNC_ParamTbl_t GNC_ParamTbl =
 
     /* ≈ one minimum impulse bit: 8 N·s / 12000 kg */
     .FfReleaseDv_ms = 0.0007f,
+
+    /* Below 5 mm/s (about seven minimum impulse bits) a burn is too small to
+       measure above sensor and dynamics noise, so it is not judged. Under
+       half the commanded Δv points at a failed thruster rather than ordinary
+       thrust dispersion. */
+    .HealthMinDv_ms    = 0.005f,
+    .HealthMinFraction = 0.5f,
 
     /* Approach envelope: 0.36 m/s out to 20 m (outer cap 0.30 + margin), 0.15 m/s
        inside 10 m (inner cap 0.10 + margin); linear in between. */
@@ -142,6 +157,14 @@ GNC_ParamTbl_t GNC_ParamTbl =
     .PassiveSafeRange_m   = 10.0f,
     .PassiveSafeStart_s   = 120.0f,
     .PassiveSafeHorizon_s = 5600.0f, /* one ISS orbit */
+
+    /* 300 cycles = 60 s at 5 Hz, ample for 0.3 m/s from the brake group
+       (~0.04 m/s per cycle). 0.02 m/s steps let the burn stop soon after the
+       drift becomes safe. A 20 s grid resolves the CW drift (period ~93 min)
+       at 275 samples per check. */
+    .CamMaxCycles = 300,
+    .CamStep_ms   = 0.02f,
+    .DriftStep_s  = 20.0f,
 };
 
 /*

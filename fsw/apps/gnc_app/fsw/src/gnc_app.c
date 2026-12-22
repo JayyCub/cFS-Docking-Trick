@@ -152,6 +152,9 @@ const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
         return "AttKp and MaxAttRate must be finite and > 0";
     if (!(p->AttDeadband_deg >= 0.0f && p->AttDeadband_deg <= 90.0f))
         return "AttDeadband_deg outside [0, 90]";
+    if (!(p->AttDbApproachScale > 0.0f && p->AttDbApproachScale <= 10.0f) ||
+        !(p->AttDbCorrectScale > 0.0f && p->AttDbCorrectScale <= 10.0f))
+        return "AttDbApproachScale and AttDbCorrectScale outside (0, 10]";
     if (!GNC_NonNeg(p->SpinThreshold_rads))
         return "SpinThreshold_rads must be finite and >= 0";
     if (!GNC_Pos(p->AttCtrlAccel_rads2) || !GNC_NonNeg(p->AttRateDeadband_rads))
@@ -163,6 +166,14 @@ const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
     if (!GNC_NonNeg(p->ManualAccel_mss) || !GNC_NonNeg(p->ManualRate_rads) ||
         !GNC_NonNeg(p->ManualRateDeadband_rads))
         return "a manual-control limit is negative or not finite";
+    if (!(p->HcTakeoverThreshold > 0.0f && p->HcTakeoverThreshold < 1.0f))
+        return "HcTakeoverThreshold outside (0, 1)";
+
+    /* Actuator health check */
+    if (!GNC_Pos(p->HealthMinDv_ms))
+        return "HealthMinDv_ms must be finite and > 0";
+    if (!(p->HealthMinFraction > 0.0f && p->HealthMinFraction < 1.0f))
+        return "HealthMinFraction outside (0, 1)";
 
     /* Approach speed profile: ascending ranges from >= 0, positive speeds */
     if (p->ProfileCount < 1 || p->ProfileCount > GNC_PROFILE_MAX)
@@ -185,6 +196,14 @@ const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
     if (!GNC_NonNeg(p->PassiveSafeStart_s) ||
         !(GNC_Pos(p->PassiveSafeHorizon_s) && p->PassiveSafeHorizon_s > p->PassiveSafeStart_s))
         return "PassiveSafeStart_s must be >= 0 and PassiveSafeHorizon_s > PassiveSafeStart_s (finite)";
+    if (p->CamMaxCycles < 1)
+        return "CamMaxCycles must be at least 1";
+    if (!(GNC_Pos(p->CamStep_ms) && p->CamStep_ms <= p->CamMaxDeltaV_ms))
+        return "CamStep_ms must be > 0 and <= CamMaxDeltaV_ms";
+    /* The drift check runs every cycle: bound its sample count */
+    if (!(GNC_Pos(p->DriftStep_s) &&
+          (p->PassiveSafeHorizon_s - p->PassiveSafeStart_s) / p->DriftStep_s <= GNC_DRIFT_MAX_SAMPLES))
+        return "DriftStep_s must be > 0 and give at most GNC_DRIFT_MAX_SAMPLES drift samples";
 
     return NULL;
 }
@@ -389,7 +408,7 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
 
     /*
     ** Crew manual takeover. Any hand-controller deflection past
-    ** GNC_HC_TAKEOVER_THRESHOLD hands control to the crew from ANY other
+    ** HcTakeoverThreshold hands control to the crew from ANY other
     ** undocked phase — including IDLE with the abort latch set, so the crew can
     ** always fly — and MANUAL stays latched (releasing the sticks just holds
     ** rates) until the ground sends GO (autopilot resumes at CORRECT) or ABORT.
@@ -397,10 +416,11 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     if (current == GNC_PHASE_MANUAL)
         return GNC_PHASE_MANUAL;
     {
-        int i;
+        const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
+        int                   i;
         for (i = 0; i < 3; i++)
         {
-            if (fabsf(tlm->Thc[i]) > GNC_HC_TAKEOVER_THRESHOLD || fabsf(tlm->Rhc[i]) > GNC_HC_TAKEOVER_THRESHOLD)
+            if (fabsf(tlm->Thc[i]) > p->HcTakeoverThreshold || fabsf(tlm->Rhc[i]) > p->HcTakeoverThreshold)
             {
                 GNC_APP_Data.SettleCounter = 0;
                 return GNC_PHASE_MANUAL;
@@ -601,7 +621,7 @@ static float GNC_APP_ProfileLimit(float range, const GNC_ParamTbl_t *p)
 /*                                                                           */
 /* Where would the docking port go if every thruster stopped now? Closed-    */
 /* form Clohessy-Wiltshire (Hill) free drift from NAV's CoM state, attitude  */
-/* held, sampled every GNC_DRIFT_STEP_S between PassiveSafeStart_s and       */
+/* held, sampled every DriftStep_s between PassiveSafeStart_s and            */
 /* PassiveSafeHorizon_s. Returns the closest approach of the chaser port to  */
 /* the target port over that window (0 if NAV can't support the estimate).  */
 /*   Hill x radial (up) = -Z_L, y along-track = +X_L, z orbit normal = -Y_L  */
@@ -634,7 +654,7 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
     vy = tlm->RelVel_X;
     vz = -tlm->RelVel_Y;
 
-    for (t = p->PassiveSafeStart_s; t <= p->PassiveSafeHorizon_s; t += GNC_DRIFT_STEP_S)
+    for (t = p->PassiveSafeStart_s; t <= p->PassiveSafeHorizon_s; t += p->DriftStep_s)
     {
         double nt = n * t, sn = sin(nt), cn = cos(nt), x, y, z, w[3], d2 = 0.0;
         x    = (4.0 - 3.0 * cn) * x0 + (sn / n) * vx + (2.0 / n) * (1.0 - cn) * vy;
@@ -876,9 +896,9 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
         float dir_B[3];
         /* Never ask for less than a step: a remainder below the minimum
         ** impulse bit would be dropped by RCS and the retreat would stall */
-        if ((want > 0.0f && want < GNC_CAM_STEP_MS) ||
-            (want < GNC_CAM_STEP_MS && !GNC_APP_Data.DriftSafe && tlm->RelNavValid))
-            want = GNC_CAM_STEP_MS;
+        if ((want > 0.0f && want < p->CamStep_ms) ||
+            (want < p->CamStep_ms && !GNC_APP_Data.DriftSafe && tlm->RelNavValid))
+            want = p->CamStep_ms;
         if (GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || want < 0.0f)
             want = 0.0f;
         GNC_APP_CamDirection(tlm, dir_B);
@@ -978,10 +998,10 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
 attitude:
     /* === Channel 3 — Attitude (all active phases) ====================== */
     /* Phase-scaled angle deadband: the deadband breaks the lateral↔attitude */
-    /* limit cycle.  CORRECT 2× (wide: lateral burns disturb attitude),      */
-    /* APPROACH 0.5× (tight: nose-on-port precision), HOLD / DEPART 1×.      */
-    if      (phase == GNC_PHASE_APPROACH) att_db_deg = p->AttDeadband_deg * 0.5f;
-    else if (phase == GNC_PHASE_CORRECT)  att_db_deg = p->AttDeadband_deg * 2.0f;
+    /* limit cycle.  CORRECT wide (lateral burns disturb attitude), APPROACH */
+    /* tight (nose-on-port precision), HOLD / DEPART unscaled.               */
+    if      (phase == GNC_PHASE_APPROACH) att_db_deg = p->AttDeadband_deg * p->AttDbApproachScale;
+    else if (phase == GNC_PHASE_CORRECT)  att_db_deg = p->AttDeadband_deg * p->AttDbCorrectScale;
     else                                   att_db_deg = p->AttDeadband_deg;
 
     if (!tlm->RateValid)
@@ -1049,7 +1069,7 @@ static void GNC_APP_CheckActuatorHealth(const GNC_APP_Input_t *tlm, const GNC_Pa
 
     /* Burn too small to expect a measurable effect above telemetry/physics
        noise — skip rather than risk a false positive. */
-    if (fabsf(predicted_dv) < 0.005f)
+    if (fabsf(predicted_dv) < p->HealthMinDv_ms)
     {
         GNC_APP_Data.UnderDeliveryStreak = 0;
         return;
@@ -1058,7 +1078,7 @@ static void GNC_APP_CheckActuatorHealth(const GNC_APP_Input_t *tlm, const GNC_Pa
     float observed_dv        = tlm->DeltaV_B[2];
     float delivered_fraction = observed_dv / predicted_dv;  /* same-sign & near 1.0 is healthy */
 
-    if (delivered_fraction < 0.5f)
+    if (delivered_fraction < p->HealthMinFraction)
     {
         if (GNC_APP_Data.UnderDeliveryStreak < 0xFFFF)
             GNC_APP_Data.UnderDeliveryStreak++;
@@ -1452,7 +1472,7 @@ static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
                 GNC_APP_Data.CamDv_ms += along;
         }
         if ((tlm.RelNavValid && GNC_APP_Data.CamDv_ms >= p->CamDeltaV_ms && GNC_APP_Data.DriftSafe) ||
-            GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || GNC_APP_Data.CamCycles >= GNC_CAM_MAX_CYCLES)
+            GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || GNC_APP_Data.CamCycles >= p->CamMaxCycles)
         {
             CFE_EVS_SendEvent(GNC_APP_CAM_INF_EID,
                               GNC_APP_Data.DriftSafe ? CFE_EVS_EventType_INFORMATION : CFE_EVS_EventType_ERROR,

@@ -107,12 +107,14 @@ typedef struct
 
     /*
     ** Attitude angle deadband. The applied deadband is scaled by phase:
-    ** ×0.5 in APPROACH, ×2 in CORRECT, ×1 in HOLD and DEPART. Inside it no
-    ** correction is made unless the rate exceeds SpinThreshold_rads; it breaks
-    ** the limit cycle of lateral burns disturbing attitude and attitude burns
-    ** disturbing lateral. 0 disables it.
+    ** × AttDbApproachScale in APPROACH, × AttDbCorrectScale in CORRECT, ×1 in
+    ** HOLD and DEPART. Inside it no correction is made unless the rate exceeds
+    ** SpinThreshold_rads; it breaks the limit cycle of lateral burns
+    ** disturbing attitude and attitude burns disturbing lateral. 0 disables it.
     */
-    float AttDeadband_deg; /* deg                                                   */
+    float AttDeadband_deg;    /* deg                                                */
+    float AttDbApproachScale; /* APPROACH multiplier on AttDeadband_deg             */
+    float AttDbCorrectScale;  /* CORRECT multiplier on AttDeadband_deg              */
 
     /*
     ** Rate above which a correction fires even inside the angle deadband, so a
@@ -159,6 +161,10 @@ typedef struct
     float ManualRate_rads;         /* rad/s at full RHC deflection              */
     float ManualRateDeadband_rads; /* rad/s                                     */
 
+    /* Hand-controller deflection (either stick, any axis, fraction of full
+    ** scale) above which the crew takes over from any other phase (MANUAL). */
+    float HcTakeoverThreshold; /* fraction (0-1]                                    */
+
     /*
     ** Lateral channel velocity source:
     **   1 = docking-port point velocity, v_cm + ω×r_port, in the docking frame —
@@ -190,6 +196,16 @@ typedef struct
     float FfReleaseDv_ms; /* m/s                                                    */
 
     /*
+    ** Actuator health (UnderDeliveryStreak, LC -> HOLD): each cycle the
+    ** previous cycle's commanded axial Δv is compared with the Δv the IMU
+    ** measured. Commands below HealthMinDv_ms are skipped (lost in sensor and
+    ** dynamics noise); delivery below HealthMinFraction of the command counts
+    ** as under-delivery.
+    */
+    float HealthMinDv_ms;    /* m/s                                                 */
+    float HealthMinFraction; /* fraction (0-1)                                      */
+
+    /*
     ** Approach envelope: maximum closing speed vs range (piecewise linear over
     ** ProfileCount breakpoints, ranges ascending). Guidance targets stay at or
     ** below ProfileGuideFrac of it; above the limit in APPROACH/HOLD counts
@@ -214,6 +230,17 @@ typedef struct
     float PassiveSafeRange_m;   /* m                                                */
     float PassiveSafeStart_s;   /* s                                                */
     float PassiveSafeHorizon_s; /* s                                                */
+
+    /*
+    ** Abort manoeuvre limits and the free-drift prediction grid. DEPART ends
+    ** after CamMaxCycles even if the Δv or safety goal is not met; while it
+    ** burns on for passive safety it requests CamStep_ms per cycle. The
+    ** passive-safety check samples the CW drift every DriftStep_s between
+    ** PassiveSafeStart_s and PassiveSafeHorizon_s.
+    */
+    uint32 CamMaxCycles; /* control cycles                                          */
+    float  CamStep_ms;   /* m/s per cycle                                           */
+    float  DriftStep_s;  /* s                                                       */
 
 } GNC_ParamTbl_t;
 

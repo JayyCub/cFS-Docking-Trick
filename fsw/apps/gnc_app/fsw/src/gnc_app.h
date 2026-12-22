@@ -53,9 +53,6 @@
 ** (GNC_ParamTbl_t, gnc_app_tbl.h).
 */
 
-/* Hand-controller deflection (either stick, any axis) that hands control to the crew */
-#define GNC_HC_TAKEOVER_THRESHOLD 0.5f
-
 /*
 ** Orbital mechanics constant for the CW feed-forward and the passive-safety
 ** drift prediction.
@@ -91,15 +88,14 @@
 #define GNC_APP_LC_CYCLE_AP_FIRST 1
 #define GNC_APP_LC_CYCLE_AP_LAST  5
 
+/* Upper bound GNC_CheckParams puts on (PassiveSafeHorizon_s -
+** PassiveSafeStart_s) / DriftStep_s, the number of free-drift prediction
+** steps per cycle, so a table typo cannot stretch the control cycle. The
+** default table gives (5600 - 120) / 20 = 274. */
+#define GNC_DRIFT_MAX_SAMPLES 1000.0f
+
 /* Seconds of silence after which a returning SIM_STATE is worth an event */
 #define GNC_LINK_RESTORED_EVT_SEC 2
-
-/* DEPART gives up after this many cycles even if the burn isn't done (60 s) */
-#define GNC_CAM_MAX_CYCLES 300
-/* While burning on for passive safety, request this much retreat Δv per cycle */
-#define GNC_CAM_STEP_MS 0.02f
-/* Free-drift prediction grid step (s) */
-#define GNC_DRIFT_STEP_S 20.0f
 
 /* Ground command function codes: gnc_app_msg.h (shared with the SC RTS tables) */
 
