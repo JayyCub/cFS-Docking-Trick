@@ -4,7 +4,9 @@ Ground Console — cFS / GNC Docking Mission Controller
 """
 
 import csv
+import ipaddress
 import json
+import os
 import queue
 import socket
 import sys
@@ -22,6 +24,9 @@ import viewer_bridge
 
 TLM_LISTEN_PORT = 2234
 HTTP_PORT = 8080
+# The console commands the vehicle: serve this machine only unless asked
+HTTP_HOST = os.environ.get("RPOD_HTTP_HOST", "127.0.0.1")
+MAX_POST_BYTES = 4096
 
 CI_HOST = "localhost"
 CI_PORT = 1234
@@ -420,12 +425,24 @@ def send_to_enable(dest_ip: str | None = None) -> str:
 CONSOLE_DIR = Path(__file__).resolve().parent / "web" / "console"
 CONSOLE_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
+def _is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 class ConsoleHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         pass
 
     def do_GET(self):
+
+        refusal = self._host_refusal()
+        if refusal:
+            self._refuse(*refusal)
+            return
 
         if viewer_bridge.handle_get(self):
             return
@@ -448,10 +465,59 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def _post_refusal(self):
+        """Why this POST may not command anything, or None. A POST here sends
+        a command to the vehicle (or moves a hand controller), so it must
+        come from this console's own pages or a local tool such as curl:
+        JSON only, same origin, a bounded body. Returns (code, reason)."""
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            return 415, "Content-Type must be application/json"
+        # Browsers send these; a tool like curl or run-mac.sh sends neither
+        site = self.headers.get("Sec-Fetch-Site")
+        if site is not None and site not in ("same-origin", "none"):
+            return 403, f"cross-site request ({site})"
+        origin = self.headers.get("Origin")
+        if origin is not None and origin != f"http://{self.headers.get('Host', '')}":
+            return 403, f"cross-origin request from {origin}"
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return 411, "Content-Length required"
+        if not 0 <= length <= MAX_POST_BYTES:
+            return 413, f"body over {MAX_POST_BYTES} bytes"
+        return None
+
+    def _host_refusal(self):
+        """Bound to loopback, answer only to loopback names: a page on some
+        other site can't reach us through DNS rebinding."""
+        if not _is_loopback(self.server.server_address[0]):
+            return None
+        host = self.headers.get("Host", "")
+        name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+        if name.strip("[]") in ("localhost", "") or _is_loopback(name.strip("[]")):
+            return None
+        return 403, f"Host {host!r} is not this machine"
+
+    def _refuse(self, code, reason):
+        body = json.dumps({"status": f"ERROR: {reason}"}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(body)
+        self.close_connection = True
+
     def do_POST(self):
 
-        length = int(self.headers.get("Content-Length", 0))
-        body = self.rfile.read(length)
+        refusal = self._host_refusal() or self._post_refusal()
+        if refusal:
+            print(f"[HTTP] refused POST {self.path} from {self.client_address[0]}: {refusal[1]}", flush=True)
+            self._refuse(*refusal)
+            return
+
+        body = self.rfile.read(int(self.headers["Content-Length"]))
 
         if viewer_bridge.handle_post(self, body):
             return
@@ -501,7 +567,6 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
 
         q = queue.Queue(maxsize=50)
@@ -575,6 +640,18 @@ class ThreadedHTTPServer(HTTPServer):
         except Exception:
             pass
 
+def _check_port_free(host: str, port: int):
+    """The HTTP server sets SO_REUSEADDR (fast restarts), and with it macOS
+    lets 127.0.0.1:port bind under another server's 0.0.0.0:port and take
+    its local traffic. Refuse to start if anything already answers there."""
+    probe_host = "127.0.0.1" if host in ("", "0.0.0.0") else host
+    try:
+        with socket.create_connection((probe_host, port), timeout=0.5):
+            pass
+    except OSError:
+        return
+    raise OSError(f"something is already listening on {probe_host}:{port}")
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -589,9 +666,10 @@ def main():
         sys.exit(f"[UDP] cannot listen for telemetry on UDP {TLM_LISTEN_PORT}: {e}\n"
                  f"      Is another ground console running?")
     try:
-        server = ThreadedHTTPServer(("0.0.0.0", HTTP_PORT), ConsoleHandler)
+        _check_port_free(HTTP_HOST, HTTP_PORT)
+        server = ThreadedHTTPServer((HTTP_HOST, HTTP_PORT), ConsoleHandler)
     except OSError as e:
-        sys.exit(f"[HTTP] cannot serve on TCP {HTTP_PORT}: {e}")
+        sys.exit(f"[HTTP] cannot serve on TCP {HTTP_HOST}:{HTTP_PORT}: {e}")
 
     t_udp = threading.Thread(
         target=udp_recv_thread,
