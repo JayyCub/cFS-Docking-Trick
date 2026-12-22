@@ -1,8 +1,8 @@
 # Source this file to put NASA Trick and JEOD on the path for this project:
 #
-#   source ./env.sh
+#   source scripts/env.sh
 #
-# Trick 25.1+ and JEOD 5.4+ are required (installing: Docs/OPERATIONS.md,
+# Trick 25.1+ and JEOD 5.4+ are required (installing: docs/OPERATIONS.md,
 # "Installing Trick and JEOD"). Where they are found, in order:
 #   TRICK_HOME  1. TRICK_HOME if already set
 #               2. the install that holds the trick-CP on PATH ($TRICK_HOME/bin)
@@ -47,7 +47,7 @@ export MAKEFLAGS
 for _d in "$TRICK_HOME" "$JEOD_HOME"; do
     if [ ! -d "$_d" ]; then
         echo "env.sh: WARNING: $_d does not exist. Set TRICK_HOME / JEOD_HOME, or see" \
-            "Docs/OPERATIONS.md (Installing Trick and JEOD)." >&2
+            "docs/OPERATIONS.md (Installing Trick and JEOD)." >&2
     fi
 done
 unset _d

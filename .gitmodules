@@ -1,6 +1,3 @@
-[submodule "cFS"]
-	path = cFS
-	url = https://github.com/JayyCub/cFS-RPOD-Trick.git
 [submodule "fsw/cfe"]
 	path = fsw/cfe
 	url = https://github.com/nasa/cFE.git
