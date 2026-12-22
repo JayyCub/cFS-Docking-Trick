@@ -18,6 +18,7 @@ GNC_INC = APPS / "gnc_app" / "fsw" / "inc"
 NAV_INC = APPS / "nav" / "fsw" / "inc"
 SIM_IO_INC = APPS / "sim_io" / "fsw" / "inc"
 RCS_INC = APPS / "rcs" / "fsw" / "inc"
+RPOD_INC = FSW / "rpod_defs" / "inc"
 
 
 def needs(*paths):
@@ -186,7 +187,8 @@ class PacketLayouts(unittest.TestCase):
         cases = [(GNC_INC / "gnc_app_msg.h", "GNC_APP_HkTlm_t", db.GNC_HK),
                  (GNC_INC / "gnc_app_msg.h", "GNC_APP_StateTlm_t", db.GNC_STATE),
                  (NAV_INC / "nav_msg.h", "NAV_HkTlm_t", db.NAV_HK),
-                 (NAV_INC / "nav_msg.h", "NAV_SolutionMsg_t", db.NAV_SOLUTION)]
+                 (NAV_INC / "nav_msg.h", "NAV_SolutionMsg_t", db.NAV_SOLUTION),
+                 (RPOD_INC / "rpod_summary_tlm.h", "RPOD_SummaryTlm_t", db.RPOD_SUMMARY)]
         for path, ctype, pkt in cases:
             with self.subTest(ctype):
                 self.assertEqual(compile_time_asserts(path)[("sizeof", ctype)], pkt.size)
@@ -207,10 +209,13 @@ class PacketLayouts(unittest.TestCase):
 
     def test_mission_hk_layouts(self):
         cases = [(SIM_IO_INC / "sim_io_msg.h", "SIM_IO_HkTlm_t", db.SIM_IO_HK),
-                 (RCS_INC / "rcs_msg.h", "RCS_HkTlm_t", db.RCS_HK)]
+                 (RCS_INC / "rcs_msg.h", "RCS_HkTlm_t", db.RCS_HK),
+                 (RPOD_INC / "rpod_summary_tlm.h", "RPOD_SummaryTlm_t", db.RPOD_SUMMARY)]
         for path, ctype, pkt in cases:
             with self.subTest(ctype):
                 fmt = struct_format(path, ctype)
+                if pkt is db.RPOD_SUMMARY:  # the ground takes the AP results as bytes
+                    fmt = fmt.replace("4B", "4s", 1)
                 self.assertTrue(same_layout(fmt, pkt.struct.format), f"{ctype}: C {fmt} vs ground {pkt.struct.format}")
 
     @needs(APPS / "sc" / "fsw", APPS / "hs" / "fsw", APPS / "ds" / "fsw", APPS / "to_lab" / "fsw",
