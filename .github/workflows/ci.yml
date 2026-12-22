@@ -31,6 +31,7 @@ jobs:
     name: Ground tools, tests and docs (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false            # report each Python version on its own
       matrix:
         python: ["3.10", "3.12"]
     steps:
