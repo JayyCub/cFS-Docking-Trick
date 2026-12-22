@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
 ** SIM_IO link layer — SimLink framing over UDP.
 **

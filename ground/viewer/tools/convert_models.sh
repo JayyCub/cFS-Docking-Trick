@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Convert the Dragon and ISS FBX models to compressed glTF binaries for the
 # viewer. Sources: the ISS model is from NASA's 3D Resources; the Dragon model
 # is from a Kerbal Space Program mod.

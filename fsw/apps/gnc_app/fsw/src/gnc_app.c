@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #include "gnc_app.h"
 
 GNC_APP_Data_t GNC_APP_Data;

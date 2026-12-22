@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Stand-in operator for unattended runs: watches the cFS console log and sends
 GNC GO when guidance is waiting for it (at boot once NAV is valid, and at each

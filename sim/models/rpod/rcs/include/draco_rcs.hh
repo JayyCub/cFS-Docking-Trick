@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Dragon reaction control system "hardware": 16 Draco thrusters driven by

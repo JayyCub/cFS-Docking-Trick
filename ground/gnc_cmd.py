@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Ground command sender: builds a command from the mission database
 (ground/mission_db.py) and sends it to the CI_LAB uplink port of the running

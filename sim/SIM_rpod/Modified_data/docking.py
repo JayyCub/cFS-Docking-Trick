@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # Docking system: soft-capture ring body, IDSS-style contact geometry, hull
 # contact geometry, latches and mechanism settings.

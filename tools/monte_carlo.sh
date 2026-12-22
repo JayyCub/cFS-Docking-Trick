@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Monte Carlo of the full closed loop: the unmodified cFS flight software
 # flying Dragon in the Trick/JEOD world, one dispersed case per seed
 # (sim/SIM_rpod/Modified_data/dispersions.py).

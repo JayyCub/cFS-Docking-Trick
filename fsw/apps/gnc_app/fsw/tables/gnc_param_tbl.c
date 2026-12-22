@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #include "cfe_tbl_filedef.h"
 #include "gnc_app_tbl.h"
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // The ground's mission database (ground/mission_db.py, served as /defs.json):
 // command dictionary, enumerations and the flight software's own limits.
 // Loaded once, before any module that needs it runs.

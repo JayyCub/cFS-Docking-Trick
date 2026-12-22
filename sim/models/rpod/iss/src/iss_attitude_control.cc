@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (ISS CMG attitude hold; see iss_attitude_control.hh.)

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 SimLink smoke test — stands in for the Trick/JEOD sim to verify the cFS side end
 to end, quickly and without the full world model:

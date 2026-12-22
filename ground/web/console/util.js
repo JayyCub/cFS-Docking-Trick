@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Formatting and DOM helpers shared by the console modules.
 
 export function setText(node, text) {

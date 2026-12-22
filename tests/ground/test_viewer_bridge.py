@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """viewer_bridge: hand-controller payload checks and the stick watchdog,
 against a socket pair standing in for the Trick variable server."""
 

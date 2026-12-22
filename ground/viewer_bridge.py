@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 Viewer side of the ground console: connects to the Trick simulation's
 variable server and streams the truth state the 3D viewer draws, serves the

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
 ** NAV estimation core — see nav_filter.h for the algorithm overview.
 **

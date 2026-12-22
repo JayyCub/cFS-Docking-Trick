@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 Scripted telemetry for console_server.py --demo: a 30-second approach,
 looped, built as real CCSDS packets with mission_db and fed through the

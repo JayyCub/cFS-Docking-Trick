@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """The ground CFDP receiver (ground/cfdp.py): class 1 reassembly and
 verification against the sender's size and modular checksum."""
 

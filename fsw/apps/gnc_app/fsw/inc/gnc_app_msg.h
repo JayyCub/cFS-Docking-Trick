@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #ifndef GNC_APP_MSG_H
 #define GNC_APP_MSG_H
 

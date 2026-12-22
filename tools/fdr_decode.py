@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Decode a DS flight-data-recorder file (realism phase 3) into CSV / text.
 

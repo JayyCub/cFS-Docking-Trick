@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
 ** SC RTS 002 — FDIR abort response: GNC ABORT
 **

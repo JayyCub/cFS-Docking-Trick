@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Build settings for SIM_rpod (Trick + JEOD).
 #
 # Build with sim/build.sh, which sources scripts/env.sh and builds against the

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #ifndef RCS_MSGIDS_H
 #define RCS_MSGIDS_H
 

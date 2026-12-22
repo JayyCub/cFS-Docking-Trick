@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 Server-sent events fan-out, shared by the console's /events and the 3D
 view's /viewer/stream.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # World-only verification run (no flight software), analysed by
 # tools/check_world.py:

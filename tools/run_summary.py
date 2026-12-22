@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 One-line JSON verdict for a closed-loop run, from the sim's console log and its
 truth recording:

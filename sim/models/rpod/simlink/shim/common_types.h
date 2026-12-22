@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
 ** Minimal stand-in for OSAL's common_types.h so the Trick sim can compile the
 ** cFS SimLink ICD header (fsw/apps/sim_io/fsw/inc/simlink_icd.h) unchanged.

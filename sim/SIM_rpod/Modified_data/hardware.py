@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # Vehicle hardware: Draco RCS, sensors, ISS CMG control, truth geometry, and
 # the SimLink connection to cFS. Requires geometry.py.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # One-command launch on macOS or Linux: the flight software (cFS, in Docker),
 # the NASA Trick/JEOD simulation (the world), the ground console and the 3D
 # viewer. Ctrl+C stops it all.

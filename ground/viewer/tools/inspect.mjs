@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #ifndef NAV_STATUS_H
 #define NAV_STATUS_H
 

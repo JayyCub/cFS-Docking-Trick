@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # Vehicle geometry: the "as-built hardware" the sim uses as truth.
 #

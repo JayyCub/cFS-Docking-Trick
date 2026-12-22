@@ -57,7 +57,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 ### Documentation
 
 - `docs/` reorganised: `ARCHITECTURE.md` (was `PROJECT_OVERVIEW.md`), the operations and developer guides brought up to date, and a known-limitations section added. The RCS thruster tables were regenerated in the right-handed body frame. The Unity-era documents and the project journal moved to `docs/history/`.
-- Licensing: Apache-2.0, with `NOTICE` and `THIRD_PARTY.md`.
+- Licensing: Apache-2.0, with `NOTICE` and `THIRD_PARTY.md`. Each of the project's own source files carries an `SPDX-License-Identifier` line. NASA's files keep their own headers.
 
 ## 2026-12 — NASA Trick and JEOD
 

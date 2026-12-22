@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # Run a command in the flight-software container (fsw/ mounted at /cfs).
 #
 #   scripts/cfs-dev.sh                 a shell in the container

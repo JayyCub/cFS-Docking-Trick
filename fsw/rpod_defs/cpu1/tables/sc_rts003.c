@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
 ** SC RTS 003 — FDIR hold response: GNC HOLD
 **

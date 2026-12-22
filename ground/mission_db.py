@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """
 RPOD mission command and telemetry database (ground side).
 

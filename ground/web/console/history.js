@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Telemetry history: numeric values as timestamped samples, text states as
 // a list of changes. Shared by the tiles, the charts and the detail window.
 

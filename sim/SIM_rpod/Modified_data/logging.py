@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # Data recording: truth, actuator and sensor channels, docking events and link
 # health at the GNC rate. tools/run_summary.py reads its verdict from here.

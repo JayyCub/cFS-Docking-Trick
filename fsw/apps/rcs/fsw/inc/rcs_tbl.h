@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 #ifndef RCS_TBL_H
 #define RCS_TBL_H
 

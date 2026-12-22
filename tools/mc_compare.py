@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """Compare a Monte Carlo run against a baseline run, statistically.
 
 Closed-loop runs are not bit-repeatable (the ground's GO goes out on wall-clock

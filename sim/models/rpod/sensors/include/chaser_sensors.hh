@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Chaser avionics sensor "hardware" models, sampled from JEOD truth once per

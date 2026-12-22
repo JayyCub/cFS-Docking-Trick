@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Telemetry decoders: pack known values with struct, decode them back, both
 through the mission database and through the console's view of them."""
 

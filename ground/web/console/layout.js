@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Dashboard definition: add a box by adding an entry here and setting it in
 // updateGnc() (console.js). `tip` is what shows on click: d = technical
 // description, src = packet, th = what the colors mean. Plain-English text
