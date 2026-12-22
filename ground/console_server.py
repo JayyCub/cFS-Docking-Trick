@@ -7,15 +7,16 @@ import csv
 import ipaddress
 import json
 import os
-import queue
 import socket
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import mission_db as db
+import sse
 import viewer_bridge
 
 # ---------------------------------------------------------------------------
@@ -42,9 +43,6 @@ EVS_LONG_MIN_LEN = db.EVS_LONG.size
 # Shared state
 # ---------------------------------------------------------------------------
 
-_sse_clients = []
-_sse_lock = threading.Lock()
-
 _gnc_state = {
     "phase": "---",
     "wakeup": 0,
@@ -66,6 +64,15 @@ _gnc_state = {
 }
 
 _gnc_lock = threading.Lock()
+
+
+def _gnc_snapshot() -> dict:
+    with _gnc_lock:
+        return dict(_gnc_state)
+
+
+# /events: every page gets the merged state on connect, then each update
+_events = sse.SSEBroker("gnc", snapshot=_gnc_snapshot, queue_size=50, on_full="drop")
 
 # ---------------------------------------------------------------------------
 # Telemetry decoding
@@ -180,24 +187,8 @@ def _decode_evs_long(data: bytes):
         "msg": message,
     }
 
-# ---------------------------------------------------------------------------
-# SSE
-# ---------------------------------------------------------------------------
-
 def _broadcast(event_type: str, payload: dict):
-    msg = f"event: {event_type}\ndata: {json.dumps(payload)}\n\n"
-
-    with _sse_lock:
-        dead = []
-
-        for q in _sse_clients:
-            try:
-                q.put_nowait(msg)
-            except queue.Full:
-                dead.append(q)
-
-        for q in dead:
-            _sse_clients.remove(q)
+    _events.publish(event_type, payload)
 
 # ---------------------------------------------------------------------------
 # UDP receiver
@@ -451,7 +442,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             self._serve_console_file("index.html")
 
         elif self.path == "/events":
-            self._serve_sse()
+            _events.serve(self)
 
         elif self.path == "/state":
             self._serve_state()
@@ -562,41 +553,6 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
         self.wfile.write(body)
 
-    def _serve_sse(self):
-
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
-
-        q = queue.Queue(maxsize=50)
-
-        with _sse_lock:
-            _sse_clients.append(q)
-
-        with _gnc_lock:
-            init = dict(_gnc_state)
-
-        try:
-            self.wfile.write(
-                f"event: gnc\ndata: {json.dumps(init)}\n\n".encode()
-            )
-            self.wfile.flush()
-
-            while True:
-                try:
-                    msg = q.get(timeout=15)
-
-                    self.wfile.write(msg.encode())
-                    self.wfile.flush()
-
-                except queue.Empty:
-                    self.wfile.write(b": keepalive\n\n")
-                    self.wfile.flush()
-
-        except Exception:
-            pass
-
     def _serve_state(self):
 
         with _gnc_lock:
@@ -616,29 +572,19 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
         self.wfile.write(body)
 
-# ---------------------------------------------------------------------------
-# Threaded server
-# ---------------------------------------------------------------------------
+class ConsoleHTTPServer(ThreadingHTTPServer):
+    """One thread per request (daemon, so Ctrl-C doesn't wait for open
+    event streams). A page closing its connection is normal; anything else
+    is a server bug and is logged with its traceback."""
 
-class ThreadedHTTPServer(HTTPServer):
+    daemon_threads = True
 
-    def process_request(self, request, client_address):
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], sse.DISCONNECTS):
+            return
+        print(f"[HTTP] error serving {client_address[0]}:", file=sys.stderr, flush=True)
+        traceback.print_exc()
 
-        t = threading.Thread(
-            target=self._handle,
-            args=(request, client_address),
-        )
-
-        t.daemon = True
-        t.start()
-
-    def _handle(self, request, client_address):
-
-        try:
-            self.finish_request(request, client_address)
-
-        except Exception:
-            pass
 
 def _check_port_free(host: str, port: int):
     """The HTTP server sets SO_REUSEADDR (fast restarts), and with it macOS
@@ -667,7 +613,7 @@ def main():
                  f"      Is another ground console running?")
     try:
         _check_port_free(HTTP_HOST, HTTP_PORT)
-        server = ThreadedHTTPServer((HTTP_HOST, HTTP_PORT), ConsoleHandler)
+        server = ConsoleHTTPServer((HTTP_HOST, HTTP_PORT), ConsoleHandler)
     except OSError as e:
         sys.exit(f"[HTTP] cannot serve on TCP {HTTP_HOST}:{HTTP_PORT}: {e}")
 
