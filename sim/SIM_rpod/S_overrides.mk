@@ -1,9 +1,9 @@
 # Build settings for SIM_rpod (Trick + JEOD).
 #
-# Build with the trickified JEOD library (compiled once, shared by builds):
-#   source ../../env.sh && trick-CP TRICKIFIED=1
-# Rebuild after the first build:
-#   make TRICKIFIED=1
+# Build with sim/build.sh, which sources env.sh and builds against the
+# trickified JEOD library (compiled once, shared by builds). It runs
+# trick-CP TRICKIFIED=1, and switches to a clean build by itself when a
+# header or this file changed (see the note in build.sh).
 
 RPOD_ROOT := $(realpath $(CURDIR)/../..)
 

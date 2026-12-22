@@ -15,7 +15,11 @@ PURPOSE:
      cFS is up, so the vehicle doesn't drift away from its start pose.
 
      Wire format: fsw/apps/sim_io/fsw/inc/simlink_icd.h (compiled into this
-     model, so there is one definition) and Docs/SIMLINK_ICD.md.)
+     model, so there is one definition) and Docs/SIMLINK_ICD.md.
+
+     Configuration: Modified_data/hardware.py sets every configuration value
+     and is the source of truth; the constructor values are only fallbacks
+     for a bare instance.)
 
 LIBRARY DEPENDENCY:
     ((../src/simlink_bridge.cc))
