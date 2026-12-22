@@ -117,11 +117,10 @@ class Enumerations(unittest.TestCase):
         self.assertEqual(fsw, db.GNC_FLAGS)
 
     def test_nav_status_bits(self):
-        """Every bit the ground names exists in nav_status.h with that value."""
+        """The ground names every bit in nav_status.h, and no others."""
         d = defines(NAV_INC / "nav_status.h")
         fsw_bits = {v for k, v in d.items() if k.startswith("NAV_STATUS_")}
-        for bit in db.NAV_STATUS:
-            self.assertIn(bit, fsw_bits)
+        self.assertEqual(set(db.NAV_STATUS), fsw_bits)
         self.assertEqual(d["NAV_STATUS_RELNAV_VALID"], 0x04)
         self.assertEqual(d["NAV_STATUS_ST_USED"], 0x80)
         self.assertEqual(d["NAV_STATUS_POSE_USED"], 0x100)

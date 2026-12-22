@@ -140,8 +140,9 @@ def state_frame(frame, sim_time):
 
 def nav_hk(stage, cycle):
     # status bits per stage of the loop (see db.NAV_STATUS): converging on gyro,
-    # star tracker, adding LIDAR pose, dropout, recovered
-    status = [0x0B, 0x9F, 0x19F, 0x22, 0x19F][stage]
+    # star tracker, adding LIDAR pose, dropout, recovered; the ISS state
+    # vector (LVLH) is held throughout
+    status = 0x400 | [0x0B, 0x9F, 0x19F, 0x22, 0x19F][stage]
     return {
         "nav_status": [name for bit, name in db.NAV_STATUS.items() if status & bit],
         "nav_relnav": bool(status & 0x04),
@@ -149,6 +150,8 @@ def nav_hk(stage, cycle):
         "nav_att": bool(status & 0x01),
         "nav_st": bool(status & 0x80),
         "nav_pose": bool(status & 0x100),
+        "nav_lvlh": bool(status & 0x400),
+        "nav_gps": bool(status & 0x800),
         "nav_rps": [cycle, stage // 3, 0],
         "nav_inits": 1,
         "nav_sensor_rej": 2 if stage >= 3 else 0,

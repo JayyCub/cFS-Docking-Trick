@@ -363,6 +363,8 @@ NAV_STATUS = {
     0x80: "ST",
     0x100: "POSE",
     0x200: "ATT_REJ",
+    0x400: "LVLH",
+    0x800: "GPS",
 }
 
 

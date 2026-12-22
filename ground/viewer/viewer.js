@@ -372,6 +372,8 @@ function updateHud() {
   setText('f_sig', fsw.nav_sigma ? `${f(fsw.nav_sigma[0], 3)} m / ${f(fsw.nav_sigma[1], 4)} m/s` : '—');
   setText('f_relnav', fsw.nav_relnav === undefined ? '—' : fsw.nav_relnav ? 'VALID' : 'invalid',
     fsw.nav_relnav ? 'ok' : 'warn');
+  setText('f_lvlh', fsw.nav_lvlh === undefined ? '—' : fsw.nav_lvlh ? (fsw.nav_gps ? 'known + rel-GPS' : 'known') : 'no ISS state',
+    fsw.nav_lvlh ? 'ok' : 'warn');
   setText('f_attsrc', fsw.nav_status ? (fsw.nav_pose ? 'star tracker + LIDAR pose' : fsw.nav_st ? 'star tracker' : 'gyro only') : '—');
   setText('f_drift', f(fsw.drift_safe_m, 2, ' m'));
   const failing = (fsw.fdir || []).filter(a => a.result === 'FAIL').map(a => a.label);
