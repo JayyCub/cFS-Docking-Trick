@@ -5,9 +5,11 @@
 #
 #   tools/monte_carlo.sh [first_seed] [last_seed]      (default 1..20)
 #
-# Cases run one after another (each needs the single cFS instance). About a
-# minute per case. Results: run_logs/mc_<stamp>/results.jsonl, one verdict per
-# seed (see tools/run_summary.py). Every seed gets a row: a case that did not
+# Cases run one after another (each needs the single cFS instance). About two
+# minutes per case. MC_BASELINE=<results.jsonl> ends the run with
+# tools/mc_compare.py against that baseline (exit status 1 if it differs).
+# Results: run_logs/mc_<stamp>/results.jsonl, one verdict per seed (see
+# tools/run_summary.py). Every seed gets a row: a case that did not
 # start or could not be summarized is a row with docked false and an "error"
 # field, and counts in the denominator. Each case's logs, flight recorder files
 # and truth recording are in run_logs/mc_<stamp>/seed_<n>/; a short report is
@@ -101,3 +103,9 @@ for seed, e in err:
     print("  seed %s: %s" % (seed, e))
 EOF
 echo "results: $RESULTS"
+
+# Regression gate: MC_BASELINE=<results.jsonl> compares this run against it
+if [ -n "${MC_BASELINE:-}" ]; then
+    echo
+    python3 "$ROOT/tools/mc_compare.py" "$MC_BASELINE" "$RESULTS"
+fi
