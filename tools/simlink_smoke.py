@@ -44,7 +44,7 @@ Approach envelope (realism phase 5):
 Usage (cFS running, SIM_IO DestHost resolving to this machine, CI_LAB on --ci-port):
     python3 tools/simlink_smoke.py [--host 127.0.0.1]
 
-Wire format: Docs/SIMLINK_ICD.md (mirrors cFS/apps/sim_io/fsw/inc/simlink_icd.h).
+Wire format: Docs/SIMLINK_ICD.md (mirrors fsw/apps/sim_io/fsw/inc/simlink_icd.h).
 """
 import argparse
 import math
@@ -52,6 +52,10 @@ import socket
 import struct
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ground"))
+import mission_db as db  # noqa: E402
 
 SYNC = 0x324B4C53
 VERSION = 6
@@ -140,16 +144,16 @@ def iss_state(t):
     x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
     return r, v, (x, y, z)
 
-PHASES = {0: "IDLE", 1: "CORRECT", 2: "APPROACH", 3: "DOCKED", 4: "HOLD", 5: "MANUAL", 6: "DEPART"}
+PHASES = db.PHASES
 
-GNC_CMD_MID = 0x1893
-GNC_GO, GNC_ABORT = 3, 4
-NAV_CMD_MID = 0x18D0
-GNC_NAV_RESET = 2  # NAV RESET_FILTER
+GNC_CMD_MID = db.GNC_APP_CMD_MID
+GNC_GO, GNC_ABORT = db.GNC_APP_GO_CC, db.GNC_APP_ABORT_CC
+NAV_CMD_MID = db.NAV_CMD_MID
+GNC_NAV_RESET = db.NAV_RESET_FILTER_CC
 
-SC_CMD_MID = 0x18A9
-SC_START_RTS = 4
-RTS_FDIR_REARM = 4
+SC_CMD_MID = db.SC_CMD_MID
+SC_START_RTS = db.SC_START_RTS_CC
+RTS_FDIR_REARM = db.RTS_FDIR_REARM
 
 
 def crc16(data: bytes) -> int:
@@ -272,12 +276,7 @@ def parse_thruster_cmd(data):
     return {"seq": seq, "sim_time": sim_time, "phase": phase, "on": on, "n": n}, None
 
 
-def ccsds_cmd(mid, fc, payload=b""):
-    body = struct.pack(">HHHBB", mid, 0xC000, 1 + len(payload), fc & 0x7F, 0) + payload
-    cksum = 0xFF
-    for b in body:
-        cksum ^= b
-    return body[:7] + bytes([cksum]) + body[8:]
+ccsds_cmd = db.build_cmd
 
 
 class Link:
@@ -336,7 +335,7 @@ class Link:
         return c
 
     def rearm_fdir(self):
-        return self.ground(SC_START_RTS, mid=SC_CMD_MID, payload=struct.pack("<HH", RTS_FDIR_REARM, 0))
+        return self.ground(SC_START_RTS, mid=SC_CMD_MID, payload=db.sc_rts_payload(RTS_FDIR_REARM))
 
     def silent(self, sec):
         """Stop the sim (as a paused/crashed simulation would) and wait."""

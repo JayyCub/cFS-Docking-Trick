@@ -8,7 +8,10 @@
   },
   "devDependencies": {
     "@gltf-transform/cli": "^4.1.0",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
     "fbx2gltf": "^0.9.7-p1",
+    "meshoptimizer": "^1.2.0",
     "three": "^0.172.0"
   }
 }

@@ -16,7 +16,10 @@ import { ALIGN } from './model_align.js';
 const params = new URLSearchParams(location.search);
 const EARTH_R = 6371000;
 const ZENITH = new THREE.Vector3(0, 0, -1);
-const PHASES = ['IDLE', 'LAT_CORR', 'APPROACH', 'DOCKED', 'HOLD', 'MANUAL', 'DEPART'];
+// GNC phase names from the ground's mission database (ground/mission_db.py,
+// served by the console as /defs.json), so they match the flight software.
+let PHASES = {};
+fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
 const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED'];
 
 // ---------------------------------------------------------------------------
@@ -44,7 +47,12 @@ earthshine.position.copy(ZENITH);
 scene.add(earthshine);
 scene.add(new THREE.AmbientLight(0xffffff, 0.04));
 
-// Stars: fixed directions far away (they don't move with LVLH here; fine for a view).
+// Stars: fixed in inertial space, far away. LVLH turns at the orbit rate n
+// about the orbit normal (-Y), so inertially fixed directions appear to turn
+// about +Y at n: a star on the horizon ahead (+X) climbs to zenith (-Z) in a
+// quarter orbit. updateScene() sets the angle from the sim's n and time.
+const stars = new THREE.Group();
+scene.add(stars);
 {
   const n = 3000, pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
@@ -53,7 +61,7 @@ scene.add(new THREE.AmbientLight(0xffffff, 0.04));
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false })));
+  stars.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false })));
 }
 
 // Earth below (nadir = +Z), with a thin atmosphere rim.
@@ -201,7 +209,8 @@ fetch('geometry.json').then(r => r.json()).then(g => {
 // ---------------------------------------------------------------------------
 // Data
 // ---------------------------------------------------------------------------
-let truth = null, fsw = {}, lastTruthWall = 0;
+let truth = null, fsw = {}, lastTruthWall = 0, fswSeenAt = null;
+let hudDirty = true, hudAt = 0;     // the HUD redraws on new data, and twice a second for the age markers
 
 const truthSrc = new EventSource('stream');
 truthSrc.addEventListener('truth', (e) => {
@@ -209,9 +218,16 @@ truthSrc.addEventListener('truth', (e) => {
   if (d.connected === false) { truth = null; return; }
   truth = d;
   lastTruthWall = performance.now();
+  hudDirty = true;
 });
 const fswSrc = new EventSource('../events');
-fswSrc.addEventListener('gnc', (e) => Object.assign(fsw, JSON.parse(e.data)));
+fswSrc.addEventListener('gnc', (e) => {
+  const d = JSON.parse(e.data);
+  Object.assign(fsw, d);
+  // GNC HK/STATE carry the console's receive time (the snapshot on connect may be old)
+  if (d.rx_epoch) fswSeenAt = performance.now() - Math.max(Date.now() / 1000 - d.rx_epoch, 0) * 1000;
+  hudDirty = true;
+});
 
 // ---------------------------------------------------------------------------
 // Pose updates
@@ -223,19 +239,25 @@ function applyPose(obj, p, q) {
   obj.quaternion.copy(tmpQ.set(q[0], q[1], q[2], q[3]));
 }
 
+// Scratch objects for the per-frame pose math (no allocation in the render loop)
+const ringR0 = new THREE.Vector3(), ringZ = new THREE.Vector3(), ringDisp = new THREE.Vector3();
+const ringTilt = new THREE.Vector3(), ringAxis = new THREE.Vector3();
+const ringT = new THREE.Matrix3(), ringRot = new THREE.Matrix4(), ringBack = new THREE.Matrix4();
+const sunDir = new THREE.Vector3(), toEarth = new THREE.Vector3(0, 0, 1);
+
 function updateRing(d) {
   if (!ring.userData.rest || !d.ring_disp) return;
-  const r0 = v3(ring.userData.rest);
+  const r0 = ringR0.fromArray(ring.userData.rest);
   // retraction moves the rest point back along the port axis
-  const T = G.DRAGON_PORT_T, zAx = new THREE.Vector3(T[0][2], T[1][2], T[2][2]);
-  const disp = v3(d.ring_disp).applyMatrix3(new THREE.Matrix3().set(...T.flat()));
+  const T = G.DRAGON_PORT_T, zAx = ringZ.set(T[0][2], T[1][2], T[2][2]);
+  const disp = ringDisp.fromArray(d.ring_disp).applyMatrix3(ringT.set(...T.flat()));
   disp.addScaledVector(zAx, (d.extend ?? G.RING_EXTEND) - G.RING_EXTEND);
-  const tilt = v3(d.ring_tilt || [0, 0, 0]), ang = tilt.length();
-  const R = new THREE.Matrix4();
-  if (ang > 1e-9) R.makeRotationAxis(tilt.clone().normalize(), ang);
+  const tilt = ringTilt.fromArray(d.ring_tilt || [0, 0, 0]), ang = tilt.length();
+  const R = ringRot.identity();
+  if (ang > 1e-9) R.makeRotationAxis(ringAxis.copy(tilt).normalize(), ang);
   // T(r0 + disp) * R * T(-r0)
-  ring.matrix.copy(new THREE.Matrix4().makeTranslation(r0.x + disp.x, r0.y + disp.y, r0.z + disp.z)
-    .multiply(R).multiply(new THREE.Matrix4().makeTranslation(-r0.x, -r0.y, -r0.z)));
+  ring.matrix.makeTranslation(r0.x + disp.x, r0.y + disp.y, r0.z + disp.z)
+    .multiply(R).multiply(ringBack.makeTranslation(-r0.x, -r0.y, -r0.z));
 }
 
 function updateScene() {
@@ -250,15 +272,15 @@ function updateScene() {
     p.scale.set(0.6 + 0.6 * l, 0.001 + 2.2 * l, 0.6 + 0.6 * l);
     p.material.opacity = 0.55 * l;
   });
+  if (Number.isFinite(truth.n) && Number.isFinite(truth.t)) stars.rotation.set(0, truth.n * truth.t, 0);
   // Earth: centre straight down (nadir) by radius + altitude.
   const alt = truth.alt ?? 418000;
   earth.position.set(0, 0, EARTH_R + alt);
   // Sun, and whether the station is in Earth's shadow.
   if (truth.sun && !truth.sun.includes(null)) {
-    const s = v3(truth.sun).normalize();
+    const s = sunDir.fromArray(truth.sun).normalize();
     sun.position.copy(s).multiplyScalar(1000);
     sun.target.position.set(0, 0, 0);
-    const toEarth = new THREE.Vector3(0, 0, 1);
     const eclipsed = s.dot(toEarth) > Math.cos(Math.asin(EARTH_R / (EARTH_R + alt)));
     sun.intensity = eclipsed ? 0.0 : 3.2;
     setText('sunlit', eclipsed ? 'eclipse' : 'sunlit', eclipsed ? 'warn' : 'ok');
@@ -318,14 +340,17 @@ function updateCamera() {
 // ---------------------------------------------------------------------------
 // HUD
 // ---------------------------------------------------------------------------
+// HUD cells by id; written only when the text or class actually changes
+const hudEls = {};
 function setText(id, text, cls) {
-  const el = document.getElementById(id);
+  const el = hudEls[id] ??= document.getElementById(id);
   if (!el) return;
-  el.textContent = text;
-  el.className = (el.className.includes('pill') ? 'pill ' : '') + (cls || '');
+  if (el.textContent !== text) el.textContent = text;
+  const className = (el.classList.contains('pill') ? 'pill ' : '') + (cls || '');
+  if (el.className !== className) el.className = className;
 }
 const f = (v, d = 2, u = '') => (v === null || v === undefined || Number.isNaN(v)) ? '—' : v.toFixed(d) + u;
-const deg = (r) => r * 57.29578;
+const deg = (r) => r * THREE.MathUtils.RAD2DEG;
 function banner(msg) {
   const b = document.getElementById('banner');
   b.textContent = msg || '';
@@ -333,6 +358,13 @@ function banner(msg) {
 }
 
 function updateHud() {
+  // FSW column: the values held are the last telemetry received; dim them once it stops
+  const fswAge = fswSeenAt === null ? null : (performance.now() - fswSeenAt) / 1000;
+  const fswStale = fswAge === null || fswAge > 3;
+  setText('f_link', fswAge === null ? 'no tlm' : fswStale ? `stale ${fswAge.toFixed(0)} s` : 'live',
+    fswAge === null ? 'bad' : fswStale ? 'warn' : 'ok');
+  document.getElementById('fsw').classList.toggle('stale', fswStale);
+
   const stale = !truth || performance.now() - lastTruthWall > 3000;
   if (stale) {
     banner('Waiting for the simulation (Trick variable server on port 7777)…');
@@ -369,6 +401,8 @@ function updateHud() {
   setText('f_sig', fsw.nav_sigma ? `${f(fsw.nav_sigma[0], 3)} m / ${f(fsw.nav_sigma[1], 4)} m/s` : '—');
   setText('f_relnav', fsw.nav_relnav === undefined ? '—' : fsw.nav_relnav ? 'VALID' : 'invalid',
     fsw.nav_relnav ? 'ok' : 'warn');
+  setText('f_lvlh', fsw.nav_lvlh === undefined ? '—' : fsw.nav_lvlh ? (fsw.nav_gps ? 'known + rel-GPS' : 'known') : 'no ISS state',
+    fsw.nav_lvlh ? 'ok' : 'warn');
   setText('f_attsrc', fsw.nav_status ? (fsw.nav_pose ? 'star tracker + LIDAR pose' : fsw.nav_st ? 'star tracker' : 'gyro only') : '—');
   setText('f_drift', f(fsw.drift_safe_m, 2, ' m'));
   const failing = (fsw.fdir || []).filter(a => a.result === 'FAIL').map(a => a.label);
@@ -389,18 +423,45 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
+// A deflection must never outlive the key press. The sim holds the last
+// value set, so: a stick counts as sent only once the bridge answers OK
+// (a lost release is retried), a deflected stick is re-sent every
+// HC_HEARTBEAT_MS (the bridge centres sticks it stops hearing about), and
+// hiding or leaving the page centres them.
+const HC_HEARTBEAT_MS = 1000, HC_RETRY_MS = 1000;
+const HC_CENTRED = JSON.stringify({ thc: [0, 0, 0], rhc: [0, 0, 0] });
 const axis = (pos, neg) => (keys.has(pos) ? 1 : 0) - (keys.has(neg) ? 1 : 0);
-let lastHc = '';
+let hcSent = '', hcSentAt = 0, hcRetryAt = 0, hcInFlight = false;
+
+function postHc(s, keepalive = false) {
+  hcInFlight = true;
+  fetch('hc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: s, keepalive })
+    .then(r => r.json())
+    .then(j => {
+      if (j.status !== 'OK') throw new Error(j.status);
+      hcSent = s;
+      hcSentAt = performance.now();
+    })
+    .catch(() => { hcSent = ''; hcRetryAt = performance.now() + HC_RETRY_MS; })
+    .finally(() => { hcInFlight = false; });
+}
+
+function centreSticks() {
+  keys.clear();
+  postHc(HC_CENTRED, true);   // keepalive: still delivered as the page unloads
+}
+addEventListener('pagehide', centreSticks);
+document.addEventListener('visibilitychange', () => { if (document.hidden) centreSticks(); });
+
 setInterval(() => {
   const thc = [axis('KeyA', 'KeyD'), axis('KeyR', 'KeyF'), axis('KeyW', 'KeyS')];
   const rhc = [axis('ArrowDown', 'ArrowUp'), axis('ArrowLeft', 'ArrowRight'), axis('KeyE', 'KeyQ')];
   const s = JSON.stringify({ thc, rhc });
   setText('hc_t', thc.join(' / '));
   setText('hc_r', rhc.join(' / '));
-  if (s !== lastHc) {
-    lastHc = s;
-    fetch('hc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: s }).catch(() => {});
-  }
+  const now = performance.now();
+  if (hcInFlight || now < hcRetryAt) return;
+  if (s !== hcSent || (s !== HC_CENTRED && now - hcSentAt > HC_HEARTBEAT_MS)) postHc(s);
 }, 100);
 
 // ---------------------------------------------------------------------------
@@ -411,10 +472,14 @@ addEventListener('resize', () => {
 });
 
 setCam(camMode);
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop((now) => {
   updateScene();
   updateCamera();
-  updateHud();
+  if (hudDirty || now - hudAt > 500) {
+    updateHud();
+    hudDirty = false;
+    hudAt = now;
+  }
   renderer.render(scene, camera);
 });
 

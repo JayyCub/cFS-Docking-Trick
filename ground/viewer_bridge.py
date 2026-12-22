@@ -6,7 +6,7 @@ viewer's static files, and passes the crew hand controllers back to the sim.
 Truth only goes to the viewer. Flight software never sees any of this; it
 gets sensor readings over SimLink. The viewer shows both, side by side.
 
-Used by ground_console.py:
+Used by console_server.py:
     viewer_bridge.start()                      # background thread
     viewer_bridge.handle_get(handler)          # True if the path was ours
     viewer_bridge.handle_post(handler, body)   # True if the path was ours
@@ -14,21 +14,26 @@ Used by ground_console.py:
 
 import json
 import math
-import mimetypes
 import os
-import queue
 import socket
 import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-VIEWER_DIR = ROOT / "viewer"
+import http_static
+import sse
+
+ROOT = Path(__file__).resolve().parent.parent      # repository root
+VIEWER_DIR = Path(__file__).resolve().parent / "viewer"
 GEOMETRY_PY = ROOT / "sim" / "SIM_rpod" / "Modified_data" / "geometry.py"
 
 TRICK_HOST = os.environ.get("RPOD_VS_HOST", "127.0.0.1")
 TRICK_PORT = int(os.environ.get("RPOD_VS_PORT", "7777"))
 CYCLE_S = 0.05
+# The viewer re-sends a deflected stick every second; one not heard about
+# for this long is centred, so a closed tab or lost release can't leave
+# the crew stick held over in the sim.
+HC_TIMEOUT_S = 2.5
 
 # name in the JSON -> Trick variable (arrays expanded below)
 _SCALARS = {
@@ -91,22 +96,27 @@ def _variable_list():
 
 _VARS, _LAYOUT = _variable_list()
 
-_clients = []
-_clients_lock = threading.Lock()
 _latest = {"connected": False}
 _latest_lock = threading.Lock()
 _sock = None
 _sock_lock = threading.Lock()
+_hc_lock = threading.Lock()
+_hc_deflected = False       # the last sticks set through us were off centre
+_hc_last = 0.0              # time.monotonic() of the last /viewer/hc
+
+
+def _snapshot():
+    with _latest_lock:
+        return dict(_latest)
+
+
+# /viewer/stream at the variable-server rate; a slow page skips frames
+# rather than stalling everyone (the next frame supersedes)
+_stream = sse.SSEBroker("truth", snapshot=_snapshot, queue_size=8, on_full="skip", keepalive_s=10.0)
 
 
 def _publish(snapshot):
-    msg = "event: truth\ndata: %s\n\n" % json.dumps(snapshot, separators=(",", ":"))
-    with _clients_lock:
-        for q in list(_clients):
-            try:
-                q.put_nowait(msg)
-            except queue.Full:
-                pass  # a slow page skips frames rather than stalling everyone
+    _stream.publish("truth", snapshot)
 
 
 def _send(cmd):
@@ -195,8 +205,37 @@ def _run():
         time.sleep(1.0)
 
 
+def _set_sticks(thc, rhc):
+    ok = True
+    for i in range(3):
+        ok &= _send('trick.var_set("hw.simlink.thc[%d]", %.4f)' % (i, thc[i]))
+        ok &= _send('trick.var_set("hw.simlink.rhc[%d]", %.4f)' % (i, rhc[i]))
+    return ok
+
+
+def hc_check(now):
+    """Centre the sticks if they were left deflected and the viewer has gone
+    quiet. Returns True when it centred them."""
+    global _hc_deflected
+    with _hc_lock:
+        if not _hc_deflected or now - _hc_last < HC_TIMEOUT_S:
+            return False
+        if not _set_sticks([0.0] * 3, [0.0] * 3):
+            return False
+        _hc_deflected = False
+    print("[VIEWER] hand controllers silent for %.1f s: centred" % HC_TIMEOUT_S, flush=True)
+    return True
+
+
+def _hc_watchdog():
+    while True:
+        time.sleep(0.5)
+        hc_check(time.monotonic())
+
+
 def start():
     threading.Thread(target=_run, daemon=True, name="trick-vs").start()
+    threading.Thread(target=_hc_watchdog, daemon=True, name="hc-watchdog").start()
 
 
 def geometry():
@@ -226,59 +265,31 @@ def _json(h, obj, code=200):
     h.wfile.write(body)
 
 
-def _serve_stream(h):
-    h.send_response(200)
-    h.send_header("Content-Type", "text/event-stream")
-    h.send_header("Cache-Control", "no-cache")
-    h.end_headers()
-    q = queue.Queue(maxsize=8)
-    with _clients_lock:
-        _clients.append(q)
-    try:
-        with _latest_lock:
-            first = dict(_latest)
-        h.wfile.write(("event: truth\ndata: %s\n\n" % json.dumps(first)).encode())
-        h.wfile.flush()
-        while True:
-            try:
-                msg = q.get(timeout=10)
-            except queue.Empty:
-                msg = ": keepalive\n\n"
-            h.wfile.write(msg.encode())
-            h.wfile.flush()
-    except OSError:
-        pass
-    finally:
-        with _clients_lock:
-            if q in _clients:
-                _clients.remove(q)
+# Produced by tools/vendor_three.sh and tools/convert_models.sh, not edited by hand
+CACHEABLE = ("vendor/", "assets/")
 
 
 def _serve_file(h, rel):
-    path = (VIEWER_DIR / rel).resolve()
-    if VIEWER_DIR.resolve() not in path.parents or not path.is_file():
-        h.send_error(404)
-        return
-    ctype = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
-    if path.suffix in (".js", ".mjs"):
-        ctype = "text/javascript"
-    elif path.suffix == ".glb":
-        ctype = "model/gltf-binary"
-    data = path.read_bytes()
-    h.send_response(200)
-    h.send_header("Content-Type", ctype)
-    h.send_header("Content-Length", str(len(data)))
-    h.send_header("Cache-Control", "no-cache" if path.suffix in (".html", ".js") else "max-age=3600")
+    http_static.serve_file(h, VIEWER_DIR, rel, max_age=86400 if rel.startswith(CACHEABLE) else 0)
+
+
+def _redirect(h, location):
+    h.send_response(301)
+    h.send_header("Location", location)
+    h.send_header("Content-Length", "0")
     h.end_headers()
-    h.wfile.write(data)
 
 
 def handle_get(h):
-    p = h.path.split("?", 1)[0]
-    if p in ("/viewer", "/viewer/"):
+    p, sep, query = h.path.partition("?")
+    if p == "/viewer":
+        # The page loads viewer.js, geometry.json and stream relative to
+        # itself, which only resolves under /viewer/.
+        _redirect(h, "/viewer/" + sep + query)
+    elif p == "/viewer/":
         _serve_file(h, "index.html")
     elif p == "/viewer/stream":
-        _serve_stream(h)
+        _stream.serve(h)
     elif p == "/viewer/state":
         with _latest_lock:
             _json(h, dict(_latest))
@@ -295,18 +306,42 @@ def handle_get(h):
 
 
 def handle_post(h, body):
+    global _hc_deflected, _hc_last
     if h.path != "/viewer/hc":
         return False
     try:
-        hc = json.loads(body)
-        thc = [max(-1.0, min(1.0, float(v))) for v in hc.get("thc", [0, 0, 0])][:3]
-        rhc = [max(-1.0, min(1.0, float(v))) for v in hc.get("rhc", [0, 0, 0])][:3]
-    except (ValueError, TypeError):
-        _json(h, {"status": "ERROR: bad hand-controller payload"}, 400)
+        thc, rhc = parse_hc(body)
+    except ValueError as e:
+        _json(h, {"status": "ERROR: bad hand-controller payload (%s)" % e}, 400)
         return True
-    ok = True
-    for i in range(3):
-        ok &= _send('trick.var_set("hw.simlink.thc[%d]", %.4f)' % (i, thc[i]))
-        ok &= _send('trick.var_set("hw.simlink.rhc[%d]", %.4f)' % (i, rhc[i]))
+    with _hc_lock:
+        ok = _set_sticks(thc, rhc)
+        if ok:
+            _hc_deflected = any(thc) or any(rhc)
+            _hc_last = time.monotonic()
     _json(h, {"status": "OK" if ok else "ERROR: sim not connected"})
     return True
+
+
+def parse_hc(body):
+    """{"thc": [x, y, z], "rhc": [x, y, z]} -> two lists of 3 floats clamped
+    to [-1, 1]. Raises ValueError for anything else."""
+    try:
+        hc = json.loads(body)
+    except ValueError:
+        raise ValueError("not JSON")
+    if not isinstance(hc, dict):
+        raise ValueError("not an object")
+    out = []
+    for key in ("thc", "rhc"):
+        v = hc.get(key, [0, 0, 0])
+        if not isinstance(v, list) or len(v) != 3:
+            raise ValueError("%s must be 3 numbers" % key)
+        try:
+            vals = [float(x) for x in v]
+        except (TypeError, ValueError):
+            raise ValueError("%s must be 3 numbers" % key)
+        if not all(math.isfinite(x) for x in vals):
+            raise ValueError("%s must be finite" % key)
+        out.append([max(-1.0, min(1.0, x)) for x in vals])
+    return out[0], out[1]
