@@ -14,8 +14,8 @@ their CCSDS length field and writes one output per packet type:
   <file>.events.txt        EVS events (from the fdr_evs file)
 
 Other MIDs are counted and skipped. Recorder files land in the cFS exe dir:
-build-native_std/exe/cpu1/cf/fdr_gnc<seq>.dat and fdr_evs<seq>.dat (see
-cFS/sample_defs/cpu1/tables/ds_file_tbl.c). Layouts mirror gnc_app_msg.h,
+fsw/build/exe/cpu1/cf/fdr_gnc<seq>.dat and fdr_evs<seq>.dat (see
+fsw/rpod_defs/cpu1/tables/ds_file_tbl.c). Layouts mirror gnc_app_msg.h,
 nav_msg.h, sim_io_msg.h and the cFE EVS long event packet.
 
 Usage:

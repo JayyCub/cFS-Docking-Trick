@@ -6,7 +6,7 @@ viewer's static files, and passes the crew hand controllers back to the sim.
 Truth only goes to the viewer. Flight software never sees any of this; it
 gets sensor readings over SimLink. The viewer shows both, side by side.
 
-Used by ground_console.py:
+Used by console_server.py:
     viewer_bridge.start()                      # background thread
     viewer_bridge.handle_get(handler)          # True if the path was ours
     viewer_bridge.handle_post(handler, body)   # True if the path was ours
@@ -22,8 +22,8 @@ import threading
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-VIEWER_DIR = ROOT / "viewer"
+ROOT = Path(__file__).resolve().parent.parent      # repository root
+VIEWER_DIR = Path(__file__).resolve().parent / "viewer"
 GEOMETRY_PY = ROOT / "sim" / "SIM_rpod" / "Modified_data" / "geometry.py"
 
 TRICK_HOST = os.environ.get("RPOD_VS_HOST", "127.0.0.1")
