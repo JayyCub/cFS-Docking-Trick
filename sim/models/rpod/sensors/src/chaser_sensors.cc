@@ -56,9 +56,9 @@ ChaserSensors::ChaserSensors()
       true_range(0.0),
       true_az(0.0),
       true_el(0.0),
+      last_iss_t(-1.0e30),
       next_iss_bcast(-1.0e30),
       last_gps_t(-1.0e30),
-      last_iss_t(-1.0e30),
       n01(0.0, 1.0)
 {
     for(int i = 0; i < 3; ++i)
