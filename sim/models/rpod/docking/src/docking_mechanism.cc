@@ -55,6 +55,9 @@ DockingMechanism::DockingMechanism()
       contact_speed_mps(0.0),
       contact_lateral_m(0.0),
       contact_angle_rad(0.0),
+      mate_axial_m(0.0),
+      mate_lateral_m(0.0),
+      mate_angle_rad(0.0),
       mech_flags(0),
       ring_contact_on(-1),
       retract_requested(false)
@@ -264,6 +267,9 @@ void DockingMechanism::update(double t,
 
                 mode = DOCK_HARD_MATED;
                 hard_mate_t = t;
+                mate_axial_m = axial;
+                mate_lateral_m = lateral;
+                mate_angle_rad = angle;
                 for(int l = 0; l < RPOD_NUM_LATCHES; ++l)
                 {
                     latched[l] = 0; /* the hooks carry the load now */
