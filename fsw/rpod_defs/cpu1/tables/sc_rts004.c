@@ -19,12 +19,7 @@
 #include "sc_msg.h"
 #include "lc_msgids.h"
 #include "lc_msg.h"
-
-/* CCSDS command checksum — see sc_rts001.c */
-#define DOCK_CKSUM(mid, size, fc, pxor)                                                          \
-    (0xFF ^ (((mid) >> 8) & 0xFF) ^ ((mid)&0xFF) ^ 0xC0 ^ ((((size)-7) >> 8) & 0xFF) ^           \
-     (((size)-7) & 0xFF) ^ ((fc)&0xFF) ^ ((pxor)&0xFF))
-#define DOCK_U16_XOR(v) (((v)&0xFF) ^ (((v) >> 8) & 0xFF))
+#include "dock_fdir.h"
 
 typedef struct
 {

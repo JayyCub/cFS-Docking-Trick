@@ -11,7 +11,8 @@
 **      actionpoints would fire into nothing.
 **
 ** Checksums: SC validates each command's checksum before sending it (header
-** update is off), so they are computed here from the exact header bytes.
+** update is off), so they are computed at compile time (DOCK_CKSUM,
+** dock_fdir.h).
 */
 
 #include "cfe.h"
@@ -24,16 +25,7 @@
 #include "sc_msg.h"
 #include "lc_msgids.h"
 #include "lc_msg.h"
-
-/*
-** CCSDS command checksum: XOR of every byte of the packet must be 0xFF.
-** Primary header: MID (2), sequence {0xC0, 0x00}, length-7 (2); secondary
-** header: function code, checksum; PXOR = XOR of all payload bytes.
-*/
-#define DOCK_CKSUM(mid, size, fc, pxor)                                                          \
-    (0xFF ^ (((mid) >> 8) & 0xFF) ^ ((mid)&0xFF) ^ 0xC0 ^ ((((size)-7) >> 8) & 0xFF) ^           \
-     (((size)-7) & 0xFF) ^ ((fc)&0xFF) ^ ((pxor)&0xFF))
-#define DOCK_U16_XOR(v) (((v)&0xFF) ^ (((v) >> 8) & 0xFF))
+#include "dock_fdir.h"
 
 typedef struct
 {
@@ -52,8 +44,8 @@ typedef union
 #define SC_MEMBER_SIZE(member) (sizeof(((SC_RtsStruct001_t *)0)->member))
 
 #define RTS1_LC_STATE   LC_STATE_ACTIVE
-#define RTS1_FIRST_RTS  2
-#define RTS1_LAST_RTS   4
+#define RTS1_FIRST_RTS  DOCK_RTS_ABORT /* fault-response RTSs 2..4 */
+#define RTS1_LAST_RTS   DOCK_RTS_REARM
 
 SC_RtsTable001_t SC_Rts001 = {
     /* 1: LC active */

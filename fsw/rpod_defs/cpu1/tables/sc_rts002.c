@@ -22,11 +22,7 @@
 #include "sc_msg.h"
 #include "gnc_app_msgids.h"
 #include "gnc_app_msg.h"
-
-/* CCSDS command checksum — see sc_rts001.c */
-#define DOCK_CKSUM(mid, size, fc, pxor)                                                          \
-    (0xFF ^ (((mid) >> 8) & 0xFF) ^ ((mid)&0xFF) ^ 0xC0 ^ ((((size)-7) >> 8) & 0xFF) ^           \
-     (((size)-7) & 0xFF) ^ ((fc)&0xFF) ^ ((pxor)&0xFF))
+#include "dock_fdir.h"
 
 typedef struct
 {

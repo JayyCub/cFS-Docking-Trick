@@ -45,10 +45,7 @@
 #include "lc_msgdefs.h"
 #include "lc_tbl.h"
 #include "lc_eventids.h"
-
-/* SC RTS numbers — must match fsw/rpod_defs/cpu1/tables/sc_rts00N.c */
-#define DOCK_RTS_LINK_LOSS_ABORT 2
-#define DOCK_RTS_ACTUATOR_HOLD   3
+#include "dock_fdir.h" /* DOCK_RTS_ABORT, DOCK_RTS_HOLD */
 
 CFE_TBL_FileDef_t CFE_TBL_FileDef = { "LC_ADT",
                                       LC_APP_NAME "." LC_ADT_TABLENAME,
@@ -77,7 +74,7 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .MaxPassiveEvents  = 2,
         .MaxPassFailEvents = 2,
         .MaxFailPassEvents = 2,
-        .RTSId             = DOCK_RTS_LINK_LOSS_ABORT,
+        .RTSId             = DOCK_RTS_ABORT,
         .MaxFailsBeforeRTS = 1,
         .EventType         = CFE_EVS_EventType_CRITICAL,
         .EventID           = LC_BASE_AP_EID + 0,
@@ -92,7 +89,7 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .MaxPassiveEvents  = 2,
         .MaxPassFailEvents = 2,
         .MaxFailPassEvents = 2,
-        .RTSId             = DOCK_RTS_ACTUATOR_HOLD,
+        .RTSId             = DOCK_RTS_HOLD,
         .MaxFailsBeforeRTS = 1,
         .EventType         = CFE_EVS_EventType_ERROR,
         .EventID           = LC_BASE_AP_EID + 1,
@@ -107,7 +104,7 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .MaxPassiveEvents  = 2,
         .MaxPassFailEvents = 2,
         .MaxFailPassEvents = 2,
-        .RTSId             = DOCK_RTS_LINK_LOSS_ABORT,
+        .RTSId             = DOCK_RTS_ABORT,
         .MaxFailsBeforeRTS = 10,
         .EventType         = CFE_EVS_EventType_CRITICAL,
         .EventID           = LC_BASE_AP_EID + 2,
@@ -122,7 +119,7 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .MaxPassiveEvents  = 2,
         .MaxPassFailEvents = 2,
         .MaxFailPassEvents = 2,
-        .RTSId             = DOCK_RTS_ACTUATOR_HOLD,
+        .RTSId             = DOCK_RTS_HOLD,
         .MaxFailsBeforeRTS = 1,
         .EventType         = CFE_EVS_EventType_ERROR,
         .EventID           = LC_BASE_AP_EID + 3,
@@ -137,7 +134,7 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .MaxPassiveEvents  = 2,
         .MaxPassFailEvents = 2,
         .MaxFailPassEvents = 2,
-        .RTSId             = DOCK_RTS_ACTUATOR_HOLD,
+        .RTSId             = DOCK_RTS_HOLD,
         .MaxFailsBeforeRTS = 1,
         .EventType         = CFE_EVS_EventType_ERROR,
         .EventID           = LC_BASE_AP_EID + 4,
@@ -151,7 +148,7 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .MaxPassiveEvents  = 2,
         .MaxPassFailEvents = 2,
         .MaxFailPassEvents = 2,
-        .RTSId             = DOCK_RTS_LINK_LOSS_ABORT,
+        .RTSId             = DOCK_RTS_ABORT,
         .MaxFailsBeforeRTS = 1,
         .EventType         = CFE_EVS_EventType_CRITICAL,
         .EventID           = LC_BASE_AP_EID + 5,
