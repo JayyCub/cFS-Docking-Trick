@@ -204,6 +204,17 @@ static int32 GNC_APP_ValidateParamTbl(void *TblPtr)
     return CFE_SUCCESS;
 }
 
+/*
+** EVS binary filters for the error events that can repeat on every cycle
+** while their condition lasts (bad CycleDt_s, parameter table unavailable).
+** EVS sends the first 8 of each and then drops them, so a persistent fault
+** cannot flood EVS and the DS event log. RESET_COUNTERS re-arms them.
+*/
+static const CFE_EVS_BinFilter_t GNC_APP_EventFilters[] = {
+    {GNC_APP_BAD_DT_EID,  CFE_EVS_FIRST_8_STOP},
+    {GNC_APP_TBL_ERR_EID, CFE_EVS_FIRST_8_STOP},
+};
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 CFE_Status_t GNC_APP_Init(void)
 {
@@ -216,7 +227,8 @@ CFE_Status_t GNC_APP_Init(void)
     GNC_APP_Data.HoldPt2Armed = true;  /* arm inner hold-point waypoint            */
 
     /* 1. Register with Event Services */
-    status = CFE_EVS_Register(NULL, 0, CFE_EVS_EventFilter_BINARY);
+    status = CFE_EVS_Register(GNC_APP_EventFilters, sizeof(GNC_APP_EventFilters) / sizeof(GNC_APP_EventFilters[0]),
+                              CFE_EVS_EventFilter_BINARY);
     if (status != CFE_SUCCESS)
     {
         CFE_ES_WriteToSysLog("GNC_APP: CFE_EVS_Register failed, RC=0x%08lX\n", (unsigned long)status);
@@ -1619,6 +1631,7 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             GNC_APP_Data.HkTlm.CmdCount           = 0;
             GNC_APP_Data.HkTlm.CmdErrCount        = 0;
             GNC_APP_Data.HkTlm.SimStateCount      = 0;
+            CFE_EVS_ResetAllFilters();
             CFE_EVS_SendEvent(GNC_APP_RST_INF_EID, CFE_EVS_EventType_INFORMATION,
                               "GNC_APP: counters reset");
             break;

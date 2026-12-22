@@ -66,6 +66,7 @@ static void SIM_IO_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
             SIM_IO_Data.HkTlm.TxCount       = 0;
             SIM_IO_Data.HkTlm.TxErrors      = 0;
             SIM_IO_Data.HkTlm.TxStaleSeq    = 0;
+            CFE_EVS_ResetAllFilters();
             CFE_EVS_SendEvent(SIM_IO_RESET_INF_EID, CFE_EVS_EventType_INFORMATION, "SIM_IO: counters reset");
             break;
 
@@ -91,6 +92,17 @@ static void SIM_IO_SendHk(void)
     CFE_SB_TransmitMsg(CFE_MSG_PTR(SIM_IO_Data.HkTlm.TelemetryHeader), true);
 }
 
+/*
+** EVS binary filters for the error events that can repeat on every cycle
+** while their condition lasts (rx socket bind retried every second, failed
+** sends). EVS sends the first 8 of each and then drops them, so a persistent
+** fault cannot flood EVS and the DS event log. RESET_COUNTERS re-arms them.
+*/
+static const CFE_EVS_BinFilter_t SIM_IO_EventFilters[] = {
+    {SIM_IO_SOCKET_ERR_EID, CFE_EVS_FIRST_8_STOP},
+    {SIM_IO_TX_ERR_EID,     CFE_EVS_FIRST_8_STOP},
+};
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 CFE_Status_t SIM_IO_Init(void)
 {
@@ -100,7 +112,8 @@ CFE_Status_t SIM_IO_Init(void)
     memset(&SIM_IO_Data, 0, sizeof(SIM_IO_Data));
     SIM_IO_Data.RunStatus = CFE_ES_RunStatus_APP_RUN;
 
-    Status = CFE_EVS_Register(NULL, 0, CFE_EVS_EventFilter_BINARY);
+    Status = CFE_EVS_Register(SIM_IO_EventFilters, sizeof(SIM_IO_EventFilters) / sizeof(SIM_IO_EventFilters[0]),
+                              CFE_EVS_EventFilter_BINARY);
     if (Status != CFE_SUCCESS)
     {
         CFE_ES_WriteToSysLog("SIM_IO: CFE_EVS_Register failed, RC=0x%08lX\n", (unsigned long)Status);
