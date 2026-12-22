@@ -52,6 +52,8 @@ LIBRARY DEPENDENCY:
 #include "interactions/contact/include/contact.hh"
 #include "interactions/contact/include/contact_surface.hh"
 
+#include <string>
+
 namespace rpod
 {
 
@@ -117,6 +119,13 @@ public:
     double hard_angle_tol_rad;        //!< trick_units(rad)
     int auto_retract;                 //!< trick_units(--) 1 = retract and hard-mate automatically
 
+    /* ---- hull contact broad phase ---- */
+    int hull_gate;                    //!< trick_units(--) 1 = evaluate an ISS hull facet only while Dragon's
+                                      //!<   hull could reach it (see update()); 0 = always
+    std::string hull_gate_material;   //!< trick_units(--) contact material of the gated ISS hull facets
+    double hull_gate_on_m;            //!< trick_units(m) activate a facet this far outside its reach bound
+    double hull_gate_off_m;           //!< trick_units(m) ...and deactivate it only beyond this (hysteresis)
+
     /* ---- state / outputs ---- */
     int mode;                         //!< trick_units(--) DockMode
     int latched[RPOD_NUM_LATCHES];    //!< trick_units(--)
@@ -141,6 +150,8 @@ public:
                                       //!<   RING_CONTACT while the ring is loaded or deflected off its rest
                                       //!<   pose (before hard mate), HARD_MATE once the hooks close
     int ring_contact_on;              //!< trick_units(--) ring petal / rim facets being evaluated
+    int hull_facets_active;           //!< trick_units(--) gated ISS hull facets being evaluated
+    double hull_reach_m;              //!< trick_units(m) Dragon hull reach about hull_ref_struct (incl. facet sizes)
 
     /* Forces / torques for the coming evaluation, each in its body's structural
     ** frame, torques about that body's composite CoM. */
@@ -161,6 +172,8 @@ public:
                 const double ring_contact_force[3],
                 jeod::Contact & contact,
                 jeod::ContactSurface & ring_surface,
+                jeod::ContactSurface & iss_surface,
+                const jeod::ContactSurface & dragon_surface,
                 jeod::DynManager & dyn_manager,
                 jeod::BodyAttachMatrix & mate_attach,
                 jeod::BodyAttachMatrix & ring_attach);
@@ -173,6 +186,12 @@ public:
 
 private:
     bool retract_requested; //!< trick_units(--)
+    bool hull_gate_ready;   //!< trick_units(--) hull_ref_struct / hull_reach_m computed
+    double hull_ref_struct[3]; //!< trick_units(m) Dragon structural point the reach is measured from
+    void gate_hull(const jeod::DynBody & dragon,
+                   const jeod::DynBody & iss,
+                   jeod::ContactSurface & iss_surface,
+                   const jeod::ContactSurface & dragon_surface);
     void current_gains(double k[3], double c[3], double kr[3], double cr[3]) const;
     void port_alignment(const jeod::DynBody & dragon,
                         const jeod::DynBody & iss,
