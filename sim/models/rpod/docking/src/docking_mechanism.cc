@@ -4,6 +4,8 @@ PURPOSE:
 *******************************************************************************/
 
 #include "../include/docking_mechanism.hh"
+#include "interactions/contact/include/contact_facet.hh"
+#include "interactions/contact/include/contact_params.hh"
 #include "../../common/rpod_body.hh"
 #include "../../common/rpod_math.hh"
 
@@ -43,6 +45,10 @@ DockingMechanism::DockingMechanism()
       hard_axial_tol_m(0.006),
       hard_angle_tol_rad(0.0105),
       auto_retract(1),
+      hull_gate(0),
+      hull_gate_material("hull_iss"),
+      hull_gate_on_m(1.0),
+      hull_gate_off_m(2.0),
       mode(DOCK_STOWED),
       mode_time(0.0),
       extend_now_m(0.30),
@@ -60,7 +66,10 @@ DockingMechanism::DockingMechanism()
       mate_angle_rad(0.0),
       mech_flags(0),
       ring_contact_on(-1),
-      retract_requested(false)
+      hull_facets_active(-1),
+      hull_reach_m(0.0),
+      retract_requested(false),
+      hull_gate_ready(false)
 {
     for(int i = 0; i < 3; ++i)
     {
@@ -74,6 +83,7 @@ DockingMechanism::DockingMechanism()
         att_kr[i] = 1.0e3;
         att_cr[i] = 4.0e2;
         ring_disp[i] = ring_tilt[i] = 0.0;
+        hull_ref_struct[i] = 0.0;
         ring_force[i] = ring_torque[i] = dragon_force[i] = dragon_torque[i] = iss_force[i] = iss_torque[i] = 0.0;
     }
     m_identity(chaser_port_T);
@@ -137,6 +147,96 @@ void DockingMechanism::port_alignment(const jeod::DynBody & dragon,
 }
 
 /* ---------------------------------------------------------------------------
+** Hull contact broad phase (once per dynamics step)
+**
+** Every active hull pair costs JEOD a relative-state update and a narrow-phase
+** test at each derivative evaluation (the contact model's own range limit is
+** off: contact_limit_factor 0). Most ISS hull elements are tens of metres from
+** Dragon for the whole approach, so with hull_gate set an ISS hull facet is
+** active only while Dragon's hull could reach it.
+**
+** Bound: a capsule facet F (radius r_F, length L_F, position = its midpoint)
+** and a Dragon hull sphere D (radius r_D) can touch only if
+**   |mid_F - c_D| < r_F + L_F/2 + r_D <= max_dim_F + max_dim_D
+** (JEOD's max_dimension: r + L for a capsule, r for a sphere). With
+** hull_reach_m = max over D of (|c_D - ref| + max_dim_D) about a fixed point
+** ref of Dragon's structure, any possible contact of F needs
+**   |mid_F - ref| < hull_reach_m + max_dim_F.
+** F is switched on once it is within hull_gate_on_m of that bound and off
+** only beyond hull_gate_off_m. The gate is re-evaluated every 5 ms step, so a
+** contact could be missed only if the facet closed more than hull_gate_on_m
+** (1 m) on Dragon within one step: 200 m/s, against approach speeds of
+** 0.1-0.3 m/s and rotation-induced speeds of centimetres per second.
+** ------------------------------------------------------------------------- */
+void DockingMechanism::gate_hull(const jeod::DynBody & dragon,
+                                 const jeod::DynBody & iss,
+                                 jeod::ContactSurface & iss_surface,
+                                 const jeod::ContactSurface & dragon_surface)
+{
+    if(!hull_gate)
+    {
+        if(hull_facets_active >= 0)
+        {
+            /* Gate switched off at run time: evaluate every hull facet again. */
+            for(unsigned int i = 0; i < iss_surface.facets_size; ++i)
+            {
+                jeod::ContactFacet * f = iss_surface.contact_facets[i];
+                if(f->surface_type && f->surface_type->name == hull_gate_material)
+                {
+                    f->active = true;
+                }
+            }
+            hull_facets_active = -1;
+        }
+        return;
+    }
+    if(!hull_gate_ready)
+    {
+        const unsigned int n = dragon_surface.facets_size;
+        for(unsigned int i = 0; i < n; ++i)
+        {
+            v_add(hull_ref_struct, dragon_surface.contact_facets[i]->position, hull_ref_struct);
+        }
+        if(n > 0)
+        {
+            v_scale(hull_ref_struct, 1.0 / n, hull_ref_struct);
+        }
+        hull_reach_m = 0.0;
+        for(unsigned int i = 0; i < n; ++i)
+        {
+            const jeod::ContactFacet * d = dragon_surface.contact_facets[i];
+            double r[3];
+            v_sub(d->position, hull_ref_struct, r);
+            hull_reach_m = std::max(hull_reach_m, v_mag(r) + d->max_dimension);
+        }
+        hull_gate_ready = true;
+    }
+
+    double ref_I[3];
+    point_position(dragon, hull_ref_struct, ref_I);
+    int on = 0;
+    for(unsigned int i = 0; i < iss_surface.facets_size; ++i)
+    {
+        jeod::ContactFacet * f = iss_surface.contact_facets[i];
+        if(!f->surface_type || f->surface_type->name != hull_gate_material)
+        {
+            continue;
+        }
+        double f_I[3], d[3];
+        point_position(iss, f->position, f_I);
+        v_sub(f_I, ref_I, d);
+        const double dist = v_mag(d);
+        const double bound = hull_reach_m + f->max_dimension;
+        if(f->active ? (dist > bound + hull_gate_off_m) : (dist < bound + hull_gate_on_m))
+        {
+            f->active = !f->active;
+        }
+        on += f->active ? 1 : 0;
+    }
+    hull_facets_active = on;
+}
+
+/* ---------------------------------------------------------------------------
 ** Sequencing (once per dynamics step)
 ** ------------------------------------------------------------------------- */
 void DockingMechanism::update(double t,
@@ -147,6 +247,8 @@ void DockingMechanism::update(double t,
                               const double ring_contact_force[3],
                               jeod::Contact & contact,
                               jeod::ContactSurface & ring_surface,
+                              jeod::ContactSurface & iss_surface,
+                              const jeod::ContactSurface & dragon_surface,
                               jeod::DynManager & dyn_manager,
                               jeod::BodyAttachMatrix & mate_attach,
                               jeod::BodyAttachMatrix & ring_attach)
@@ -178,6 +280,8 @@ void DockingMechanism::update(double t,
             ring_surface.contact_facets[i]->active = want_ring;
         }
     }
+
+    gate_hull(dragon, iss, iss_surface, dragon_surface);
 
     /* Latch engagement: striker inside the latch window, slow enough. */
     if(mode == DOCK_COMPLIANT || mode == DOCK_SOFT_CAPTURE)

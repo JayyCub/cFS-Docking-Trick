@@ -186,6 +186,15 @@ m.hard_lateral_tol_m = 0.006
 m.hard_axial_tol_m = 0.006
 m.hard_angle_tol_rad = math.radians(0.6)
 m.auto_retract = 1
+# Hull contact broad phase (DockingMechanism::gate_hull): evaluate an ISS hull
+# facet only while Dragon's hull could reach it, switched on 1 m outside that
+# bound and off 2 m outside it. Off until it has been checked against a forced
+# hull strike (tools/sim_set.py can steer Dragon into Node 2) and profiled with
+# RUN_profile; with it off, every hull pair is evaluated as before.
+m.hull_gate = 0
+m.hull_gate_material = "hull_iss"
+m.hull_gate_on_m = 1.0
+m.hull_gate_off_m = 2.0
 
 docking.mate_attach.set_subject_body(dragon.dyn_body)
 docking.mate_attach.set_parent_body(iss.dyn_body)
