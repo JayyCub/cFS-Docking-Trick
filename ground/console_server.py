@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import cmd_verify
 import mission_db as db
 import sse
 import viewer_bridge
@@ -115,6 +116,7 @@ _gnc_state = {
     "nav_status": [],
     "last_rx": None,
     "rx_epoch": None,
+    "cmd_history": [],
 }
 
 _gnc_lock = threading.Lock()
@@ -476,6 +478,12 @@ def handle_packet(data: bytes):
     try:
         if not handler(data):
             _count_error(mid, data, "shorter than the packet definition")
+            return
+        counters = _COUNTER_SOURCES.get(mid)
+        if counters:
+            target, pkt_def, cmd_field, err_field = counters
+            hk = pkt_def.decode(data)
+            _verifier.counters(target, hk[cmd_field], hk[err_field])
     except Exception as e:     # one bad packet must not stop telemetry
         _count_error(mid, data, f"{type(e).__name__}: {e}")
 
@@ -513,28 +521,51 @@ def udp_recv_thread(sock: socket.socket):
 
 _cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
+# Every command sent is verified against its app's HK command counters;
+# the history goes to the page with the rest of the state.
+_verifier = cmd_verify.CommandVerifier(on_change=lambda history: _publish_gnc({"cmd_history": history}))
 
-def send_cmd(cmd: db.Command, arg=None) -> str:
+# HK packets carrying command counters: MID -> (app, packet, executed, refused)
+_COUNTER_SOURCES = {
+    db.GNC_APP_HK_TLM_MID: ("GNC_APP", db.GNC_HK, "cmd_count", "cmd_err_count"),
+    db.NAV_HK_TLM_MID: ("NAV", db.NAV_HK, "cmd_count", "cmd_err_count"),
+    db.SC_HK_TLM_MID: ("SC", db.SC_HK, "cmd_ctr", "cmd_err_ctr"),
+    db.CFE_EVS_HK_TLM_MID: ("CFE_EVS", db.EVS_HK, "cmd_count", "cmd_err_count"),
+    db.TO_LAB_HK_TLM_MID: ("TO_LAB", db.TO_LAB_HK, "cmd_count", "cmd_err_count"),
+}
+
+
+def send_cmd(cmd: db.Command, arg=None) -> tuple[str, int]:
+    """Send one dictionary command to CI_LAB: (status, verification id)."""
     pkt = cmd.build(arg)
     try:
         _cmd_sock.sendto(pkt, (CFG.ci_host, CFG.ci_port))
-        return "OK"
+        status = "OK"
     except OSError as e:
-        return f"ERROR: {e}"
+        status = f"ERROR: {e}"
+    return status, _verifier.sent(cmd.mnemonic, cmd.target, status)
 
 
-def send_to_enable(dest: str | None = None) -> str:
+def send_to_enable(dest: str | None = None) -> tuple[str, int | None]:
     """TO_LAB OUTPUT_ENABLE: start the downlink to dest (default CFG.tlm_dest,
     else db.resolve_tlm_dest()'s pick). TO_LAB takes a literal IPv4 address."""
+    c = db.command("TO_ENABLE_OUTPUT")
     try:
         dest_ip, how = db.resolve_tlm_dest(dest or CFG.tlm_dest)
     except ValueError as e:
         print(f"[CMD] TO_LAB OUTPUT_ENABLE not sent: {e}", flush=True)
-        return f"ERROR: {e}"
-    status = send_cmd(db.command("TO_ENABLE_OUTPUT"), dest_ip)
+        status = f"ERROR: {e}"
+        return status, _verifier.sent(c.mnemonic, c.target, status)
+    status, vid = send_cmd(c, dest_ip)
     print(f"[CMD] TO_LAB OUTPUT_ENABLE dest_IP={dest_ip} ({how}) -> {CFG.ci_host}:{CFG.ci_port}: {status}",
           flush=True)
-    return status
+    return status, vid
+
+
+def _verify_timeouts():
+    while True:
+        time.sleep(1.0)
+        _verifier.tick()
 
 # ---------------------------------------------------------------------------
 # HTTP
@@ -653,11 +684,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             if c is None:
                 self._json({"status": "ERROR: unknown command"})
 
-            elif c.payload_fn is db.to_enable_payload:
-                self._json({"status": send_to_enable(), "mnemonic": c.mnemonic})
-
             else:
-                self._json({"status": send_cmd(c), "mnemonic": c.mnemonic})
+                status, vid = send_to_enable() if c.payload_fn is db.to_enable_payload else send_cmd(c)
+                self._json({"status": status, "mnemonic": c.mnemonic, "id": vid})
 
         except Exception as e:
             self._json({"status": f"ERROR: {e}"})
@@ -765,6 +794,7 @@ def main(argv=None):
         sys.exit(f"[HTTP] cannot serve on TCP {CFG.http_host}:{CFG.http_port}: {e}")
 
     threading.Thread(target=udp_recv_thread, args=(tlm_sock,), daemon=True, name="tlm-rx").start()
+    threading.Thread(target=_verify_timeouts, daemon=True, name="cmd-verify").start()
 
     if CFG.tlm_enable:
         def _enable():

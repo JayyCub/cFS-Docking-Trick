@@ -137,6 +137,11 @@ body.stale #tiles { opacity: 0.55; filter: saturate(0.4); }
 .cmd-result.ok  { color: var(--green); }
 .cmd-result.err { color: var(--red); }
 .rail-timeline { min-height: 0; }
+#cmd-history { display: grid; gap: 3px; font-size: 11px; }
+.ch-row { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; }
+.ch-time { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-status { grid-column: 2; font-weight: 600; color: var(--sev, var(--ink-2)); }
 .met { font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #met { margin-left: auto; font-weight: 600; color: var(--ink); }
 #phase-history { display: grid; gap: 3px; font-size: 11px; }
