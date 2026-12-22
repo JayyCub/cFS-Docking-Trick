@@ -157,12 +157,12 @@ typedef struct
 #define SIMLINK_THRUSTER_CMD_FRAME_BYTES \
     (sizeof(SIMLINK_Header_t) + sizeof(SIMLINK_ThrusterCmd_t) + sizeof(SIMLINK_Trailer_t))
 
-_Static_assert(sizeof(SIMLINK_Header_t) == 24, "SimLink header layout changed");
-_Static_assert(sizeof(SIMLINK_Trailer_t) == 4, "SimLink trailer layout changed");
-_Static_assert(sizeof(SIMLINK_SimState_t) == 232, "SimLink SIM_STATE layout changed");
-_Static_assert(offsetof(SIMLINK_SimState_t, GpsTime_s) == 104, "SimLink v6 GPS block moved");
-_Static_assert(offsetof(SIMLINK_SimState_t, IssQuat) == 216, "SimLink v6 ISS block moved");
-_Static_assert(sizeof(SIMLINK_ThrusterCmd_t) == 72, "SimLink THRUSTER_CMD layout changed");
+CompileTimeAssert(sizeof(SIMLINK_Header_t) == 24, SimLink_HeaderLayoutChanged);
+CompileTimeAssert(sizeof(SIMLINK_Trailer_t) == 4, SimLink_TrailerLayoutChanged);
+CompileTimeAssert(sizeof(SIMLINK_SimState_t) == 232, SimLink_SimStateLayoutChanged);
+CompileTimeAssert(offsetof(SIMLINK_SimState_t, GpsTime_s) == 104, SimLink_GpsBlockMoved);
+CompileTimeAssert(offsetof(SIMLINK_SimState_t, IssQuat) == 216, SimLink_IssBlockMoved);
+CompileTimeAssert(sizeof(SIMLINK_ThrusterCmd_t) == 72, SimLink_ThrusterCmdLayoutChanged);
 
 /* CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, no final XOR. */
 static inline uint16 SIMLINK_Crc16(const uint8 *Data, uint32 Len)

@@ -11,7 +11,7 @@
 **
 ** LC watchpoint tables (sample_defs/cpu1/tables/lc_def_wdt.c) read fields out of
 ** these packets with offsetof(), and ground_console.py / tools/fdr_decode.py
-** decode them with fixed struct formats — the _Static_asserts at the bottom
+** decode them with fixed struct formats — the CompileTimeAsserts at the bottom
 ** catch a layout change that would silently break either.
 */
 
@@ -119,8 +119,9 @@ typedef struct
     float                     Spare2;
 } GNC_APP_StateTlm_t;
 
-_Static_assert(sizeof(GNC_APP_HkTlm_t) == 40, "GNC HK layout changed - update LC WDT and ground tools");
-_Static_assert(sizeof(GNC_APP_StateTlm_t) == 144, "GNC STATE layout changed - update LC WDT and ground tools");
-_Static_assert(offsetof(GNC_APP_StateTlm_t, SimTime_s) == 16, "GNC STATE layout changed - update ground tools");
+/* A failure here means the layout changed: update the LC WDT and the ground tools */
+CompileTimeAssert(sizeof(GNC_APP_HkTlm_t) == 40, GNC_APP_HkLayoutChanged);
+CompileTimeAssert(sizeof(GNC_APP_StateTlm_t) == 144, GNC_APP_StateLayoutChanged);
+CompileTimeAssert(offsetof(GNC_APP_StateTlm_t, SimTime_s) == 16, GNC_APP_StateSimTimeMoved);
 
 #endif /* GNC_APP_MSG_H */

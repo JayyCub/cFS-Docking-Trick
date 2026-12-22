@@ -15,8 +15,7 @@ typedef int8_t   int8;
 typedef int16_t  int16;
 typedef int32_t  int32;
 
-#ifdef __cplusplus
-#define _Static_assert static_assert
-#endif
+/* Same definition as OSAL: a negative array size fails the build. */
+#define CompileTimeAssert(Condition, Message) typedef char Message[(Condition) ? 1 : -1]
 
 #endif

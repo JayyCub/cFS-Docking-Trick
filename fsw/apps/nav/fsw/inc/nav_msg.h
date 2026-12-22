@@ -17,7 +17,7 @@
 **      port face
 **
 ** ground_console.py and tools/fdr_decode.py decode these with fixed struct
-** formats; the _Static_asserts catch a layout change that would break them.
+** formats; the CompileTimeAsserts catch a layout change that would break them.
 */
 
 /* Ground command codes (NAV_CMD_MID) */
@@ -89,8 +89,9 @@ typedef struct
     uint32                    AttRejected;       /* attitude fixes that failed the gate           */
 } NAV_HkTlm_t;
 
-_Static_assert(sizeof(NAV_SolutionMsg_t) == 184, "NAV SOLUTION layout changed - update LC WDT and ground tools");
-_Static_assert(offsetof(NAV_SolutionMsg_t, SimTime_s) == 16, "NAV SOLUTION layout changed - update ground tools");
-_Static_assert(sizeof(NAV_HkTlm_t) == 96, "NAV HK layout changed - update ground tools");
+/* A failure here means the layout changed: update the LC WDT and the ground tools */
+CompileTimeAssert(sizeof(NAV_SolutionMsg_t) == 184, NAV_SolutionLayoutChanged);
+CompileTimeAssert(offsetof(NAV_SolutionMsg_t, SimTime_s) == 16, NAV_SolutionSimTimeMoved);
+CompileTimeAssert(sizeof(NAV_HkTlm_t) == 96, NAV_HkLayoutChanged);
 
 #endif /* NAV_MSG_H */
