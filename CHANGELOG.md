@@ -12,7 +12,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **CS** checksums the 20 tables that define the vehicle's behaviour. A miscompare raises LC **actionpoint 6** (monitor only: it alerts the ground and commands nothing).
 - **HK** builds `RPOD_SUMMARY` (0x089C), a 1 Hz, 104-byte vehicle summary from eight apps' telemetry, with its copy offsets checked at compile time.
 - **MD** dwells on 16 GNC internals by symbol name at 1 Hz. The power-on RTS loads, validates and activates the dwell table.
-- **MM** can peek and poke RAM (PSP RAM-direct mode enabled).
+- **MM** can peek, poke and dump RAM by symbol (PSP RAM-direct mode enabled). **FM** lists the onboard files, and **CF** downlinks the flight-recorder files as CFDP class 1 transfers.
 - **HS** also watches SCH_LAB, TO_LAB and CI_LAB.
 - **GNC: HOLD under the abort latch** is recorded but nothing fires until GO, and a HOLD with no usable navigation solution captures its hold range once NAV becomes valid, instead of holding at a stale range.
 - **GNC: measured orbit rate.** The CW feed-forward and the passive-safety drift prediction use the mean motion NAV derives from the ISS broadcast, with the nominal value as a bounded fallback.
@@ -40,15 +40,18 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **Console server:** local-only by default, and commands are accepted only from its own pages. One server-sent-events fan-out feeds both the console and the viewer.
 - **Viewer:** GNC phase names come from the mission database, stars turn at the orbit rate, there are no per-frame allocations, and it says when telemetry goes stale.
 - `gnc_cmd.py` is generated from the command dictionary (`--list`).
+- The console relays every telemetry packet to a local tap port (2235), so the ground tools work while it runs, and shows CS's table-checksum state.
 
 ### Verification and tooling
 
 - `tools/table_integrity_check.py`: MM corrupts a live table, and the check expects CS to detect it and LC to raise it.
+- `tools/mm.py` (memory lookup, peek, dump, poke), `tools/fm.py` (directory listings, file info) and `tools/cfdp_get.py` (CFDP class 1 file downlink with size and checksum verification), on a shared link (`ground/cfs_link.py`) and CFDP receiver (`ground/cfdp.py`).
 - `tools/mc_compare.py`: a Monte Carlo regression gate against a baseline run (`MC_BASELINE=`). The Monte Carlo builds both sides once and counts every seed.
 - SimLink smoke test step 14: HOLD after an abort stays inhibited until GO.
 - `tools/check_consistency.py` (sim vs flight-software vehicle model), `tools/lint_sim.sh` (strict warnings for the sim models), `tools/check_docs_links.py` (Markdown links).
 - Ground unit tests (`tests/ground`, `tests/tools`): golden command bytes, decoder round trips, flight/ground parity.
-- **CI** (`.github/workflows/ci.yml`): ground tests, link check and shellcheck; a flight-software build that then runs the smoke test and the integrity check; cppcheck; and a separate CodeQL workflow.
+- **CI** (`.github/workflows/ci.yml`): ground tests on Python 3.10 and 3.12, link check and shellcheck; a flight-software build that then runs the smoke test, the integrity check, MM reads, an FM listing and a CFDP downlink of the recorder files; cppcheck; and a separate CodeQL workflow.
+- `tools/fdr_decode.py` runs on Python 3.10 again.
 - Every shell script passes shellcheck. A single `run.sh` launches on macOS and Linux; the helpers live in `scripts/`, the image in `docker/`.
 
 ### Documentation
