@@ -1,0 +1,23 @@
+# Third-party software and assets
+
+This repository's own code is licensed under the Apache License 2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). It uses the components below, each under its own licence.
+
+## Included
+
+| Component | Where | Licence | Notes |
+|---|---|---|---|
+| NASA cFE, OSAL, PSP | `fsw/cfe`, `fsw/osal`, `fsw/psp` (git submodules) | Apache-2.0 | Unmodified, pinned to the commits listed in `.gitmodules` / `git submodule status` |
+| NASA cFS apps: CI_LAB, TO_LAB, SCH_LAB, CF, CS, DS, FM, HK, HS, LC, MD, MM, SC | `fsw/apps/<app>` (git submodules) | Apache-2.0 | Unmodified; configured through the mission tables in `fsw/rpod_defs` |
+| NASA table tools: elf2cfetbl, tblCRCTool | `fsw/tools/` (git submodules) | Apache-2.0 | Unmodified, used at build time |
+| cFS mission template (`sample_defs`) | `fsw/rpod_defs` | Apache-2.0 | Derived from nasa/cFS commit 7354bf0 and modified for this mission |
+| three.js r172 | `ground/viewer/vendor/three` | MIT | Vendored build files; the licence is alongside them |
+| ISS 3D model | `ground/viewer/assets/iss.glb` | NASA media usage guidelines | From NASA's 3D Resources collection (https://github.com/nasa/NASA-3D-Resources), converted to GLB. NASA does not endorse this project. |
+| Dragon 3D model | `ground/viewer/assets/dragon.glb` | **Unknown; not covered by this repository's licence** | Converted from a Kerbal Space Program community mod. The mod and its licence have not yet been identified. Replace this model, or record its source and licence here, before redistributing. |
+
+## Required, not included
+
+| Component | Licence | How it is used |
+|---|---|---|
+| NASA Trick (25.1+) | NASA Open Source Agreement 1.3 | Simulation executive; installed separately (see `docs/OPERATIONS.md`) |
+| NASA JEOD (5.4+) | NASA Open Source Agreement 1.3 | Orbital and rigid-body dynamics models, with the gravity, ephemeris and atmosphere data it ships |
+| Docker, Ubuntu 22.04 base image, GCC, CMake | their own licences | Build and run environment for the flight software |
