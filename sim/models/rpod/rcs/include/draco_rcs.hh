@@ -10,9 +10,9 @@ PURPOSE:
      newton-second burned drains the propellant mass body at the specific
      impulse, which moves the vehicle's centre of mass and inertia in JEOD.
 
-     The force and torque handed to JEOD are averages over the coming
-     integration step, so a valve edge that falls inside a step still delivers
-     the right impulse.
+     The force and torque handed to JEOD are the exact averages over the coming
+     integration step (the thrust profile is integrated in closed form), so a
+     valve edge that falls inside a step still delivers the right impulse.
 
      Configuration: Modified_data/hardware.py sets every configuration value
      and is the source of truth; the constructor values are only fallbacks
