@@ -1,0 +1,19 @@
+cFS Spacecraft Docking Simulator
+Copyright 2026 Jacob Thomsen
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It builds on and includes software developed by NASA:
+  - the Core Flight System (cFE, OSAL, PSP, and the CI_LAB, TO_LAB, SCH_LAB,
+    CF, CS, DS, FM, HK, HS, LC, MD, MM and SC applications), Apache License 2.0,
+    included as unmodified git submodules under fsw/;
+  - the cFS mission template (nasa/cFS sample_defs), Apache License 2.0, from
+    which fsw/rpod_defs was derived and modified.
+
+It is designed to run with NASA Trick and NASA JEOD, which are distributed by
+NASA under the NASA Open Source Agreement and are not included here.
+
+Third-party components and assets, and their licences, are listed in
+THIRD_PARTY.md.
+
+This project is not affiliated with or endorsed by NASA or SpaceX.
