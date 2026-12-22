@@ -34,7 +34,9 @@ static void RCS_ProcessActReq(const RCS_ActReqMsg_t *Req)
     }
     else
     {
+        CFE_ES_PerfLogEntry(RCS_ALLOC_PERF_ID);
         RCS_Allocate(Tbl, Req->LinImpulse_Ns, Req->AngImpulse_Nms, &Res);
+        CFE_ES_PerfLogExit(RCS_ALLOC_PERF_ID);
         CFE_TBL_ReleaseAddress(RCS_Data.ThrTblHandle);
     }
 
@@ -80,7 +82,8 @@ static void RCS_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
     {
         case RCS_NOOP_CC:
             RCS_Data.HkTlm.CmdCount++;
-            CFE_EVS_SendEvent(RCS_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION, "RCS: NOOP");
+            CFE_EVS_SendEvent(RCS_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION, "RCS: NOOP (ver %d.%d.%d)",
+                              RCS_MAJOR_VERSION, RCS_MINOR_VERSION, RCS_REVISION);
             break;
 
         case RCS_RESET_COUNTERS_CC:
@@ -90,6 +93,7 @@ static void RCS_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
             RCS_Data.HkTlm.SaturatedCount   = 0;
             RCS_Data.HkTlm.MinImpulseDrops  = 0;
             RCS_Data.HkTlm.MinImpulseRounds = 0;
+            CFE_EVS_ResetAllFilters();
             CFE_EVS_SendEvent(RCS_RESET_INF_EID, CFE_EVS_EventType_INFORMATION, "RCS: counters reset");
             break;
 
@@ -111,6 +115,17 @@ static void RCS_SendHk(void)
     CFE_SB_TransmitMsg(CFE_MSG_PTR(RCS_Data.HkTlm.TelemetryHeader), true);
 }
 
+/*
+** EVS binary filters for the error events that can repeat on every cycle
+** while their condition lasts (no thruster table, wrong-length ACT_REQ). EVS
+** sends the first 8 of each and then drops them, so a persistent fault
+** cannot flood EVS and the DS event log. RESET_COUNTERS re-arms them.
+*/
+static const CFE_EVS_BinFilter_t RCS_EventFilters[] = {
+    {RCS_TBL_ERR_EID, CFE_EVS_FIRST_8_STOP},
+    {RCS_REQ_ERR_EID, CFE_EVS_FIRST_8_STOP},
+};
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 CFE_Status_t RCS_Init(void)
 {
@@ -119,7 +134,8 @@ CFE_Status_t RCS_Init(void)
     memset(&RCS_Data, 0, sizeof(RCS_Data));
     RCS_Data.RunStatus = CFE_ES_RunStatus_APP_RUN;
 
-    Status = CFE_EVS_Register(NULL, 0, CFE_EVS_EventFilter_BINARY);
+    Status = CFE_EVS_Register(RCS_EventFilters, sizeof(RCS_EventFilters) / sizeof(RCS_EventFilters[0]),
+                              CFE_EVS_EventFilter_BINARY);
     if (Status != CFE_SUCCESS)
     {
         CFE_ES_WriteToSysLog("RCS: CFE_EVS_Register failed, RC=0x%08lX\n", (unsigned long)Status);

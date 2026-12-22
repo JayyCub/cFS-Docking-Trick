@@ -1,12 +1,16 @@
 #ifndef GNC_APP_H
 #define GNC_APP_H
 
+#include <float.h>
 #include <math.h>
 #include "cfe.h"
-#include "osapi.h"
+#include "cfe_perfids.h"
+#include "rpod_math.h"
 #include "gnc_app_msgids.h"
 #include "gnc_app_msg.h"
 #include "gnc_app_tbl.h"
+#include "gnc_app_eventids.h"
+#include "gnc_app_version.h"
 #include "sim_io_msgids.h"
 #include "sim_io_msg.h"
 #include "nav_msgids.h"
@@ -31,80 +35,40 @@
 #define GNC_APP_PIPE_DEPTH 32
 
 /*
-** GNC controller gain defaults — documented here for reference only.
-** At runtime the control law reads from the loaded GNC_ParamTbl_t (gnc_app_tbl.h).
+** Frames GNC works in (defined by NAV, nav_msg.h):
+**   D  docking frame — +Z along the docking axis toward the target port, X/Y
+**      lateral. The axial channel steers D Z and the lateral channel D X/Y.
+**   B  chaser body — +Z out the docking port, +Y up, right-handed. Every
+**      request is rotated from D into B with NAV's attitude before it is sent.
+**   L  LVLH — used only by the CW feed-forward and the passive-safety drift
+**      prediction.
 **
-** AXIS CONVENTION (approach along world +Z, ship upright):
-**   Approach axis  : chaser body +Z = world +Z (transform.forward toward target)
-**   Lateral X axis : body +X = world +X (transform.right, left-right)
-**   Lateral Y axis : body +Y = world +Y (transform.up, up-down)
+** Actuator interface: GNC outputs the impulse to impart this cycle — P = m·Δv
+** (N·s) and L = I·Δω (N·m·s), body frame. The RCS app turns that into
+** per-thruster valve on-times from its own thruster table (allocation + PWM +
+** minimum impulse bit). GNC needs only mass properties; thruster force,
+** geometry and burn timing are RCS table data.
 **
-** RelVel_Z is the approach (axial) velocity — do NOT use it in the lateral channel.
-**
-** ACTUATOR MODEL (realism phase 2):
-**   GNC outputs the impulse to impart this cycle — P = m·Δv (N·s) and
-**   L = I·Δω (N·m·s), body frame. The RCS app turns that into per-thruster valve
-**   on-times from its own thruster table (allocation + PWM + minimum impulse
-**   bit). GNC needs only mass properties; thruster force, geometry and burn
-**   timing are no longer GNC parameters.
+** The control-law gains and limits live in the parameter table
+** (GNC_ParamTbl_t, gnc_app_tbl.h).
 */
-#define GNC_AXIAL_KP          0.02f   /* target closing speed = KP * range (m/s per m) */
-#define GNC_MIN_CLOSE_SPEED   0.02f   /* minimum approach speed (m/s) */
-#define GNC_MAX_CLOSE_SPEED   0.30f   /* maximum approach speed (m/s) */
-
-/* Hand-controller deflection (either stick, any axis) that hands control to the crew */
-#define GNC_HC_TAKEOVER_THRESHOLD 0.5f
 
 /*
-** Lateral position controller gains
+** Orbital mechanics constant for the CW feed-forward and the passive-safety
+** drift prediction.
 **
-** The lateral channel commands a target lateral velocity proportional to the
-** lateral position error, then fires burns to track that velocity — identical
-** in structure to the axial channel. The lateral errors are NAV's docking-port
-** offsets from the docking axis (LatOffset_X/Y, docking frame).
-*/
-#define GNC_LAT_KP           0.05f   /* commanded lateral speed = KP_LAT * position error (m/s per m) */
-#define GNC_MAX_LAT_SPEED    0.10f   /* lateral speed cap — prevents aggressive cross-track burns (m/s) */
-
-/*
-** Phase gate thresholds — hysteresis pair that prevents rapid phase bouncing.
-**
-** The GNC uses LateralOffset_m (NAV's port distance from the docking axis) as
-** the gate signal.  Hysteresis is intentional: once the
-** approach phase is entered the chaser will not revert to lateral-correct unless
-** the offset grows significantly, avoiding nuisance re-entries on small transients.
-*/
-#define GNC_LAT_APPROACH_GATE  0.50f /* m — enter APPROACH when lateral offset drops below this */
-#define GNC_LAT_CORRECT_GATE   1.00f /* m — enter LATERAL_CORRECT when offset rises above this  */
-
-/*
-** Attitude PD controller gains
-**
-** AttKp maps attitude error (radians) to a target angular rate (rad/s).
-** The D term is provided implicitly by the gyro rate AngVel — same structure
-** as the lateral channels (omega_tgt = Kp × error; omega_err = omega_tgt − AngVel).
-** MaxAttRate caps the commanded angular velocity on each axis.
-*/
-#define GNC_ATT_KP       0.50f   /* (rad/s)/rad — attitude proportional gain     */
-#define GNC_MAX_ATT_RATE 0.20f   /* rad/s — cap on commanded attitude rate        */
-
-/*
-** Orbital mechanics constant for CW feedforward (Phase 5E)
-**
-** ISS mean motion n = sqrt(mu / a³), a ≈ 6778 km (400 km LEO).
-** Used only in ComputeControl to cancel the differential gravity that
-** ClohessyWiltshire.cs applies each FixedUpdate.  Not a control gain —
-** changing it affects fidelity, not aggressiveness.
+** ISS mean motion n = sqrt(mu / a³), a ≈ 6778 km (400 km LEO). Not a control
+** gain — changing it affects fidelity, not aggressiveness.
 */
 #define GNC_CW_MEAN_MOTION  0.00113f  /* rad/s */
 
 #define GNC_DEG2RAD  0.01745329f  /* π / 180 — shared by attitude and corridor-angle math */
 
 /*
-** GNC cycle period — no longer a compile-time constant. Each SIM_STATE carries
+** GNC cycle period — not a compile-time constant. Each SIM_STATE carries
 ** CycleDt_s (the sim time one lock-step cycle covers, nominally 0.2 s / 5 Hz,
-** set by Unity's UdpTelemetrySender.gncCycleSec). Samples outside this range
-** are rejected rather than fed to the CW feedforward.
+** set by the simulation). Samples outside this range are rejected rather than
+** fed to the CW feed-forward.
 */
 #define GNC_MIN_CYCLE_DT_S 0.01f
 #define GNC_MAX_CYCLE_DT_S 1.0f
@@ -119,55 +83,19 @@
 ** per-cycle monitors in sim time — LC's persistence counts cycles, not wall
 ** seconds, even when the sim runs faster than real time. The wall-clock group
 ** (link loss, which must evaluate when no SIM_STATE arrives) is sampled by
-** SCH_LAB instead. Indices must match sample_defs/cpu1/tables/lc_def_adt.c.
+** SCH_LAB instead. Indices must match fsw/rpod_defs/cpu1/tables/lc_def_adt.c.
 */
 #define GNC_APP_LC_CYCLE_AP_FIRST 1
 #define GNC_APP_LC_CYCLE_AP_LAST  5
 
+/* Upper bound GNC_CheckParams puts on (PassiveSafeHorizon_s -
+** PassiveSafeStart_s) / DriftStep_s, the number of free-drift prediction
+** steps per cycle, so a table typo cannot stretch the control cycle. The
+** default table gives (5600 - 120) / 20 = 274. */
+#define GNC_DRIFT_MAX_SAMPLES 1000.0f
+
 /* Seconds of silence after which a returning SIM_STATE is worth an event */
 #define GNC_LINK_RESTORED_EVT_SEC 2
-
-/*
-** Event IDs
-*/
-#define GNC_APP_INIT_INF_EID      1
-#define GNC_APP_WAKEUP_INF_EID    2
-#define GNC_APP_PIPE_ERR_EID      3
-#define GNC_APP_SUB_ERR_EID       4
-#define GNC_APP_UDP_INIT_INF_EID  5
-#define GNC_APP_UDP_ERR_EID       6
-#define GNC_APP_MUTEX_ERR_EID     7
-#define GNC_APP_TASK_ERR_EID      8
-#define GNC_APP_CMD_INIT_INF_EID  9
-#define GNC_APP_CMD_ERR_EID       10
-#define GNC_APP_PHASE_INF_EID     11  /* GNC phase transition                      */
-#define GNC_APP_NOOP_INF_EID      12  /* NOOP command accepted                      */
-#define GNC_APP_RST_INF_EID       13  /* RESET_COUNTERS command accepted            */
-#define GNC_APP_HOLD_INF_EID      14  /* HOLD command accepted                      */
-#define GNC_APP_GO_INF_EID        15  /* GO command accepted                        */
-#define GNC_APP_ABORT_INF_EID     16  /* ABORT command accepted (CRITICAL severity) */
-#define GNC_APP_CMD_LEN_ERR_EID   17  /* command rejected — wrong packet length     */
-#define GNC_APP_CMD_CODE_ERR_EID  18  /* command rejected — unknown function code   */
-#define GNC_APP_TBL_UPD_INF_EID   19  /* parameter table successfully reloaded      */
-#define GNC_APP_TBL_ERR_EID       20  /* parameter table load or access error       */
-#define GNC_APP_HOLDPT1_INF_EID   21  /* autonomous hold point 1 reached            */
-#define GNC_APP_HOLDPT2_INF_EID   22  /* autonomous hold point 2 reached            */
-#define GNC_APP_TBL_VAL_ERR_EID   23  /* parameter table failed load-time validation */
-#define GNC_APP_BAD_CTRL_EID      24  /* non-finite control output sanitized to coast */
-/* 25, 26 retired in realism phase 3: link-loss auto-abort and the actuator
-** anomaly event moved to LC actionpoints (LC emits the event, SC responds). */
-#define GNC_APP_BAD_DT_EID        27  /* SIM_STATE CycleDt_s out of range — cycle skipped */
-#define GNC_APP_LINK_INF_EID      28  /* sim link restored after a stale period            */
-#define GNC_APP_MANUAL_INF_EID    29  /* crew hand-controller takeover                     */
-#define GNC_APP_NAV_INF_EID       30  /* NAV relative solution lost / restored             */
-#define GNC_APP_CAM_INF_EID       31  /* collision-avoidance manoeuvre started / complete   */
-
-/* DEPART gives up after this many cycles even if the burn isn't done (60 s) */
-#define GNC_CAM_MAX_CYCLES 300
-/* While burning on for passive safety, request this much retreat Δv per cycle */
-#define GNC_CAM_STEP_MS 0.02f
-/* Free-drift prediction grid step (s) */
-#define GNC_DRIFT_STEP_S 20.0f
 
 /* Ground command function codes: gnc_app_msg.h (shared with the SC RTS tables) */
 
@@ -206,7 +134,7 @@ typedef GNC_APP_NoArgsCmd_t GNC_APP_AbortCmd_t;
 **   MANUAL  — crew flying on the hand controllers (THC accel command, RHC rate
 **             command with rate hold). Entered on any stick deflection from any
 **             undocked phase; released only by GO (-> CORRECT) or ABORT.
-**   DEPART  — abort: collision-avoidance manoeuvre (realism phase 5). Retreat
+**   DEPART  — abort: collision-avoidance manoeuvre. Retreat
 **             along the docking axis until the free drift is passively safe,
 **             then IDLE. GO is refused until it completes; the crew can still
 **             take over on the sticks.
@@ -215,7 +143,8 @@ typedef GNC_APP_NoArgsCmd_t GNC_APP_AbortCmd_t;
 ** after the manoeuvre all thrust is inhibited until GO.
 **
 ** Autonomous transitions (CORRECT ↔ APPROACH) are managed by GNC_APP_SelectPhase()
-** with a hysteresis pair (GNC_LAT_APPROACH_GATE / GNC_LAT_CORRECT_GATE).
+** with hysteresis: entry needs LatEntryThreshold_m plus the settle gate, revert
+** needs CorridorMarginOut of the corridor radius (or AttRevertThreshold_deg).
 ** Every transition generates a GNC_APP_PHASE_INF_EID EVS event for ground visibility.
 */
 typedef enum
@@ -232,12 +161,14 @@ typedef enum
 /*
 ** Per-cycle GNC input, assembled in GNC_APP_ProcessNavSolution from the NAV
 ** solution (vehicle state) and the latest SIM_STATE (crew and mechanism
-** hardware). Field names predate phase 4, when Unity sent these values
-** computed from truth; the control law reads them unchanged.
+** hardware). Frames (nav_msg.h):
 **
-**   docking frame D: X/Y lateral, +Z toward the target port (= world axes in
-**                    this scene, nav_cfg_tbl.c)
-**   LVLH:            Unity world axes, +Y radial, -Z along-track, +X cross-track
+**   docking frame D: X/Y lateral, +Z along the docking axis toward the target
+**                    port, origin at the target port face; NAV derives it from
+**                    the ISS attitude broadcast and the table geometry
+**   LVLH L:          NASA convention, +X V-bar, +Y negative orbit normal,
+**                    +Z nadir; origin at the ISS centre of mass
+**   body B:          +Z out the docking port, +Y up, right-handed
 */
 typedef struct
 {
@@ -249,9 +180,9 @@ typedef struct
     float PortPos_D[3];              /* chaser port - target port, docking frame (m)             */
     float LatVel_X, LatVel_Y;        /* lateral velocity the lateral channel steers on (m/s):
                                      ** port point (D) or CoM (LVLH), per LatVelAtPort          */
-    float RelPos_X, RelPos_Y, RelPos_Z; /* chaser CoM - target ref, LVLH (m) — CW feed-forward  */
+    float RelPos_X, RelPos_Y, RelPos_Z; /* chaser CoM - ISS CoM, LVLH (m) — CW feed-forward     */
     float RelVel_X, RelVel_Y, RelVel_Z; /* (m/s)                                                */
-    float AngVel_X, AngVel_Y, AngVel_Z; /* gyro body rate (rad/s)                               */
+    float AngVel_X, AngVel_Y, AngVel_Z; /* body rate relative to LVLH, bias-corrected (rad/s)   */
     float PitchError_deg;            /* attitude error, body X/Y/Z rotation to the docking       */
     float YawError_deg;              /* attitude (quaternion based, NAV)                         */
     float RollError_deg;
@@ -310,7 +241,7 @@ typedef struct
     bool               InCorridor;         /* port offset inside the approach cone (NAV)      */
     bool               NavInvalidLatched;  /* NAV relative solution unusable — reported once  */
 
-    /* Phase 5: guidance monitors and abort manoeuvre */
+    /* Guidance monitors and abort manoeuvre */
     float              FfAccum_D[3];       /* CW feed-forward Δv accumulated, docking frame    */
     uint32             OverspeedStreak;    /* cycles above the approach envelope               */
     uint32             CorridorStreak;     /* cycles outside the cone inside CorridorCheckRange */
@@ -340,13 +271,13 @@ typedef struct
 
     /* CFE_TBL parameter table */
     CFE_TBL_Handle_t        ParamTblHandle;
-    const GNC_ParamTbl_t   *ParamTblPtr;    /* valid after Init; refreshed each wakeup */
+    const GNC_ParamTbl_t   *ParamTblPtr;    /* held only during a control cycle, else NULL */
 } GNC_APP_Data_t;
 
 extern GNC_APP_Data_t GNC_APP_Data;
 
 /*
-** Control output — impulse to impart this cycle, body frame (realism phase 2).
+** Control output — impulse to impart this cycle, body frame.
 ** Computed by GNC_APP_ComputeControl, published by GNC_APP_PublishCommand.
 */
 typedef struct
@@ -365,8 +296,11 @@ void         GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg);
 void         GNC_APP_ProcessThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg);
 void         GNC_APP_SendHk(void);
 void         GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf);
-/* Publishes the impulse request as RCS_ACT_REQ_MID, tagged with the
-** Seq of the SIM_STATE it answers so Unity can release that lock-step cycle. */
+/* Table consistency check used by the CFE_TBL validator: NULL if the image is
+** usable, else the reason it is not. No cFE calls (unit-testable). */
+const char  *GNC_CheckParams(const GNC_ParamTbl_t *p);
+/* Publishes the impulse request as RCS_ACT_REQ_MID, tagged with the Seq of
+** the SIM_STATE it answers so the simulation can release that lock-step cycle. */
 void         GNC_APP_PublishCommand(const GNC_Control_t *ctrl, uint32 Seq);
 
 #endif /* GNC_APP_H */

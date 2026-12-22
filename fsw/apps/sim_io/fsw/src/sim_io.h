@@ -2,16 +2,17 @@
 #define SIM_IO_H
 
 /*
-** SIM_IO — the device-interface app between cFS and the Unity simulation.
+** SIM_IO — the device-interface app between cFS and the vehicle hardware.
 **
 ** In a flight system this is the layer that talks to hardware (1553/SpaceWire/
-** UART device drivers). Here the "hardware" is Unity over UDP. It is the only
-** app that owns sockets: everything downstream sees plain Software Bus
-** messages, so NAV, GNC and RCS are identical whether the vehicle is a
-** simulation or real avionics.
+** UART device drivers). Here the "hardware" is the Trick/JEOD simulation,
+** reached over the SimLink UDP protocol (simlink_icd.h). It is the only app
+** that owns sockets: everything downstream sees plain Software Bus messages,
+** so NAV, GNC and RCS are identical whether the vehicle is a simulation or
+** real avionics.
 **
 ** Task layout:
-**   main task  — SB pipe: THRUSTER_CMD from RCS (-> UDP to Unity), SEND_HK, ground cmds
+**   main task  — SB pipe: THRUSTER_CMD from RCS (-> UDP to the sim), SEND_HK, ground cmds
 **   rx child   — blocks on the UDP socket, validates SimLink frames, publishes
 **                SIM_STATE to the SB (which in turn schedules NAV -> GNC — lock-step)
 */
@@ -21,6 +22,8 @@
 #include "sim_io_msgids.h"
 #include "sim_io_msg.h"
 #include "sim_io_tbl.h"
+#include "sim_io_eventids.h"
+#include "sim_io_version.h"
 
 #define SIM_IO_PIPE_NAME  "SIM_IO_PIPE"
 #define SIM_IO_PIPE_DEPTH 16
@@ -28,21 +31,6 @@
 #define SIM_IO_RX_TASK_NAME  "SIM_IO_RX"
 #define SIM_IO_RX_STACK_SIZE 16384
 #define SIM_IO_RX_TASK_PRIO  60 /* just below the main apps: a frame should reach the SB promptly */
-
-/* Event IDs */
-#define SIM_IO_INIT_INF_EID     1
-#define SIM_IO_PIPE_ERR_EID     2
-#define SIM_IO_TBL_ERR_EID      3
-#define SIM_IO_SOCKET_ERR_EID   4
-#define SIM_IO_RX_READY_INF_EID 5
-#define SIM_IO_RX_FRAME_ERR_EID 6
-#define SIM_IO_RX_SEQ_INF_EID   7
-#define SIM_IO_TX_ERR_EID       8
-#define SIM_IO_NOOP_INF_EID     9
-#define SIM_IO_RESET_INF_EID    10
-#define SIM_IO_CMD_ERR_EID      11
-#define SIM_IO_TBL_VAL_ERR_EID  12
-#define SIM_IO_TASK_ERR_EID     13
 
 #define SIM_IO_TBL_VALIDATE_ERR (0xc0000011)
 
@@ -52,8 +40,8 @@ typedef struct
     CFE_SB_PipeId_t CmdPipe;
     SIM_IO_HkTlm_t  HkTlm;
 
-    CFE_TBL_Handle_t       CfgTblHandle;
-    const SIM_IO_CfgTbl_t *Cfg;
+    CFE_TBL_Handle_t CfgTblHandle;
+    SIM_IO_CfgTbl_t  Cfg; /* copy taken at init; the table itself is not held */
 
     /* rx child task */
     CFE_ES_TaskId_t      RxTaskId;
@@ -67,7 +55,7 @@ typedef struct
     uint32    LastRxSeq;
     double    LastRxSimTime_s;
 
-    /* tx to Unity */
+    /* tx to the simulation */
     osal_id_t     TxSocketId;
     OS_SockAddr_t TxAddr;
     bool          TxReady;

@@ -4,7 +4,7 @@
 /*
 ** NAV status bits, carried in the solution and HK packets (nav_msg.h). Kept in
 ** their own header, free of cFE includes, so the estimation core
-** (nav_filter.c) and its stand-alone test harness can use them.
+** (nav_filter.c), which has no cFE dependencies, can use them.
 */
 #define NAV_STATUS_ATT_VALID    0x01u /* attitude filter initialised and its sigma within MaxAttSigma_rad   */
 #define NAV_STATUS_RATE_VALID   0x02u /* body rate measured by the gyro this cycle                         */

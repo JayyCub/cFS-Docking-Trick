@@ -10,16 +10,18 @@
 **
 **   SIM_IO --SIM_STATE--> NAV --NAV_SOLUTION--> GNC --ACT_REQ--> RCS --THRUSTER_CMD--> SIM_IO
 **
-** Before realism phase 4, Unity computed range, closing speed, lateral offset
-** and attitude errors from truth and sent them to GNC directly. The estimation
-** itself is in nav_filter.c (no cFE dependencies); this file is the cFS app
-** around it: SB plumbing, the configuration table, events, telemetry.
+** The estimation itself is in nav_filter.c (no cFE dependencies); this file is
+** the cFS app around it: SB plumbing, the configuration table, events,
+** telemetry.
 */
 
 #include "cfe.h"
+#include "cfe_perfids.h"
 #include "nav_msgids.h"
 #include "nav_msg.h"
 #include "nav_tbl.h"
+#include "nav_eventids.h"
+#include "nav_version.h"
 #include "nav_filter.h"
 #include "sim_io_msgids.h"
 #include "sim_io_msg.h"
@@ -30,25 +32,6 @@
 /* Same cycle-length sanity range GNC applies */
 #define NAV_MIN_CYCLE_DT_S 0.01f
 #define NAV_MAX_CYCLE_DT_S 1.0f
-
-/* Event IDs */
-#define NAV_INIT_INF_EID      1
-#define NAV_PIPE_ERR_EID      2
-#define NAV_TBL_ERR_EID       3
-#define NAV_TBL_VAL_ERR_EID   4
-#define NAV_NOOP_INF_EID      5
-#define NAV_RESET_INF_EID     6
-#define NAV_CMD_ERR_EID       7
-#define NAV_MSG_ERR_EID       8
-#define NAV_FILTER_INF_EID    9  /* filter initialised from the LIDAR               */
-#define NAV_FILTER_ERR_EID    10 /* divergence recovery / non-finite state reset    */
-#define NAV_RELNAV_INF_EID    11 /* relative nav became valid / invalid             */
-#define NAV_ATT_INF_EID       12 /* attitude became valid / invalid                 */
-#define NAV_RPS_INF_EID       13 /* LIDAR acquired / lost the target                */
-#define NAV_SENSOR_ERR_EID    14 /* malformed sensor reading discarded              */
-#define NAV_BAD_DT_EID        15 /* SIM_STATE CycleDt_s out of range                */
-#define NAV_ATT_FILTER_INF_EID 16 /* attitude filter initialised                    */
-#define NAV_ATT_FILTER_ERR_EID 17 /* attitude filter divergence recovery / reset    */
 
 #define NAV_TBL_VALIDATE_ERR (0xc0000013)
 

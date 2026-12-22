@@ -1,11 +1,15 @@
 /*
-** SC RTS 002 — sim link loss response: GNC ABORT (realism phase 3)
+** SC RTS 002 — FDIR abort response: GNC ABORT
 **
-** Overrides apps/sc/fsw/tables/sc_rts002.c. Started by LC actionpoint 0
-** (sample_defs/cpu1/tables/lc_def_adt.c) when GNC has heard no SIM_STATE for 2 s
-** and is neither docked nor already aborted. ABORT latches GNC in IDLE with
-** all thrust inhibited, so guidance never resumes on its own when a
-** free-running Unity reconnects — the operator reviews and sends GO.
+** Overrides apps/sc/fsw/tables/sc_rts002.c. Started by these LC actionpoints
+** (fsw/rpod_defs/cpu1/tables/lc_def_adt.c):
+**   AP 0  sim link silent >= 2 s, neither docked nor already aborted
+**   AP 2  NAV relative solution unusable on approach for 10 cycles
+**   AP 5  outside the approach cone inside 20 m for 5 cycles
+** ABORT latches GNC and, unless it is already stopped or captured, flies the
+** collision-avoidance manoeuvre; after that all thrust stays inhibited, so
+** guidance never resumes on its own (for example when a free-running
+** simulation reconnects) — the operator reviews and sends GO.
 */
 
 #include "cfe.h"
@@ -18,11 +22,7 @@
 #include "sc_msg.h"
 #include "gnc_app_msgids.h"
 #include "gnc_app_msg.h"
-
-/* CCSDS command checksum — see sc_rts001.c */
-#define DOCK_CKSUM(mid, size, fc, pxor)                                                          \
-    (0xFF ^ (((mid) >> 8) & 0xFF) ^ ((mid)&0xFF) ^ 0xC0 ^ ((((size)-7) >> 8) & 0xFF) ^           \
-     (((size)-7) & 0xFF) ^ ((fc)&0xFF) ^ ((pxor)&0xFF))
+#include "dock_fdir.h"
 
 typedef struct
 {

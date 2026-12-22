@@ -69,9 +69,9 @@ static void SIM_IO_HandleFrame(const uint8 *Buf, uint32 Len)
     }
     BadFrameReported = false;
 
-    /* Sequence accounting. Lock-step means Unity never advances without our
-    ** answer, so a gap signals a dropped datagram or Unity running free after
-    ** a link timeout; a backwards step is a Unity play-mode restart. */
+    /* Sequence accounting. Lock-step means the sim never advances without our
+    ** answer, so a gap signals a dropped datagram or the sim running free after
+    ** a link timeout; a backwards step means the sim was restarted. */
     if (SIM_IO_Data.HaveRxSeq)
     {
         if (Hdr.Seq == SIM_IO_Data.SimStateMsg.Seq + 1)
@@ -86,7 +86,7 @@ static void SIM_IO_HandleFrame(const uint8 *Buf, uint32 Len)
         {
             SIM_IO_Data.HkTlm.RxSeqRestarts++;
             CFE_EVS_SendEvent(SIM_IO_RX_SEQ_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "SIM_IO: SimLink Seq restarted (%lu -> %lu) — new Unity session",
+                              "SIM_IO: SimLink Seq restarted (%lu -> %lu) — new simulation session",
                               (unsigned long)SIM_IO_Data.SimStateMsg.Seq, (unsigned long)Hdr.Seq);
         }
     }
@@ -125,7 +125,7 @@ void SIM_IO_RxTask(void)
         if (OsStatus == OS_SUCCESS)
         {
             OS_SocketAddrInit(&BindAddr, OS_SocketDomain_INET);
-            OS_SocketAddrSetPort(&BindAddr, SIM_IO_Data.Cfg->ListenPort);
+            OS_SocketAddrSetPort(&BindAddr, SIM_IO_Data.Cfg.ListenPort);
             OsStatus = OS_SocketBind(SIM_IO_Data.RxSocketId, &BindAddr);
             if (OsStatus != OS_SUCCESS)
                 OS_close(SIM_IO_Data.RxSocketId);
@@ -134,14 +134,14 @@ void SIM_IO_RxTask(void)
         {
             CFE_EVS_SendEvent(SIM_IO_SOCKET_ERR_EID, CFE_EVS_EventType_ERROR,
                               "SIM_IO: rx socket open/bind on port %u failed RC=%d — retry in 1s",
-                              (unsigned int)SIM_IO_Data.Cfg->ListenPort, (int)OsStatus);
+                              (unsigned int)SIM_IO_Data.Cfg.ListenPort, (int)OsStatus);
             OS_TaskDelay(1000);
             continue;
         }
 
         CFE_EVS_SendEvent(SIM_IO_RX_READY_INF_EID, CFE_EVS_EventType_INFORMATION,
                           "SIM_IO: listening for SimLink frames on port %u",
-                          (unsigned int)SIM_IO_Data.Cfg->ListenPort);
+                          (unsigned int)SIM_IO_Data.Cfg.ListenPort);
 
         while (true)
         {
@@ -172,10 +172,11 @@ CFE_Status_t SIM_IO_OpenTx(void)
     memset(&Hints, 0, sizeof(Hints));
     Hints.ai_family   = AF_INET;
     Hints.ai_socktype = SOCK_DGRAM;
-    if (getaddrinfo(SIM_IO_Data.Cfg->DestHost, NULL, &Hints, &Res) != 0 || Res == NULL)
+    if (getaddrinfo(SIM_IO_Data.Cfg.DestHost, NULL, &Hints, &Res) != 0 || Res == NULL)
     {
         CFE_EVS_SendEvent(SIM_IO_SOCKET_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "SIM_IO: cannot resolve %s — commands to Unity disabled", SIM_IO_Data.Cfg->DestHost);
+                          "SIM_IO: cannot resolve %s — commands to the simulation disabled",
+                          SIM_IO_Data.Cfg.DestHost);
         return CFE_STATUS_EXTERNAL_RESOURCE_FAIL;
     }
     inet_ntop(AF_INET, &((struct sockaddr_in *)Res->ai_addr)->sin_addr, IpStr, sizeof(IpStr));
@@ -191,13 +192,13 @@ CFE_Status_t SIM_IO_OpenTx(void)
 
     OS_SocketAddrInit(&SIM_IO_Data.TxAddr, OS_SocketDomain_INET);
     OS_SocketAddrFromString(&SIM_IO_Data.TxAddr, IpStr);
-    OS_SocketAddrSetPort(&SIM_IO_Data.TxAddr, SIM_IO_Data.Cfg->DestPort);
+    OS_SocketAddrSetPort(&SIM_IO_Data.TxAddr, SIM_IO_Data.Cfg.DestPort);
     SIM_IO_Data.TxReady = true;
     return CFE_SUCCESS;
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-/* Frame one RCS THRUSTER_CMD and send it to Unity.                         */
+/* Frame one RCS THRUSTER_CMD and send it to the simulation.                */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void SIM_IO_SendThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg)
 {
@@ -219,7 +220,7 @@ void SIM_IO_SendThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg)
     LastSimTime = SIM_IO_Data.LastRxSimTime_s;
     OS_MutSemGive(SIM_IO_Data.LastRxMutex);
 
-    /* Still forwarded — Unity discards it if it has moved on — but counted,
+    /* Still forwarded — the sim discards it if it has moved on — but counted,
     ** because in lock-step a stale answer means FSW (NAV -> GNC -> RCS) fell behind. */
     if (Msg->Seq != LastSeq)
         SIM_IO_Data.HkTlm.TxStaleSeq++;
@@ -241,7 +242,7 @@ void SIM_IO_SendThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg)
     if (OsStatus != (int32)sizeof(Buf))
     {
         SIM_IO_Data.HkTlm.TxErrors++;
-        CFE_EVS_SendEvent(SIM_IO_TX_ERR_EID, CFE_EVS_EventType_ERROR, "SIM_IO: send to Unity failed RC=%d",
+        CFE_EVS_SendEvent(SIM_IO_TX_ERR_EID, CFE_EVS_EventType_ERROR, "SIM_IO: send to simulation failed RC=%d",
                           (int)OsStatus);
         return;
     }
