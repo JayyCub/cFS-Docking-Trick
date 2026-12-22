@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared helpers for the launch scripts (run.sh, tools/closed_loop.sh).
 # Source it after setting ROOT to the repository root:
 #
@@ -11,6 +12,7 @@ RPOD_SIM_DIR="$ROOT/sim/SIM_rpod"
 # The flight computer's working directory, as the host sees it: the cFS
 # container mounts fsw/ at /cfs and runs from /cfs/build/exe/cpu1.
 RPOD_CFS_EXE_DIR="$ROOT/fsw/build/exe/cpu1"
+# shellcheck disable=SC2034  # used by the scripts that source this file
 RPOD_CFS_CF_DIR="$RPOD_CFS_EXE_DIR/cf"
 
 say()  { printf '==> %s\n' "$*"; }
@@ -56,7 +58,7 @@ rpod_platform() { uname -s; }   # Darwin or Linux
 open_url() {
     case "$(rpod_platform)" in
         Darwin) open "$1" ;;
-        *) command -v xdg-open >/dev/null && xdg-open "$1" >/dev/null 2>&1 || say "Open $1" ;;
+        *) if command -v xdg-open >/dev/null && xdg-open "$1" >/dev/null 2>&1; then :; else say "Open $1"; fi ;;
     esac
 }
 
@@ -110,6 +112,7 @@ cfs_start() {  # cfs_start <log> [nobuild]
     [ "${2:-}" = nobuild ] && cmd='cd build/exe/cpu1 && exec ./core-cpu1'
     docker rm -f "$RPOD_CONTAINER" >/dev/null 2>&1 || true
     "$ROOT/scripts/cfs-dev.sh" bash -c "$cmd" </dev/null >"$1" 2>&1 &
+    # shellcheck disable=SC2034  # read by the caller
     CFS_PID=$!
 }
 
@@ -139,7 +142,12 @@ sim_build() {  # sim_build <log>
     sim_exe
 }
 
-sim_exe() { ls "$RPOD_SIM_DIR"/S_main_*.exe 2>/dev/null | head -n 1; }
+sim_exe() {
+    local f
+    for f in "$RPOD_SIM_DIR"/S_main_*.exe; do
+        [ -e "$f" ] && { echo "$f"; return; }
+    done
+}
 
 # True if any Trick sim is running (it would hold the SimLink and
 # variable-server ports). Matches the executable as the command itself, not
