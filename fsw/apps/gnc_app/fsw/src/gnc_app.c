@@ -871,8 +871,10 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     if (phase != GNC_PHASE_CORRECT && phase != GNC_PHASE_APPROACH && phase != GNC_PHASE_HOLD)
         memset(GNC_APP_Data.FfAccum_D, 0, sizeof(GNC_APP_Data.FfAccum_D));
 
-    /* IDLE and DOCKED: all thrust inhibited */
-    if (phase == GNC_PHASE_IDLE || phase == GNC_PHASE_DOCKED)
+    /* IDLE and DOCKED: all thrust inhibited. So is a HOLD recorded while
+    ** guidance is inhibited (abort latch set): only GO authorises thrust. */
+    if (phase == GNC_PHASE_IDLE || phase == GNC_PHASE_DOCKED ||
+        (phase == GNC_PHASE_HOLD && GNC_APP_Data.AbortLatch))
         return ctrl;
 
     if (phase == GNC_PHASE_MANUAL)
@@ -928,8 +930,9 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
         {
             /* Position feedback toward HoldRange_m (captured at HOLD entry) so
             ** drift accumulated during the hold is walked back out, not just
-            ** velocity-damped. */
-            float range_err = tlm->Range_m - GNC_APP_Data.HoldRange_m;
+            ** velocity-damped. Until a hold range exists, hold the range rate
+            ** at zero. */
+            float range_err = GNC_APP_Data.HoldRangePending ? 0.0f : tlm->Range_m - GNC_APP_Data.HoldRange_m;
             v_axial_tgt = p->AxialHoldKp * range_err;
             if (v_axial_tgt >  p->MaxHoldSpeed) v_axial_tgt =  p->MaxHoldSpeed;
             if (v_axial_tgt < -p->MaxHoldSpeed) v_axial_tgt = -p->MaxHoldSpeed;
@@ -1424,6 +1427,18 @@ static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
     GNC_Phase_t prev_phase = GNC_APP_Data.Phase;
     GNC_Phase_t new_phase  = GNC_APP_SelectPhase(&tlm, prev_phase, dt);
 
+    /* A HOLD commanded without a usable relative solution gets its hold
+    ** range from the first cycle that has one. */
+    if (new_phase != GNC_PHASE_HOLD)
+        GNC_APP_Data.HoldRangePending = false;
+    else if (GNC_APP_Data.HoldRangePending && tlm.RelNavValid)
+    {
+        GNC_APP_Data.HoldRange_m      = tlm.Range_m;
+        GNC_APP_Data.HoldRangePending = false;
+        CFE_EVS_SendEvent(GNC_APP_HOLD_INF_EID, CFE_EVS_EventType_INFORMATION,
+                          "GNC_APP: HOLD — relative nav usable, station-keep at %.2f m", (double)tlm.Range_m);
+    }
+
     if (new_phase != prev_phase)
     {
         CFE_EVS_SendEvent(GNC_APP_PHASE_INF_EID, CFE_EVS_EventType_INFORMATION,
@@ -1671,11 +1686,32 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             GNC_APP_Data.HkTlm.CmdCount++;
             GNC_APP_Data.Phase          = GNC_PHASE_HOLD;
             GNC_APP_Data.HkTlm.Phase    = (uint8)GNC_PHASE_HOLD;
-            /* LatestIn is owned by this task — no mutex needed */
-            float rng = GNC_APP_Data.LatestIn.Range_m;
-            GNC_APP_Data.HoldRange_m    = rng;
-            CFE_EVS_SendEvent(GNC_APP_HOLD_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "GNC_APP: HOLD — station-keep at %.2f m (await GO)", (double)rng);
+            /* LatestIn is owned by this task — no mutex needed. A hold range
+            ** is only meaningful from a usable relative solution: without one
+            ** (NAV converging, or lost) Range_m is stale or zero, and holding
+            ** "at 0 m" would close on the port. Capture it on the first
+            ** cycle NAV is usable instead; translation coasts until then. */
+            if (GNC_APP_Data.LatestIn.RelNavValid)
+            {
+                float rng = GNC_APP_Data.LatestIn.Range_m;
+                GNC_APP_Data.HoldRange_m      = rng;
+                GNC_APP_Data.HoldRangePending = false;
+                CFE_EVS_SendEvent(GNC_APP_HOLD_INF_EID, CFE_EVS_EventType_INFORMATION,
+                                  "GNC_APP: HOLD — station-keep at %.2f m (await GO)", (double)rng);
+            }
+            else
+            {
+                GNC_APP_Data.HoldRangePending = true;
+                CFE_EVS_SendEvent(GNC_APP_HOLD_INF_EID, CFE_EVS_EventType_INFORMATION,
+                                  "GNC_APP: HOLD — no usable relative nav; hold range set when NAV is valid (await GO)");
+            }
+            /* The abort latch means guidance has not been enabled (boot) or
+            ** was revoked (ABORT). A HOLD — from the ground or from SC's
+            ** stored HOLD sequence — records the hold but does not by itself
+            ** authorise thrust: only GO clears the latch. */
+            if (GNC_APP_Data.AbortLatch)
+                CFE_EVS_SendEvent(GNC_APP_HOLD_INF_EID, CFE_EVS_EventType_INFORMATION,
+                                  "GNC_APP: HOLD with guidance inhibited — no thrust until GO");
             break;
         }
 

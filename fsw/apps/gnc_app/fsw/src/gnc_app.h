@@ -217,6 +217,8 @@ typedef struct
     bool               HoldPt1Armed; /* true until hold point 1 fires; re-armed by ABORT+GO */
     bool               HoldPt2Armed; /* true until hold point 2 fires; re-armed by ABORT+GO */
     float              HoldRange_m;  /* Range_m captured at HOLD entry; axial position target */
+    bool               HoldRangePending; /* HOLD commanded without a usable relative solution:
+                                         ** HoldRange_m is captured on the first valid cycle */
     uint32             SettleCounter; /* consecutive cycles the CORRECT->APPROACH settle gate
                                        ** (position + velocity + attitude rate) has held; reset
                                        ** to 0 on any cycle where a condition fails */
