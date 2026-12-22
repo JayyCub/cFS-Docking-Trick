@@ -221,7 +221,10 @@ def _build_to_enable_cmd(dest_ip: str) -> bytes:
     enc = dest_ip.encode("ascii")
     ip_bytes = enc[:15] + b"\x00" * (16 - min(len(enc), 15))
 
-    return hdr + ip_bytes
+    # The checksum covers the whole packet, payload included, like every other
+    # command this console sends.
+    pkt = hdr + ip_bytes
+    return pkt[:7] + bytes([_payload_checksum(pkt)]) + pkt[8:]
 
 # ---------------------------------------------------------------------------
 # Telemetry decoding
