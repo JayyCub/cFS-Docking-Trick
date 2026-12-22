@@ -406,18 +406,45 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
+// A deflection must never outlive the key press. The sim holds the last
+// value set, so: a stick counts as sent only once the bridge answers OK
+// (a lost release is retried), a deflected stick is re-sent every
+// HC_HEARTBEAT_MS (the bridge centres sticks it stops hearing about), and
+// hiding or leaving the page centres them.
+const HC_HEARTBEAT_MS = 1000, HC_RETRY_MS = 1000;
+const HC_CENTRED = JSON.stringify({ thc: [0, 0, 0], rhc: [0, 0, 0] });
 const axis = (pos, neg) => (keys.has(pos) ? 1 : 0) - (keys.has(neg) ? 1 : 0);
-let lastHc = '';
+let hcSent = '', hcSentAt = 0, hcRetryAt = 0, hcInFlight = false;
+
+function postHc(s, keepalive = false) {
+  hcInFlight = true;
+  fetch('hc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: s, keepalive })
+    .then(r => r.json())
+    .then(j => {
+      if (j.status !== 'OK') throw new Error(j.status);
+      hcSent = s;
+      hcSentAt = performance.now();
+    })
+    .catch(() => { hcSent = ''; hcRetryAt = performance.now() + HC_RETRY_MS; })
+    .finally(() => { hcInFlight = false; });
+}
+
+function centreSticks() {
+  keys.clear();
+  postHc(HC_CENTRED, true);   // keepalive: still delivered as the page unloads
+}
+addEventListener('pagehide', centreSticks);
+document.addEventListener('visibilitychange', () => { if (document.hidden) centreSticks(); });
+
 setInterval(() => {
   const thc = [axis('KeyA', 'KeyD'), axis('KeyR', 'KeyF'), axis('KeyW', 'KeyS')];
   const rhc = [axis('ArrowDown', 'ArrowUp'), axis('ArrowLeft', 'ArrowRight'), axis('KeyE', 'KeyQ')];
   const s = JSON.stringify({ thc, rhc });
   setText('hc_t', thc.join(' / '));
   setText('hc_r', rhc.join(' / '));
-  if (s !== lastHc) {
-    lastHc = s;
-    fetch('hc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: s }).catch(() => {});
-  }
+  const now = performance.now();
+  if (hcInFlight || now < hcRetryAt) return;
+  if (s !== hcSent || (s !== HC_CENTRED && now - hcSentAt > HC_HEARTBEAT_MS)) postHc(s);
 }, 100);
 
 // ---------------------------------------------------------------------------
