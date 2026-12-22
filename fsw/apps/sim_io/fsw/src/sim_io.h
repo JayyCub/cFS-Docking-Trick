@@ -40,8 +40,8 @@ typedef struct
     CFE_SB_PipeId_t CmdPipe;
     SIM_IO_HkTlm_t  HkTlm;
 
-    CFE_TBL_Handle_t       CfgTblHandle;
-    const SIM_IO_CfgTbl_t *Cfg;
+    CFE_TBL_Handle_t CfgTblHandle;
+    SIM_IO_CfgTbl_t  Cfg; /* copy taken at init; the table itself is not held */
 
     /* rx child task */
     CFE_ES_TaskId_t      RxTaskId;

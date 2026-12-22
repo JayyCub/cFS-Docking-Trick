@@ -125,7 +125,7 @@ void SIM_IO_RxTask(void)
         if (OsStatus == OS_SUCCESS)
         {
             OS_SocketAddrInit(&BindAddr, OS_SocketDomain_INET);
-            OS_SocketAddrSetPort(&BindAddr, SIM_IO_Data.Cfg->ListenPort);
+            OS_SocketAddrSetPort(&BindAddr, SIM_IO_Data.Cfg.ListenPort);
             OsStatus = OS_SocketBind(SIM_IO_Data.RxSocketId, &BindAddr);
             if (OsStatus != OS_SUCCESS)
                 OS_close(SIM_IO_Data.RxSocketId);
@@ -134,14 +134,14 @@ void SIM_IO_RxTask(void)
         {
             CFE_EVS_SendEvent(SIM_IO_SOCKET_ERR_EID, CFE_EVS_EventType_ERROR,
                               "SIM_IO: rx socket open/bind on port %u failed RC=%d — retry in 1s",
-                              (unsigned int)SIM_IO_Data.Cfg->ListenPort, (int)OsStatus);
+                              (unsigned int)SIM_IO_Data.Cfg.ListenPort, (int)OsStatus);
             OS_TaskDelay(1000);
             continue;
         }
 
         CFE_EVS_SendEvent(SIM_IO_RX_READY_INF_EID, CFE_EVS_EventType_INFORMATION,
                           "SIM_IO: listening for SimLink frames on port %u",
-                          (unsigned int)SIM_IO_Data.Cfg->ListenPort);
+                          (unsigned int)SIM_IO_Data.Cfg.ListenPort);
 
         while (true)
         {
@@ -172,11 +172,11 @@ CFE_Status_t SIM_IO_OpenTx(void)
     memset(&Hints, 0, sizeof(Hints));
     Hints.ai_family   = AF_INET;
     Hints.ai_socktype = SOCK_DGRAM;
-    if (getaddrinfo(SIM_IO_Data.Cfg->DestHost, NULL, &Hints, &Res) != 0 || Res == NULL)
+    if (getaddrinfo(SIM_IO_Data.Cfg.DestHost, NULL, &Hints, &Res) != 0 || Res == NULL)
     {
         CFE_EVS_SendEvent(SIM_IO_SOCKET_ERR_EID, CFE_EVS_EventType_ERROR,
                           "SIM_IO: cannot resolve %s — commands to the simulation disabled",
-                          SIM_IO_Data.Cfg->DestHost);
+                          SIM_IO_Data.Cfg.DestHost);
         return CFE_STATUS_EXTERNAL_RESOURCE_FAIL;
     }
     inet_ntop(AF_INET, &((struct sockaddr_in *)Res->ai_addr)->sin_addr, IpStr, sizeof(IpStr));
@@ -192,7 +192,7 @@ CFE_Status_t SIM_IO_OpenTx(void)
 
     OS_SocketAddrInit(&SIM_IO_Data.TxAddr, OS_SocketDomain_INET);
     OS_SocketAddrFromString(&SIM_IO_Data.TxAddr, IpStr);
-    OS_SocketAddrSetPort(&SIM_IO_Data.TxAddr, SIM_IO_Data.Cfg->DestPort);
+    OS_SocketAddrSetPort(&SIM_IO_Data.TxAddr, SIM_IO_Data.Cfg.DestPort);
     SIM_IO_Data.TxReady = true;
     return CFE_SUCCESS;
 }
