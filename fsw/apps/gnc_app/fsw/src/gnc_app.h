@@ -1,6 +1,7 @@
 #ifndef GNC_APP_H
 #define GNC_APP_H
 
+#include <float.h>
 #include <math.h>
 #include "cfe.h"
 #include "cfe_perfids.h"
@@ -299,6 +300,9 @@ void         GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg);
 void         GNC_APP_ProcessThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg);
 void         GNC_APP_SendHk(void);
 void         GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf);
+/* Table consistency check used by the CFE_TBL validator: NULL if the image is
+** usable, else the reason it is not. No cFE calls (unit-testable). */
+const char  *GNC_CheckParams(const GNC_ParamTbl_t *p);
 /* Publishes the impulse request as RCS_ACT_REQ_MID, tagged with the Seq of
 ** the SIM_STATE it answers so the simulation can release that lock-step cycle. */
 void         GNC_APP_PublishCommand(const GNC_Control_t *ctrl, uint32 Seq);

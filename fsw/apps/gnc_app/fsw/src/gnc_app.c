@@ -71,100 +71,136 @@ void GNC_APP_Main(void)
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
-/* GNC_APP_ValidateParamTbl — CFE_TBL load-time validator                    */
+/* GNC_CheckParams — consistency check of a GNC parameter table image        */
 /*                                                                           */
-/* Registered with CFE_TBL_Register so a bad table image (corrupt uplink,   */
-/* hand-edited .tbl with a typo) is rejected by CFE_TBL_Load/Manage instead  */
-/* of silently becoming the active table. Checks only the values every      */
-/* other calculation divides by or that would make burns nonsensical if     */
-/* zero/negative/inverted — not a full range check on every gain.           */
+/* Returns NULL if the table is usable, otherwise a short reason naming the  */
+/* first bad field. Every field is checked. All comparisons are written so   */
+/* that NaN fails them (a NaN compares false with everything), and the       */
+/* Pos/NonNeg helpers also reject +Inf. Ranges are physical sanity bounds,   */
+/* not tuning limits: they keep a corrupt uplink or a typo from becoming the */
+/* active table, and leave the tuning space open.                            */
 /*                                                                           */
+/* No cFE calls, so a unit test can call it directly.                        */
+/*                                                                           */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static bool GNC_Pos(float x)    { return x > 0.0f && x <= FLT_MAX; }  /* finite, > 0  */
+static bool GNC_NonNeg(float x) { return x >= 0.0f && x <= FLT_MAX; } /* finite, >= 0 */
+static bool GNC_Frac(float x)   { return x > 0.0f && x <= 1.0f; }     /* (0, 1]       */
+
+const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
+{
+    uint32 i;
+
+    /* Mass properties: every impulse is VehicleMass x dv or Inertia x dw */
+    if (!GNC_Pos(p->VehicleMass))
+        return "VehicleMass must be finite and > 0";
+    for (i = 0; i < 3; i++)
+    {
+        if (!GNC_Pos(p->Inertia_kgm2[i]))
+            return "Inertia_kgm2 must be finite and > 0 on every axis";
+    }
+
+    /* Axial approach law */
+    if (!GNC_Pos(p->AxialKp))
+        return "AxialKp must be finite and > 0";
+    if (!GNC_Pos(p->MinCloseSpeed))
+        return "MinCloseSpeed must be finite and > 0";
+    if (!(GNC_Pos(p->MaxCloseSpeed) && p->MaxCloseSpeed >= p->MinCloseSpeed) ||
+        !(GNC_Pos(p->MaxCloseSpeed_Inner) && p->MaxCloseSpeed_Inner >= p->MinCloseSpeed))
+        return "MaxCloseSpeed and MaxCloseSpeed_Inner must be finite and >= MinCloseSpeed";
+    if (!GNC_Pos(p->AxialBrakeAccel_mss))
+        return "AxialBrakeAccel_mss must be finite and > 0";
+
+    /* Lateral law */
+    if (!GNC_Pos(p->LatKp) || !GNC_Pos(p->LatKp_Approach))
+        return "LatKp and LatKp_Approach must be finite and > 0";
+    if (!GNC_Pos(p->MaxLatSpeed))
+        return "MaxLatSpeed must be finite and > 0";
+    if (!GNC_NonNeg(p->LatVelDeadband_ms) || !GNC_NonNeg(p->LatVelDeadband_Approach_ms))
+        return "LatVelDeadband_ms and LatVelDeadband_Approach_ms must be finite and >= 0";
+    if (p->LatVelAtPort > 1)
+        return "LatVelAtPort must be 0 or 1";
+
+    /* Approach corridor and phase gates. tanf(ConeHalfAngle) is evaluated
+    ** every cycle, so the cone must stay well short of 90 deg. */
+    if (!(p->ConeHalfAngle_deg > 0.0f && p->ConeHalfAngle_deg <= 60.0f))
+        return "ConeHalfAngle_deg outside (0, 60]";
+    if (!GNC_NonNeg(p->MinAllowedLateral_m))
+        return "MinAllowedLateral_m must be finite and >= 0";
+    if (!GNC_Frac(p->CorridorMarginOut))
+        return "CorridorMarginOut outside (0, 1]";
+    if (!GNC_Pos(p->LatEntryThreshold_m) || !GNC_Pos(p->LatEntryVelMax_ms) || !GNC_Pos(p->AttEntryRateMax_rads))
+        return "LatEntryThreshold_m, LatEntryVelMax_ms and AttEntryRateMax_rads must be finite and > 0";
+    /* SettleCounter is published as a uint16 in the STATE packet */
+    if (p->EntrySettleCycles > 0xFFFF)
+        return "EntrySettleCycles > 65535";
+    if (!(p->AttRevertThreshold_deg > 0.0f && p->AttRevertThreshold_deg <= 180.0f))
+        return "AttRevertThreshold_deg outside (0, 180]";
+    if (!GNC_NonNeg(p->CorridorCheckRange_m))
+        return "CorridorCheckRange_m must be finite and >= 0";
+
+    /* Hold points: 0 disables one; when both are in use the outer one comes first */
+    if (!GNC_NonNeg(p->HoldPoint1_m) || !GNC_NonNeg(p->HoldPoint2_m))
+        return "HoldPoint1_m and HoldPoint2_m must be finite and >= 0";
+    if (p->HoldPoint1_m > 0.0f && p->HoldPoint2_m > 0.0f && !(p->HoldPoint1_m > p->HoldPoint2_m))
+        return "HoldPoint1_m must be greater than HoldPoint2_m";
+    if (!GNC_Pos(p->AxialHoldKp) || !GNC_Pos(p->MaxHoldSpeed))
+        return "AxialHoldKp and MaxHoldSpeed must be finite and > 0";
+
+    /* Attitude law */
+    if (!GNC_Pos(p->AttKp) || !GNC_Pos(p->MaxAttRate))
+        return "AttKp and MaxAttRate must be finite and > 0";
+    if (!(p->AttDeadband_deg >= 0.0f && p->AttDeadband_deg <= 90.0f))
+        return "AttDeadband_deg outside [0, 90]";
+    if (!GNC_NonNeg(p->SpinThreshold_rads))
+        return "SpinThreshold_rads must be finite and >= 0";
+    if (!GNC_Pos(p->AttCtrlAccel_rads2) || !GNC_NonNeg(p->AttRateDeadband_rads))
+        return "AttCtrlAccel_rads2 must be > 0 and AttRateDeadband_rads >= 0 (finite)";
+    if (!GNC_Pos(p->FfReleaseDv_ms))
+        return "FfReleaseDv_ms must be finite and > 0";
+
+    /* Manual (crew hand controller) limits */
+    if (!GNC_NonNeg(p->ManualAccel_mss) || !GNC_NonNeg(p->ManualRate_rads) ||
+        !GNC_NonNeg(p->ManualRateDeadband_rads))
+        return "a manual-control limit is negative or not finite";
+
+    /* Approach speed profile: ascending ranges from >= 0, positive speeds */
+    if (p->ProfileCount < 1 || p->ProfileCount > GNC_PROFILE_MAX)
+        return "ProfileCount outside 1..GNC_PROFILE_MAX";
+    for (i = 0; i < p->ProfileCount; i++)
+    {
+        if (!GNC_NonNeg(p->ProfileRange_m[i]) || (i > 0 && !(p->ProfileRange_m[i] > p->ProfileRange_m[i - 1])))
+            return "ProfileRange_m must start >= 0 and strictly ascend";
+        if (!GNC_Pos(p->ProfileMaxClose_ms[i]))
+            return "ProfileMaxClose_ms must be finite and > 0";
+    }
+    if (!GNC_Frac(p->ProfileGuideFrac))
+        return "ProfileGuideFrac outside (0, 1]";
+
+    /* Collision-avoidance manoeuvre and passive-safety check */
+    if (!GNC_Pos(p->CamDeltaV_ms) || !(GNC_Pos(p->CamMaxDeltaV_ms) && p->CamMaxDeltaV_ms >= p->CamDeltaV_ms))
+        return "CamDeltaV_ms must be > 0 and CamMaxDeltaV_ms >= CamDeltaV_ms (finite)";
+    if (!GNC_NonNeg(p->PassiveSafeRange_m))
+        return "PassiveSafeRange_m must be finite and >= 0";
+    if (!GNC_NonNeg(p->PassiveSafeStart_s) ||
+        !(GNC_Pos(p->PassiveSafeHorizon_s) && p->PassiveSafeHorizon_s > p->PassiveSafeStart_s))
+        return "PassiveSafeStart_s must be >= 0 and PassiveSafeHorizon_s > PassiveSafeStart_s (finite)";
+
+    return NULL;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* CFE_TBL validator: a bad image is rejected and the last good one kept    */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static int32 GNC_APP_ValidateParamTbl(void *TblPtr)
 {
-    const GNC_ParamTbl_t *p = (const GNC_ParamTbl_t *)TblPtr;
+    const char *Why = GNC_CheckParams((const GNC_ParamTbl_t *)TblPtr);
 
-    if (p->VehicleMass <= 0.0f)
+    if (Why != NULL)
     {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — VehicleMass %g <= 0", (double)p->VehicleMass);
+        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR, "GNC_APP: table rejected — %s", Why);
         return GNC_APP_TBL_VALIDATE_ERR;
     }
-    {
-        int i;
-        for (i = 0; i < 3; i++)
-        {
-            if (!(p->Inertia_kgm2[i] > 0.0f))
-            {
-                CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                                  "GNC_APP: table rejected — Inertia_kgm2[%d] %g <= 0", i,
-                                  (double)p->Inertia_kgm2[i]);
-                return GNC_APP_TBL_VALIDATE_ERR;
-            }
-        }
-    }
-    if (!(p->AxialBrakeAccel_mss > 0.0f))
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — AxialBrakeAccel_mss %g <= 0", (double)p->AxialBrakeAccel_mss);
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    if (p->ManualAccel_mss < 0.0f || p->ManualRate_rads < 0.0f || p->ManualRateDeadband_rads < 0.0f)
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — negative manual-control limit");
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    /* SettleCounter is published as a uint16 in the STATE packet */
-    if (p->EntrySettleCycles > 0xFFFF)
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — EntrySettleCycles %lu > 65535",
-                          (unsigned long)p->EntrySettleCycles);
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    if (p->LatVelAtPort > 1)
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — LatVelAtPort %lu is not 0 or 1",
-                          (unsigned long)p->LatVelAtPort);
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    if (p->ProfileCount < 1 || p->ProfileCount > GNC_PROFILE_MAX)
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — ProfileCount %lu outside 1..%d",
-                          (unsigned long)p->ProfileCount, GNC_PROFILE_MAX);
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    {
-        uint32 i;
-        for (i = 0; i < p->ProfileCount; i++)
-        {
-            if (!(p->ProfileMaxClose_ms[i] > 0.0f) || (i > 0 && !(p->ProfileRange_m[i] > p->ProfileRange_m[i - 1])))
-            {
-                CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                                  "GNC_APP: table rejected — approach profile point %lu (ranges must ascend, "
-                                  "speeds be positive)", (unsigned long)i);
-                return GNC_APP_TBL_VALIDATE_ERR;
-            }
-        }
-    }
-    if (!(p->AttCtrlAccel_rads2 > 0.0f) || !(p->AttRateDeadband_rads >= 0.0f) || !(p->FfReleaseDv_ms > 0.0f) ||
-        !(p->ProfileGuideFrac > 0.0f && p->ProfileGuideFrac <= 1.0f))
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — attitude accel / rate deadband / ff release / guide fraction");
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-    if (!(p->CamDeltaV_ms > 0.0f) || !(p->CamMaxDeltaV_ms >= p->CamDeltaV_ms) ||
-        !(p->PassiveSafeStart_s >= 0.0f) || !(p->PassiveSafeHorizon_s > p->PassiveSafeStart_s))
-    {
-        CFE_EVS_SendEvent(GNC_APP_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "GNC_APP: table rejected — abort manoeuvre / passive-safety parameters");
-        return GNC_APP_TBL_VALIDATE_ERR;
-    }
-
     return CFE_SUCCESS;
 }
 
@@ -260,9 +296,9 @@ CFE_Status_t GNC_APP_Init(void)
     ** CFE_TBL_Register allocates a slot in the table registry.  The table name
     ** is scoped to this app: "GNC_APP.ParamTbl" as seen by ground tools.
     ** CFE_TBL_OPT_DEFAULT = single-buffer, load from file.
-    ** GNC_APP_ValidateParamTbl range-checks the values every control-law
-    ** division depends on (mass, thruster force, accel constants, burn
-    ** duration bounds) — a bad image is rejected rather than silently loaded.
+    ** GNC_APP_ValidateParamTbl runs GNC_CheckParams over every field (finite,
+    ** physically sensible, consistently ordered) — a bad image is rejected
+    ** and the last good table stays active.
     **
     ** CFE_TBL_Load fills the buffer from the compiled binary installed to /cf/.
     ** CFE_TBL_GetAddress hands us a pointer to the live buffer — this pointer
@@ -697,7 +733,7 @@ static void GNC_APP_CamDirection(const GNC_APP_Input_t *tlm, float dir_B[3])
 /* GNC_APP_SanitizeControl — last-chance NaN/Inf guard before a control      */
 /* output is logged or sent to the RCS.                                      */
 /*                                                                           */
-/* Backstops GNC_APP_ValidateParamTbl: a table value passing that check can  */
+/* Backstops GNC_CheckParams: a table value passing that check can           */
 /* still combine with a particular telemetry state to divide out to Inf/NaN */
 /* somewhere in the control law. Rather than let a non-finite request reach  */
 /* the allocator, zero the whole request for this cycle and let the next     */
