@@ -56,6 +56,7 @@ _gnc_state = {
     "fdir": [],
     "nav_status": [],
     "last_rx": None,
+    "rx_epoch": None,
 }
 
 _gnc_lock = threading.Lock()
@@ -237,6 +238,7 @@ def udp_recv_thread():
 
             if decoded:
                 decoded["last_rx"] = time.strftime("%H:%M:%S")
+                decoded["rx_epoch"] = time.time()
 
                 with _gnc_lock:
                     _gnc_state.update(decoded)
@@ -265,6 +267,7 @@ def udp_recv_thread():
                     "cam_dv": st["cam_dv_ms"],
                     "sim_time": st["sim_time"],
                     "last_rx": time.strftime("%H:%M:%S"),
+                    "rx_epoch": time.time(),
                 }
 
                 with _gnc_lock:

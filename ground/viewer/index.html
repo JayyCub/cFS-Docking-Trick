@@ -36,6 +36,8 @@
   #reticle::before { left: 50%; top: 35%; width: 1px; height: 30%; }
   #reticle::after { top: 50%; left: 35%; height: 1px; width: 30%; }
   #banner { top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 14px; display: none; text-align: center; }
+  #f_link { float: right; text-transform: none; letter-spacing: 0; }
+  #fsw.stale table { opacity: 0.5; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 </style>
 <script type="importmap">
@@ -71,7 +73,7 @@
 </div>
 
 <div id="fsw" class="panel">
-  <h3>Flight software (cFS)</h3>
+  <h3>Flight software (cFS) <span id="f_link">no tlm</span></h3>
   <table>
     <tr><td>range</td><td id="f_range">—</td></tr>
     <tr><td>lateral</td><td id="f_lat">—</td></tr>

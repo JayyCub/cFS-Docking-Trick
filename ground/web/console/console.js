@@ -201,7 +201,10 @@ evtSource.addEventListener('gnc', e => {
   updateGnc(gncState);
   if (isState) renderTrends();
   renderDetail();
-  setConnBadge(!!gncState.last_rx);   // the page connects before any telemetry exists
+  // GNC HK and STATE carry the server's receive time; the snapshot sent on
+  // connect may be old, so age it from that rather than from arrival here.
+  if (msg.rx_epoch) tlmSeenAt = performance.now() - Math.max(Date.now() / 1000 - msg.rx_epoch, 0) * 1000;
+  updateLinkBadge();
 });
 
 evtSource.addEventListener('evs', e => {
@@ -209,7 +212,9 @@ evtSource.addEventListener('evs', e => {
   appendLog(d.ts, d.type, d.app, d.msg);
 });
 
-evtSource.onerror = () => setConnBadge(false);
+evtSource.onopen = () => { sseUp = true; updateLinkBadge(); };
+evtSource.onerror = () => { sseUp = false; updateLinkBadge(); };
+setInterval(updateLinkBadge, 1000);
 
 // ---------------------------------------------------------------------------
 // GNC update
@@ -598,10 +603,23 @@ dlg.addEventListener('close', () => { detail = null; });
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-function setConnBadge(live) {
+// LIVE while GNC telemetry is under TLM_STALE_S old. Otherwise the badge says
+// why, and the tiles dim: what they show is the last value received.
+const TLM_STALE_S = 3;
+let sseUp = false;
+let tlmSeenAt = null;      // performance.now() of the newest GNC HK/STATE packet
+
+function updateLinkBadge() {
+  const age = tlmSeenAt === null ? null : (performance.now() - tlmSeenAt) / 1000;
+  let text, cls;
+  if (!sseUp)                 [text, cls] = ['○ NO SERVER', 'bad'];
+  else if (age === null)      [text, cls] = ['○ NO TLM', 'wait'];
+  else if (age > TLM_STALE_S) [text, cls] = [`◐ STALE ${fmtDur(age)}`, 'wait'];
+  else                        [text, cls] = ['● LIVE', 'live'];
   const el = document.getElementById('conn-badge');
-  el.textContent = live ? '● LIVE' : '○ WAITING';
-  el.className = live ? 'live' : 'wait';
+  setText(el, text);
+  el.className = cls;
+  document.body.classList.toggle('stale', cls !== 'live' && age !== null);
 }
 
 // ---------------------------------------------------------------------------
