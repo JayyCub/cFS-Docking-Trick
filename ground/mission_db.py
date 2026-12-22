@@ -10,6 +10,7 @@ The one place the ground segment defines what goes over the cFS link:
   - telemetry packet layouts (struct formats, field names, total sizes)
   - enumerations and bit tables: GNC phases and flags, NAV status bits,
     LC states and results, the FDIR actionpoint labels, EVS event types
+  - the ground link: CI_LAB and TO_LAB ports, where TO_LAB sends telemetry
 
 Everything here mirrors a flight-software header or table; each block names
 its source. tests/ground/ parses those C files and fails if a value here has
@@ -20,9 +21,44 @@ Used by ground/console_server.py, ground/gnc_cmd.py and the tools/ scripts
 (which add ground/ to sys.path). Standard library only.
 """
 
+import ipaddress
 import math
+import socket
 import struct
 from dataclasses import dataclass, field
+
+# ---------------------------------------------------------------------------
+# Ground link (cpu1, no port offset)
+# ---------------------------------------------------------------------------
+
+CI_LAB_PORT = 1234        # CI_LAB uplink, UDP (ci_lab_interface_cfg.h: DEFAULT_CI_LAB_MISSION_BASE_UDP_PORT)
+TO_LAB_TLM_PORT = 2234    # TO_LAB downlink, UDP (to_lab_interface_cfg.h: DEFAULT_TO_LAB_MISSION_TLM_PORT)
+
+# Where TO_LAB sends telemetry: this machine as seen from inside the cFS
+# container. Docker provides the name in some setups; Docker Desktop for Mac
+# reaches the host at the fixed address otherwise.
+TLM_DEST_HOST = "host.docker.internal"
+TLM_DEST_FALLBACK = "192.168.65.254"
+
+
+def resolve_tlm_dest(name: str | None = None) -> tuple[str, str]:
+    """(IPv4 literal, how it was chosen) for TO_LAB OUTPUT_ENABLE, which takes
+    only a literal address (16 chars, no DNS onboard). With no name: the
+    Docker host name if it resolves to something other than loopback (the
+    container's own loopback would swallow the telemetry), else the fallback.
+    A name given explicitly must resolve: raises ValueError."""
+    if name:
+        try:
+            return socket.gethostbyname(name), name
+        except OSError as e:
+            raise ValueError(f"cannot resolve {name!r}: {e}")
+    try:
+        ip = socket.gethostbyname(TLM_DEST_HOST)
+        if not ipaddress.ip_address(ip).is_loopback:
+            return ip, TLM_DEST_HOST
+    except OSError:
+        pass
+    return TLM_DEST_FALLBACK, f"fallback: {TLM_DEST_HOST} does not resolve to a usable address here"
 
 # ---------------------------------------------------------------------------
 # CCSDS framing
