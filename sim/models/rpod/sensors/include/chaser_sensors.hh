@@ -151,11 +151,20 @@ private:
     double last_gps_t;          //!< trick_units(s)
 
 #ifndef SWIG
+    /* One engine and one standard-normal distribution per device. A
+    ** normal_distribution caches the second value of each pair it generates,
+    ** so a distribution shared between engines would hand one device's draw
+    ** to another. */
     std::mt19937 rng_imu; //!< trick_io(**)
     std::mt19937 rng_st; //!< trick_io(**)
     std::mt19937 rng_rps; //!< trick_io(**)
-    std::mt19937 rng_gps; //!< trick_io(**)
-    std::normal_distribution<double> n01; //!< trick_io(**)
+    std::mt19937 rng_gps; //!< trick_io(**) GPS errors (both receivers' Gauss-Markov terms) and chaser velocity
+    std::mt19937 rng_iss; //!< trick_io(**) ISS broadcast: velocity noise and attitude knowledge error
+    std::normal_distribution<double> n_imu; //!< trick_io(**)
+    std::normal_distribution<double> n_st; //!< trick_io(**)
+    std::normal_distribution<double> n_rps; //!< trick_io(**)
+    std::normal_distribution<double> n_gps; //!< trick_io(**)
+    std::normal_distribution<double> n_iss; //!< trick_io(**)
 #endif
 };
 
