@@ -2,16 +2,17 @@
 #define SIM_IO_H
 
 /*
-** SIM_IO — the device-interface app between cFS and the Unity simulation.
+** SIM_IO — the device-interface app between cFS and the vehicle hardware.
 **
 ** In a flight system this is the layer that talks to hardware (1553/SpaceWire/
-** UART device drivers). Here the "hardware" is Unity over UDP. It is the only
-** app that owns sockets: everything downstream sees plain Software Bus
-** messages, so NAV, GNC and RCS are identical whether the vehicle is a
-** simulation or real avionics.
+** UART device drivers). Here the "hardware" is the Trick/JEOD simulation,
+** reached over the SimLink UDP protocol (simlink_icd.h). It is the only app
+** that owns sockets: everything downstream sees plain Software Bus messages,
+** so NAV, GNC and RCS are identical whether the vehicle is a simulation or
+** real avionics.
 **
 ** Task layout:
-**   main task  — SB pipe: THRUSTER_CMD from RCS (-> UDP to Unity), SEND_HK, ground cmds
+**   main task  — SB pipe: THRUSTER_CMD from RCS (-> UDP to the sim), SEND_HK, ground cmds
 **   rx child   — blocks on the UDP socket, validates SimLink frames, publishes
 **                SIM_STATE to the SB (which in turn schedules NAV -> GNC — lock-step)
 */
@@ -67,7 +68,7 @@ typedef struct
     uint32    LastRxSeq;
     double    LastRxSimTime_s;
 
-    /* tx to Unity */
+    /* tx to the simulation */
     osal_id_t     TxSocketId;
     OS_SockAddr_t TxAddr;
     bool          TxReady;

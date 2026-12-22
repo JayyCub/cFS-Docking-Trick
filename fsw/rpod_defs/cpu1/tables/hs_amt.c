@@ -1,5 +1,5 @@
 /*
-** HS Application Monitor Table — docking mission (realism phase 3)
+** HS Application Monitor Table — docking mission
 **
 ** Overrides apps/hs/fsw/tables/hs_amt.c. HS checks each listed app's ES
 ** execution counter (bumped by every CFE_ES_RunLoop pass) once per HS cycle

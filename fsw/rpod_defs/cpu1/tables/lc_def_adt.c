@@ -1,10 +1,10 @@
 /*
-** LC Actionpoint Definition Table — docking mission (realism phase 3)
+** LC Actionpoint Definition Table — docking mission
 **
 ** Overrides apps/lc/fsw/tables/lc_def_adt.c. An actionpoint combines
 ** watchpoints (lc_def_wdt.c) in an RPN equation; when the equation is TRUE on
 ** MaxFailsBeforeRTS consecutive samples, LC emits EventText and asks SC to
-** start RTSId (sample_defs/cpu1/tables/sc_rts00N.c). LC then sets the actionpoint
+** start RTSId (fsw/rpod_defs/cpu1/tables/sc_rts00N.c). LC then sets the actionpoint
 ** PASSIVE so a persisting fault doesn't restart the RTS every sample — RTS 4
 ** (FDIR re-arm) sets them ACTIVE again once the operator has recovered.
 **
@@ -34,9 +34,9 @@
 ** relative navigation. HOLD for rejected LIDAR fixes: NAV is still coasting
 ** on a good solution, but something disagrees — stop closing and look.
 **
-** Approach envelope (realism phase 5; the phase gating is in GNC's streak
-** counters): too fast is HOLD — stopping the closure fixes it; outside the
-** corridor close in is ABORT — the vehicle is where it must not be.
+** Approach envelope (the phase gating is in GNC's streak counters): too fast
+** is HOLD — stopping the closure fixes it; outside the corridor close in is
+** ABORT — the vehicle is where it must not be.
 */
 
 #include "cfe_tbl_filedef.h"
@@ -46,7 +46,7 @@
 #include "lc_tbl.h"
 #include "lc_eventids.h"
 
-/* SC RTS numbers — must match sample_defs/cpu1/tables/sc_rts00N.c */
+/* SC RTS numbers — must match fsw/rpod_defs/cpu1/tables/sc_rts00N.c */
 #define DOCK_RTS_LINK_LOSS_ABORT 2
 #define DOCK_RTS_ACTUATOR_HOLD   3
 

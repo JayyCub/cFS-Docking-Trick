@@ -1,21 +1,28 @@
 /*
-** LC Watchpoint Definition Table — docking mission (realism phase 3)
+** LC Watchpoint Definition Table — docking mission
 **
 ** Overrides apps/lc/fsw/tables/lc_def_wdt.c. Watchpoints are evaluated every
 ** time their packet arrives; they only *describe* conditions. What to do about
 ** a combination of them is in lc_def_adt.c.
 **
-** Offsets come from offsetof() on the real packet structs in gnc_app_msg.h, so
-** a GNC packet layout change can't silently point LC at the wrong bytes.
+** Offsets come from offsetof() on the real packet structs in gnc_app_msg.h and
+** nav_msg.h, so a packet layout change can't silently point LC at the wrong
+** bytes.
 ** Data types are _LE: the native build is little-endian and cFE copies the
 ** structs onto the bus as-is.
 **
-**   WP  Packet     Field                  Condition
-**   0   GNC HK     TlmStaleSec            >= 2 s
-**   1   GNC HK     Phase                  == DOCKED
-**   2   GNC HK     Flags & ABORT_LATCH    set
-**   3   GNC STATE  UnderDeliveryStreak    >= 3 cycles
-**   4   GNC STATE  Phase                  == APPROACH
+**   WP  Packet        Field                  Condition
+**   0   GNC HK        TlmStaleSec            >= 2 s
+**   1   GNC HK        Phase                  == DOCKED
+**   2   GNC HK        Flags & ABORT_LATCH    set
+**   3   GNC STATE     UnderDeliveryStreak    >= 3 cycles
+**   4   GNC STATE     Phase                  == APPROACH
+**   5   GNC STATE     Flags & NAV_INVALID    set
+**   6   NAV SOLUTION  ConsecRpsRejects       >= 5 fixes
+**   7   GNC STATE     OverspeedStreak        >= 5 cycles
+**   8   GNC STATE     CorridorStreak         >= 5 cycles
+**
+** WP 6 reads NAV's packet (nav_msg.h), the rest GNC's (gnc_app_msg.h).
 */
 
 #include <stddef.h>

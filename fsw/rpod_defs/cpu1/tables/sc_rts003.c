@@ -1,11 +1,13 @@
 /*
-** SC RTS 003 — axial actuator anomaly response: GNC HOLD (realism phase 3)
+** SC RTS 003 — FDIR hold response: GNC HOLD
 **
-** Overrides apps/sc/fsw/tables/sc_rts003.c. Started by LC actionpoint 1
-** (sample_defs/cpu1/tables/lc_def_adt.c) when commanded axial burns deliver under
-** half their predicted Δv for 3 consecutive cycles during APPROACH. HOLD stops
-** the closure but keeps station-keeping (unlike ABORT, which coasts); the
-** operator decides whether to GO or ABORT.
+** Overrides apps/sc/fsw/tables/sc_rts003.c. Started by these LC actionpoints
+** (fsw/rpod_defs/cpu1/tables/lc_def_adt.c):
+**   AP 1  axial burns under half their predicted Δv for 3 cycles on approach
+**   AP 3  >= 5 LIDAR fixes rejected in a row on approach
+**   AP 4  closing faster than the approach envelope for 5 cycles
+** HOLD stops the closure but keeps station-keeping (unlike ABORT, which
+** retreats and then coasts); the operator decides whether to GO or ABORT.
 */
 
 #include "cfe.h"

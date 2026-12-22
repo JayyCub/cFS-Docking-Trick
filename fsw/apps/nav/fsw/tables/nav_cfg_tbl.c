@@ -49,7 +49,7 @@ NAV_CfgTbl_t NAV_CfgTbl = {
     .MaxPosSigma_m    = 0.5f,
     .MaxVelSigma_ms   = 0.005f,   /* half GNC's LatEntryVelMax_ms                          */
 
-    /* Sensor errors estimated by the filters (phase 4b) */
+    /* Sensor errors estimated by the filters */
     .AccelBiasWalk_mss      = 1e-7f,   /* m/s² per sqrt(s)                                  */
     .InitAccelBiasSigma_mss = 1e-4f,   /* ~10 micro-g                                       */
     .GyroNoise_rads         = 2e-5f,   /* 2x the hardware spec: also covers the trapezoidal

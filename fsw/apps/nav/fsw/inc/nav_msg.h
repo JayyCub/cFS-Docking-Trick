@@ -11,7 +11,9 @@
 **
 ** Frames (see nav_tbl.h for how they are defined from the table):
 **   B  chaser body — RCS-table axes, origin at the CoM
-**   L  LVLH — Unity world axes: +Y radial, -Z along-track, +X cross-track
+**   L  LVLH, NASA convention, built from the ISS state vector (nav_filter.c):
+**      +X ~velocity (V-bar), +Y negative orbit normal, +Z nadir (R-bar down);
+**      origin at the ISS centre of mass
 **   D  docking frame — the axes the chaser docking port must have at capture
 **      (+Z points at the target port, X/Y are lateral), origin at the target
 **      port face
@@ -33,8 +35,8 @@ typedef struct
 /*
 ** Navigation solution (NAV_SOLUTION_MID), one per SIM_STATE.
 **
-** Published every cycle, valid or not, because GNC answers each one and
-** Unity's lock-step waits for that answer. Check Status before using a group.
+** Published every cycle, valid or not, because GNC answers each one and the
+** simulation's lock-step waits for that answer. Check Status before using a group.
 */
 typedef struct
 {
@@ -49,7 +51,7 @@ typedef struct
     float                     AngRate_B[3];    /* body rate, gyro minus estimated bias (rad/s) */
     float                     AttErr_B[3];     /* rotation vector, body axes, that takes the
                                                ** body to the docking attitude (rad)          */
-    float                     CmPos_L[3];      /* chaser CoM - target reference point (m)      */
+    float                     CmPos_L[3];      /* chaser CoM - ISS CoM, LVLH (m)               */
     float                     CmVel_L[3];      /* (m/s)                                        */
     float                     PortPos_D[3];    /* chaser port - target port, docking frame (m):
                                                ** X/Y lateral, Z < 0 while short of the port   */
