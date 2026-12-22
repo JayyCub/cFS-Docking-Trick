@@ -54,13 +54,17 @@
 */
 
 /*
-** Orbital mechanics constant for the CW feed-forward and the passive-safety
-** drift prediction.
-**
-** ISS mean motion n = sqrt(mu / a³), a ≈ 6778 km (400 km LEO). Not a control
-** gain — changing it affects fidelity, not aggressiveness.
+** Target orbit mean motion for the CW feed-forward and the passive-safety
+** drift prediction. NAV measures it from the ISS state broadcast (|ω_LI|,
+** reported while NAV_STATUS_LVLH_VALID); GNC uses that value when it lies in
+** the LEO band below and falls back to the nominal ISS value otherwise
+** (no broadcast yet, or a corrupt one). n = sqrt(mu / a³): a ≈ 6778 km
+** (400 km) gives 0.00113; the band spans roughly 150 km to 2000 km altitude.
+** Not a control gain — it affects fidelity, not aggressiveness.
 */
-#define GNC_CW_MEAN_MOTION  0.00113f  /* rad/s */
+#define GNC_CW_MEAN_MOTION      0.00113f  /* rad/s, nominal (fallback)           */
+#define GNC_CW_MEAN_MOTION_MIN  0.00080f  /* rad/s, accepted from NAV (≈2000 km) */
+#define GNC_CW_MEAN_MOTION_MAX  0.00120f  /* rad/s, accepted from NAV (≈150 km)  */
 
 #define GNC_DEG2RAD  0.01745329f  /* π / 180 — shared by attitude and corridor-angle math */
 
@@ -189,6 +193,7 @@ typedef struct
     float DeltaV_B[3];               /* IMU-measured Δv over the cycle that just ended (m/s)     */
     float AttQuat_L[4];              /* q_L_B, NAV attitude estimate                             */
     float DockQuat_L[4];             /* q_L_D, docking frame axes in LVLH                        */
+    float MeanMotion_rads;           /* target orbit mean motion for CW (NAV, or the nominal)    */
     bool  RelNavValid;               /* relative position/velocity usable                        */
     bool  AttValid;                  /* attitude error usable                                    */
     bool  RateValid;                 /* AngVel usable                                            */

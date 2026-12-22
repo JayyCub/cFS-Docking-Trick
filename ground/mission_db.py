@@ -358,7 +358,7 @@ NAV_SOLUTION = TlmPacket(
      "cm_pos_x", "cm_pos_y", "cm_pos_z", "cm_vel_x", "cm_vel_y", "cm_vel_z",
      "port_pos_x", "port_pos_y", "port_pos_z", "port_vel_x", "port_vel_y", "port_vel_z",
      "range_m", "closing_ms", "lateral_m", "dv_x", "dv_y", "dv_z", "pos_sigma_m", "vel_sigma_ms",
-     "att_sigma_rad", "dock_q_x", "dock_q_y", "dock_q_z", "dock_q_w", "spare2"],
+     "att_sigma_rad", "dock_q_x", "dock_q_y", "dock_q_z", "dock_q_w", "mean_motion_rads"],
     total_size=184)
 
 # SIM_IO_ThrusterCmdMsg_t (sim_io_msg.h): Seq, Spare, SIMLINK_ThrusterCmd_t, achieved impulse

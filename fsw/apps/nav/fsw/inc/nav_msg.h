@@ -66,7 +66,9 @@ typedef struct
     float                     AttSigma_rad;    /* largest attitude 1-sigma (rad)               */
     float                     DockFrameQuat_L[4]; /* q_L_D: docking frame axes in LVLH (table
                                                ** geometry; GNC rotates its commands with it)  */
-    float                     Spare2;
+    float                     MeanMotion_rads; /* ISS orbit mean motion |ω_LI| from the ISS
+                                               ** state broadcast (rad/s); 0 unless
+                                               ** NAV_STATUS_LVLH_VALID                        */
 } NAV_SolutionMsg_t;
 
 /* Housekeeping (NAV_HK_TLM_MID), 1 Hz */
