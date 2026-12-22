@@ -5,7 +5,7 @@
 #   ./cfs-dev.sh          — drops you into a bash shell inside the container
 #   ./cfs-dev.sh <cmd>    — runs <cmd> instead (e.g. ./cfs-dev.sh make native_std.install)
 #
-# The cFS source tree is mounted at /cfs inside the container so edits made
+# The fsw/ mission tree is mounted at /cfs inside the container so edits made
 # on the Mac side are immediately visible without rebuilding the image.
 #
 # UDP ports:
@@ -25,7 +25,7 @@ if ! docker image inspect "$IMAGE" &>/dev/null; then
     docker build -t "$IMAGE" "$SCRIPT_DIR"
 fi
 
-echo "==> Starting cFS dev container (cFS source mounted at /cfs)"
+echo "==> Starting cFS dev container (fsw/ mounted at /cfs)"
 
 # Docker refuses -t without a terminal, which is the case under run-mac.sh.
 TTY_FLAGS=""
@@ -37,7 +37,7 @@ fi
 # the /bin/bash default command) into a Windows path before docker sees it.
 MSYS_NO_PATHCONV=1 docker run --rm $TTY_FLAGS \
     --name cfs-dev \
-    -v "$SCRIPT_DIR/cFS:/cfs" \
+    -v "$SCRIPT_DIR/fsw:/cfs" \
     -p 5005:5005/udp \
     -p 1234:1234/udp \
     --sysctl fs.mqueue.msg_max=256 \
