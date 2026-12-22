@@ -9,6 +9,7 @@
 #include "gnc_app_msg.h"
 #include "gnc_app_tbl.h"
 #include "gnc_app_eventids.h"
+#include "gnc_app_version.h"
 #include "sim_io_msgids.h"
 #include "sim_io_msg.h"
 #include "nav_msgids.h"

@@ -51,7 +51,8 @@ static void SIM_IO_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
         case SIM_IO_NOOP_CC:
             SIM_IO_Data.HkTlm.CmdCount++;
             CFE_EVS_SendEvent(SIM_IO_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "SIM_IO: NOOP (SimLink v%u)", (unsigned int)SIMLINK_VERSION);
+                              "SIM_IO: NOOP (ver %d.%d.%d, SimLink v%u)", SIM_IO_MAJOR_VERSION,
+                              SIM_IO_MINOR_VERSION, SIM_IO_REVISION, (unsigned int)SIMLINK_VERSION);
             break;
 
         case SIM_IO_RESET_COUNTERS_CC:

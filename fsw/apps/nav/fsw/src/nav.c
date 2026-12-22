@@ -189,7 +189,8 @@ static void NAV_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
     {
         case NAV_NOOP_CC:
             NAV_Data.HkTlm.CmdCount++;
-            CFE_EVS_SendEvent(NAV_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION, "NAV: NOOP");
+            CFE_EVS_SendEvent(NAV_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION, "NAV: NOOP (ver %d.%d.%d)",
+                              NAV_MAJOR_VERSION, NAV_MINOR_VERSION, NAV_REVISION);
             break;
 
         case NAV_RESET_COUNTERS_CC:

@@ -1536,7 +1536,8 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             if (!GNC_APP_VerifyCmdLength(&MsgBuf->Msg, sizeof(GNC_APP_NoopCmd_t))) break;
             GNC_APP_Data.HkTlm.CmdCount++;
             CFE_EVS_SendEvent(GNC_APP_NOOP_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "GNC_APP: NOOP (ver 1.0)");
+                              "GNC_APP: NOOP (ver %d.%d.%d)", GNC_APP_MAJOR_VERSION,
+                              GNC_APP_MINOR_VERSION, GNC_APP_REVISION);
             break;
 
         /* ---------------------------------------------------------------- */
