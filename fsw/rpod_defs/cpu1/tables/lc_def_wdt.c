@@ -21,8 +21,10 @@
 **   6   NAV SOLUTION  ConsecRpsRejects       >= 5 fixes
 **   7   GNC STATE     OverspeedStreak        >= 5 cycles
 **   8   GNC STATE     CorridorStreak         >= 5 cycles
+**   9   CS HK         TablesCSErrCounter     >= 1 miscompare
 **
-** WP 6 reads NAV's packet (nav_msg.h), the rest GNC's (gnc_app_msg.h).
+** WP 6 reads NAV's packet (nav_msg.h), WP 9 the CS housekeeping packet
+** (cs_msgstruct.h), the rest GNC's (gnc_app_msg.h).
 */
 
 #include <stddef.h>
@@ -35,6 +37,8 @@
 #include "gnc_app_msg.h"
 #include "nav_msgids.h"
 #include "nav_msg.h"
+#include "cs_msgids.h"
+#include "cs_msg.h"
 
 CFE_TBL_FileDef_t CFE_TBL_FileDef = { "LC_WDT",
                                       LC_APP_NAME "." LC_WDT_TABLENAME,
@@ -163,8 +167,19 @@ LC_WDTEntry_t LC_WDT[LC_MAX_WATCHPOINTS] = {
         .ComparisonValue.Unsigned16 = 5,
     },
 
-    /* #9 .. #175: unused */
-    LC_WDT_UNUSED,
+    /* #9: CS HK: a checksummed table no longer matches its reference */
+    {
+        .DataType                   = LC_DATA_WATCH_UWORD_LE,
+        .OperatorID                 = LC_OPER_GE,
+        .MessageID                  = CFE_SB_MSGID_WRAP_VALUE(CS_HK_TLM_MID),
+        .WatchpointOffset           = offsetof(CS_HkPacket_t, Payload.TablesCSErrCounter),
+        .BitMask                    = LC_BITMASK_NONE,
+        .CustomFuncArgument         = 0,
+        .ResultAgeWhenStale         = 0,
+        .ComparisonValue.Unsigned16 = 1,
+    },
+
+    /* #10 .. #175: unused */
     LC_WDT_UNUSED,
     LC_WDT_UNUSED,
     LC_WDT_UNUSED,

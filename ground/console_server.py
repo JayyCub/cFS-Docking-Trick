@@ -186,6 +186,7 @@ def _decode_lc_hk(data: bytes):
         fdir.append({
             "ap": ap,
             "label": label,
+            "monitor": ap in db.FDIR_MONITOR_APS,
             "state": db.LC_AP_STATES[(byte >> (shift + 2)) & 0x3],
             "result": db.LC_AP_RESULTS[(byte >> shift) & 0x3],
         })

@@ -207,13 +207,13 @@ class DemoVehicle:
                   accel_bias_x=2.1e-4, accel_bias_y=-1.3e-4, accel_bias_z=0.6e-4)
 
         # AP4 (overspeed) fails in stage 3, then goes PASSIVE once it has fired
-        aps = {ap: (1, 0) for ap in db.FDIR_APS}
+        aps = {ap: (2 if ap in db.FDIR_MONITOR_APS else 1, 0) for ap in db.FDIR_APS}
         if stage == 3:
             aps[4] = (1, 1)
         elif stage == 4:
             aps[4] = (2, 0)
-        self.send(db.LC_HK, lc_state=1, ap_results=db.lc_ap_results(aps), wps_in_use=9,
-                  active_aps=len(db.FDIR_APS))
+        self.send(db.LC_HK, lc_state=1, ap_results=db.lc_ap_results(aps), wps_in_use=10,
+                  active_aps=len(db.FDIR_APS) - len(db.FDIR_MONITOR_APS))
 
         self.send(db.SIM_IO_HK, rx_good=self.cycle, rx_bad_crc=1 if stage >= 3 else 0,
                   rx_seq_gaps=1 if stage >= 3 else 0, tx_count=self.cycle, last_rx_seq=self.cycle,

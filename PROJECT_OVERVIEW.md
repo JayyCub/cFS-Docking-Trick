@@ -550,6 +550,9 @@ flowchart LR
 | 3 | LIDAR disagreement | ≥ 5 LIDAR fixes rejected in a row, in APPROACH | HOLD |
 | 4 | Approach overspeed | Above the closing-speed envelope for 5 cycles (APPROACH/HOLD) | HOLD |
 | 5 | Out of the corridor | Outside the cone inside 20 m for 5 cycles | ABORT |
+| 6 | Table corrupted | CS reports a checksummed table no longer matches its reference (sampled at 1 Hz wall clock) | none: monitor only, alerts the ground |
+
+AP6 stays PASSIVE by design. CS checksums the 20 tables that define the vehicle's behaviour (`fsw/rpod_defs/tables/cs_tablestbl.c`) in the background; a miscompare has no single safe automatic response, so LC reports it and the ground decides. `tools/table_integrity_check.py` flips one byte of a live table with MM and checks the whole chain.
 
 **Two sampling rate groups.**
 - AP0 is sampled by SCH_LAB at 1 Hz of wall-clock time, because it must work while the simulation is silent.
@@ -666,6 +669,7 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 11 | LIDAR jump on approach | LC AP3 → HOLD |
 | 12 | Closing at 0.45 m/s, thrusters dead | LC AP4 → HOLD |
 | 13 | 6 m off-axis at 15 m | LC AP5 → ABORT |
+| 14 | HOLD after the abort, drifting in | HOLD recorded, valves closed until GO |
 
 ```bash
 ./cfs-dev.sh bash -c 'cd build-native_std/exe/cpu1 && exec ./core-cpu1'   # in one terminal

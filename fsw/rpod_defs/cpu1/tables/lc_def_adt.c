@@ -10,7 +10,7 @@
 **
 ** Actionpoints are only evaluated when LC is asked to sample them, in two rate
 ** groups:
-**   AP 0      SCH_LAB, 1 Hz wall clock — must evaluate while the sim is silent.
+**   AP 0, 6   SCH_LAB, 1 Hz wall clock — 0 must evaluate while the sim is silent.
 **   AP 1..5   gnc_app, end of every lock-step cycle (GNC_APP_LC_CYCLE_AP_*) —
 **             persistence counts sim cycles, not wall seconds.
 **
@@ -24,6 +24,15 @@
 **       cycles in a row (APPROACH / HOLD only)
 **   5   outside the approach cone inside 20 m, 5 cycles    RTS 2: GNC ABORT
 **       in a row (CORRECT / APPROACH / HOLD only)
+**   6   a CS-checksummed table miscompared                 none (monitor only)
+**
+** AP 6 is PASSIVE by design and RTS 4 puts it back to PASSIVE after
+** re-arming the rest. CS's miscompare counter only clears on a CS reset, so
+** an ACTIVE AP would fire again on every re-arm. A table miscompare also
+** has no single safe response: the ground reads which table it was from
+** CS and decides. LC still evaluates it, reports FAIL in its housekeeping
+** and sends "AP failed while passive" events. Rate group: SCH_LAB 1 Hz,
+** with AP 0.
 **
 ** HOLD, not ABORT, for the actuator anomaly: the monitor can false-alarm
 ** (contact forces, CW drift on tiny burns), and HOLD stops the closure while
@@ -156,8 +165,21 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .RPNEquation       = {8, LC_RPN_EQUAL},
     },
 
-    /* #6 .. #175: unused */
-    LC_ADT_UNUSED,
+    /* #6: CS table miscompare — monitor only, no RTS (see header). Rate group: SCH_LAB 1 Hz. */
+    {
+        .DefaultState      = LC_APSTATE_PASSIVE,
+        .MaxPassiveEvents  = 2,
+        .MaxPassFailEvents = 2,
+        .MaxFailPassEvents = 2,
+        .RTSId             = DOCK_RTS_HOLD, /* never started while PASSIVE; LC requires a valid RTS */
+        .MaxFailsBeforeRTS = 1,
+        .EventType         = CFE_EVS_EventType_ERROR,
+        .EventID           = LC_BASE_AP_EID + 6,
+        .EventText         = {"Table checksum miscompare"},
+        .RPNEquation       = {9, LC_RPN_EQUAL},
+    },
+
+    /* #7 .. #175: unused */
     LC_ADT_UNUSED,
     LC_ADT_UNUSED,
     LC_ADT_UNUSED,

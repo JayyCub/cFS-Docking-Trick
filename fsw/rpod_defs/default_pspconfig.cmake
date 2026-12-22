@@ -49,3 +49,16 @@ set(PSP_CONFIG_DEBUG_LEVEL 1)
 #
 set(PSP_CONFIG_CF_VIRTUAL_MAPPING "./cf")
 
+
+#
+# PSP_CONFIG_RAM_DIRECT_MODE / PSP_CONFIG_RAM_DIRECT_STRICT_MODE
+# ----------------------------------
+#
+# CFE_PSP_MemRead/Write go straight to the address, after checking it against
+# the PSP memory range table (strict). MM peek/poke/dump/load and CS memory
+# checksums depend on these. Without them the PSP links ram_notimpl and every
+# memory command fails with CFE_PSP_ERROR_NOT_IMPLEMENTED.
+# tools/table_integrity_check.py exercises this path.
+#
+set(PSP_CONFIG_RAM_DIRECT_MODE TRUE)
+set(PSP_CONFIG_RAM_DIRECT_STRICT_MODE TRUE)
