@@ -1,0 +1,203 @@
+"""Parity between the ground's mission database and the flight software's own
+headers and tables. Each test reads the C source, so a change on the flight
+side that the ground did not follow fails here instead of on the console.
+
+The mission apps (fsw/apps/{gnc_app,nav,rcs,sim_io}) and tables
+(fsw/rpod_defs) are in this repository. NASA's apps and cFE are submodules;
+tests that need them skip when the submodule is not checked out.
+"""
+
+import re
+import unittest
+
+import support
+from support import APPS, FSW, TABLES, compile_time_asserts, defines, read, same_layout, strip_comments, struct_format
+import mission_db as db
+
+GNC_INC = APPS / "gnc_app" / "fsw" / "inc"
+NAV_INC = APPS / "nav" / "fsw" / "inc"
+SIM_IO_INC = APPS / "sim_io" / "fsw" / "inc"
+RCS_INC = APPS / "rcs" / "fsw" / "inc"
+
+
+def needs(*paths):
+    missing = [str(p.relative_to(support.REPO)) for p in paths if not p.exists()]
+    return unittest.skipIf(missing, f"submodule not checked out: {', '.join(missing)}")
+
+
+class MessageIds(unittest.TestCase):
+
+    def test_mission_app_mids(self):
+        cases = [
+            (GNC_INC / "gnc_app_msgids.h", {"GNC_APP_CMD_MID": db.GNC_APP_CMD_MID,
+                                            "GNC_APP_HK_TLM_MID": db.GNC_APP_HK_TLM_MID,
+                                            "GNC_APP_STATE_TLM_MID": db.GNC_APP_STATE_TLM_MID}),
+            (NAV_INC / "nav_msgids.h", {"NAV_CMD_MID": db.NAV_CMD_MID, "NAV_HK_TLM_MID": db.NAV_HK_TLM_MID,
+                                        "NAV_SOLUTION_MID": db.NAV_SOLUTION_MID}),
+            (SIM_IO_INC / "sim_io_msgids.h", {"SIM_IO_HK_TLM_MID": db.SIM_IO_HK_TLM_MID,
+                                              "SIM_IO_THRUSTER_CMD_MID": db.SIM_IO_THRUSTER_CMD_MID}),
+            (RCS_INC / "rcs_msgids.h", {"RCS_HK_TLM_MID": db.RCS_HK_TLM_MID}),
+        ]
+        for path, expected in cases:
+            d = defines(path)
+            for name, value in expected.items():
+                with self.subTest(name):
+                    self.assertEqual(d[name], value)
+
+    def test_cpu1_mid_bases(self):
+        d = defines(FSW / "rpod_defs" / "inc" / "global_core_api_base_msgid_values.h")
+        self.assertEqual(d["RPOD_CPU1_CMD_MID_BASE"], 0x1800)
+        self.assertEqual(d["RPOD_CPU1_TLM_MID_BASE"], 0x0800)
+
+    @needs(APPS / "sc" / "fsw", APPS / "lc" / "fsw", APPS / "to_lab" / "fsw", FSW / "cfe" / "modules")
+    def test_nasa_app_topics(self):
+        cases = [
+            (APPS / "sc" / "fsw" / "inc" / "sc_topicids.h", "DEFAULT_CFE_MISSION_SC_CMD_TOPICID", db.SC_CMD_MID),
+            (APPS / "lc" / "fsw" / "inc" / "lc_topicids.h", "DEFAULT_LC_MISSION_HK_TLM_TOPICID", db.LC_HK_TLM_MID),
+            (APPS / "to_lab" / "fsw" / "inc" / "to_lab_topicids.h", "DEFAULT_TO_LAB_MISSION_CMD_TOPICID",
+             db.TO_LAB_CMD_MID),
+            (FSW / "cfe" / "modules" / "evs" / "fsw" / "inc" / "cfe_evs_topicids.h",
+             "DEFAULT_CFE_MISSION_EVS_CMD_TOPICID", db.CFE_EVS_CMD_MID),
+            (FSW / "cfe" / "modules" / "evs" / "fsw" / "inc" / "cfe_evs_topicids.h",
+             "DEFAULT_CFE_MISSION_EVS_LONG_EVENT_MSG_TOPICID", db.CFE_EVS_LONG_EVENT_MID),
+        ]
+        for path, name, mid in cases:
+            with self.subTest(name):
+                self.assertEqual(defines(path)[name], mid & 0xFF)
+
+
+class CommandCodes(unittest.TestCase):
+
+    def test_gnc_codes(self):
+        d = defines(GNC_INC / "gnc_app_msg.h")
+        for name in ("NOOP", "RESET_COUNTERS", "HOLD", "GO", "ABORT"):
+            with self.subTest(name):
+                self.assertEqual(d[f"GNC_APP_{name}_CC"], getattr(db, f"GNC_APP_{name}_CC"))
+
+    def test_nav_codes(self):
+        d = defines(NAV_INC / "nav_msg.h")
+        for name in ("NOOP", "RESET_COUNTERS", "RESET_FILTER"):
+            with self.subTest(name):
+                self.assertEqual(d[f"NAV_{name}_CC"], getattr(db, f"NAV_{name}_CC"))
+
+    @needs(APPS / "sc" / "fsw", APPS / "to_lab" / "fsw")
+    def test_nasa_codes(self):
+        self.assertEqual(defines(APPS / "sc" / "fsw" / "inc" / "sc_fcncodes.h")["SC_START_RTS_CC"],
+                         db.SC_START_RTS_CC)
+        self.assertEqual(defines(APPS / "to_lab" / "fsw" / "inc" / "to_lab_fcncodes.h")["TO_LAB_OUTPUT_ENABLE_CC"],
+                         db.TO_LAB_OUTPUT_ENABLE_CC)
+
+    @needs(FSW / "cfe" / "modules")
+    def test_evs_codes(self):
+        text = read(FSW / "cfe" / "modules" / "evs" / "config" / "default_cfe_evs_fcncode_values.h")
+        for name, value in (("ENABLE_APP_EVENT_TYPE", db.CFE_EVS_ENABLE_APP_EVENT_TYPE_CC),
+                            ("DISABLE_APP_EVENT_TYPE", db.CFE_EVS_DISABLE_APP_EVENT_TYPE_CC)):
+            m = re.search(r"CFE_EVS_FunctionCode_" + name + r"\s*=\s*(\d+)", text)
+            self.assertIsNotNone(m, name)
+            self.assertEqual(int(m.group(1)), value)
+
+    def test_rts_numbers(self):
+        """The RTS the console starts to re-arm FDIR, and the RTSs LC starts."""
+        self.assertIn("FDIR re-arm", read(TABLES / f"sc_rts{db.RTS_FDIR_REARM:03d}.c"))
+        d = defines(TABLES / "lc_def_adt.c")
+        self.assertEqual(d["DOCK_RTS_LINK_LOSS_ABORT"], db.RTS_FDIR_ABORT)
+        self.assertEqual(d["DOCK_RTS_ACTUATOR_HOLD"], db.RTS_FDIR_HOLD)
+
+
+class Enumerations(unittest.TestCase):
+
+    def test_phases(self):
+        d = defines(GNC_INC / "gnc_app_msg.h")
+        fsw = {v: k[len("GNC_APP_PHASE_"):] for k, v in d.items() if k.startswith("GNC_APP_PHASE_")}
+        self.assertEqual(fsw, db.PHASES)
+
+    def test_gnc_flags(self):
+        d = defines(GNC_INC / "gnc_app_msg.h")
+        fsw = {v: k[len("GNC_APP_FLAG_"):] for k, v in d.items() if k.startswith("GNC_APP_FLAG_")}
+        self.assertEqual(fsw, db.GNC_FLAGS)
+
+    def test_nav_status_bits(self):
+        """Every bit the ground names exists in nav_status.h with that value."""
+        d = defines(NAV_INC / "nav_status.h")
+        fsw_bits = {v for k, v in d.items() if k.startswith("NAV_STATUS_")}
+        for bit in db.NAV_STATUS:
+            self.assertIn(bit, fsw_bits)
+        self.assertEqual(d["NAV_STATUS_RELNAV_VALID"], 0x04)
+        self.assertEqual(d["NAV_STATUS_ST_USED"], 0x80)
+        self.assertEqual(d["NAV_STATUS_POSE_USED"], 0x100)
+
+    @needs(APPS / "lc" / "config")
+    def test_lc_enums(self):
+        d = defines(APPS / "lc" / "config" / "default_lc_msgdefs.h")
+        for value, name in db.LC_STATES.items():
+            self.assertEqual(d[f"LC_STATE_{name}"], value)
+        for value, name in db.LC_AP_RESULTS.items():
+            self.assertEqual(d[f"LC_HKAR_{name}"], value)
+        for value, name in db.LC_AP_STATES.items():
+            self.assertEqual(d[f"LC_HKAR_STATE_{'NOT_USED' if name == 'UNUSED' else name}"], value)
+
+    @needs(APPS / "lc" / "fsw")
+    def test_lc_hk_result_arrays(self):
+        """WPResults / APResults sizes follow from LC_MAX_WATCHPOINTS / ACTIONPOINTS."""
+        d = defines(APPS / "lc" / "fsw" / "inc" / "lc_interface_cfg.h")
+        self.assertEqual(((d["DEFAULT_LC_MAX_WATCHPOINTS"] + 15) // 16) * 4, db.LC_WP_RESULT_BYTES)
+        self.assertEqual(((d["DEFAULT_LC_MAX_ACTIONPOINTS"] + 7) // 8) * 4, db.LC_AP_RESULT_BYTES)
+
+    def test_fdir_actionpoints(self):
+        """The console's six actionpoint labels match lc_def_adt.c: the same APs
+        are defined, and each label's response matches the RTS it starts."""
+        text = strip_comments(read(TABLES / "lc_def_adt.c"))
+        entries = re.findall(r"\{\s*\.DefaultState\s*=\s*(\w+).*?\.RTSId\s*=\s*(\w+).*?\.EventText\s*=\s*\{\"([^\"]*)\"\}",
+                             text, re.S)
+        active = [(rts, txt) for state, rts, txt in entries if state == "LC_APSTATE_ACTIVE"]
+        self.assertEqual(len(active), len(db.FDIR_APS))
+        responses = {"DOCK_RTS_LINK_LOSS_ABORT": "ABORT", "DOCK_RTS_ACTUATOR_HOLD": "HOLD"}
+        for ap, (rts, event_text) in enumerate(active):
+            with self.subTest(ap=ap):
+                self.assertTrue(db.FDIR_APS[ap].endswith("-> " + responses[rts]))
+                self.assertTrue(event_text.endswith(responses[rts]))
+
+
+class PacketLayouts(unittest.TestCase):
+
+    def test_size_asserts(self):
+        """Totals against the CompileTimeAsserts in the mission headers."""
+        cases = [(GNC_INC / "gnc_app_msg.h", "GNC_APP_HkTlm_t", db.GNC_HK),
+                 (GNC_INC / "gnc_app_msg.h", "GNC_APP_StateTlm_t", db.GNC_STATE),
+                 (NAV_INC / "nav_msg.h", "NAV_HkTlm_t", db.NAV_HK),
+                 (NAV_INC / "nav_msg.h", "NAV_SolutionMsg_t", db.NAV_SOLUTION)]
+        for path, ctype, pkt in cases:
+            with self.subTest(ctype):
+                self.assertEqual(compile_time_asserts(path)[("sizeof", ctype)], pkt.size)
+
+    def test_field_layouts(self):
+        """Field by field: the struct format the ground decodes with against the
+        members of the C struct."""
+        n_thr = defines(SIM_IO_INC / "simlink_icd.h")["SIMLINK_NUM_THRUSTERS"]
+        self.assertEqual(n_thr, db.N_THRUSTERS)
+        cases = [(GNC_INC / "gnc_app_msg.h", "GNC_APP_HkTlm_t", db.GNC_HK, {}),
+                 (GNC_INC / "gnc_app_msg.h", "GNC_APP_StateTlm_t", db.GNC_STATE, {}),
+                 (NAV_INC / "nav_msg.h", "NAV_HkTlm_t", db.NAV_HK, {}),
+                 (NAV_INC / "nav_msg.h", "NAV_SolutionMsg_t", db.NAV_SOLUTION, {})]
+        for path, ctype, pkt, consts in cases:
+            with self.subTest(ctype):
+                fmt = struct_format(path, ctype, consts)
+                self.assertTrue(same_layout(fmt, pkt.struct.format), f"{ctype}: C {fmt} vs ground {pkt.struct.format}")
+
+    def test_thruster_cmd_layout(self):
+        """SIM_IO_ThrusterCmdMsg_t = Seq, Spare, SIMLINK_ThrusterCmd_t, achieved impulse."""
+        n = {"SIMLINK_NUM_THRUSTERS": db.N_THRUSTERS}
+        inner = struct_format(SIM_IO_INC / "simlink_icd.h", "SIMLINK_ThrusterCmd_t", n)
+        self.assertTrue(same_layout("<II" + inner.lstrip("<") + "3f3f", db.THRUSTER_CMD.struct.format))
+
+    @needs(FSW / "cfe" / "modules")
+    def test_evs_long_event(self):
+        d = defines(FSW / "cfe" / "modules" / "core_api" / "fsw" / "inc" / "cfe_core_api_interface_cfg.h")
+        evs = defines(FSW / "cfe" / "modules" / "evs" / "fsw" / "inc" / "cfe_evs_interface_cfg.h")
+        api_len = d.get("DEFAULT_CFE_MISSION_CORE_API_MAX_API_LEN")
+        msg_len = evs.get("DEFAULT_CFE_MISSION_EVS_MAX_MESSAGE_LENGTH")
+        self.assertEqual(db.EVS_LONG.struct.format, f"<{api_len}sHHII{msg_len}s")
+
+
+if __name__ == "__main__":
+    unittest.main()
