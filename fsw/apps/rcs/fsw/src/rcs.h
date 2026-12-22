@@ -19,21 +19,12 @@
 #include "rcs_msgids.h"
 #include "rcs_msg.h"
 #include "rcs_tbl.h"
+#include "rcs_eventids.h"
 #include "sim_io_msgids.h"
 #include "sim_io_msg.h"
 
 #define RCS_PIPE_NAME  "RCS_PIPE"
 #define RCS_PIPE_DEPTH 16
-
-/* Event IDs */
-#define RCS_INIT_INF_EID    1
-#define RCS_PIPE_ERR_EID    2
-#define RCS_TBL_ERR_EID     3
-#define RCS_TBL_VAL_ERR_EID 4
-#define RCS_NOOP_INF_EID    5
-#define RCS_RESET_INF_EID   6
-#define RCS_CMD_ERR_EID     7
-#define RCS_REQ_ERR_EID     8
 
 #define RCS_TBL_VALIDATE_ERR (0xc0000012)
 
