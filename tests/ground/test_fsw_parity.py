@@ -200,9 +200,9 @@ class PacketLayouts(unittest.TestCase):
                 self.assertTrue(same_layout(fmt, pkt.struct.format), f"{ctype}: C {fmt} vs ground {pkt.struct.format}")
 
     @needs(APPS / "sc" / "fsw", APPS / "hs" / "fsw", APPS / "ds" / "fsw", APPS / "to_lab" / "fsw",
-           FSW / "cfe" / "modules")
+           APPS / "lc" / "fsw", FSW / "cfe" / "modules")
     def test_nasa_hk_layouts(self):
-        """SC, HS and DS housekeeping payloads with this mission's sizing."""
+        """SC, HS, DS, TO_LAB and LC housekeeping payloads with this mission's sizing."""
         sc_cfg = defines(APPS / "sc" / "fsw" / "inc" / "sc_interface_cfg.h")
         hs_cfg = defines(APPS / "hs" / "fsw" / "inc" / "hs_interface_cfg.h")
         hs_msg = defines(APPS / "hs" / "config" / "default_hs_msg.h")
@@ -222,10 +222,15 @@ class PacketLayouts(unittest.TestCase):
             (APPS / "ds" / "config" / "default_ds_msgdefs.h", "DS_HkTlm_Payload_t", db.DS_HK,
              {"CFE_MISSION_MAX_PATH_LEN": api["DEFAULT_CFE_MISSION_CORE_API_MAX_PATH_LEN"]}, {}),
             (APPS / "to_lab" / "config" / "default_to_lab_msgdefs.h", "TO_LAB_HkTlm_Payload_t", db.TO_LAB_HK, {}, {}),
+            (APPS / "lc" / "config" / "default_lc_msgstruct.h", "LC_HkTlm_Payload_t", db.LC_HK,
+             {"LC_HKWR_NUM_BYTES": db.LC_WP_RESULT_BYTES, "LC_HKAR_NUM_BYTES": db.LC_AP_RESULT_BYTES}, {}),
         ]
         for path, ctype, pkt, consts, types in cases:
             with self.subTest(ctype):
                 fmt = struct_format(path, ctype, consts, types)
+                if pkt is db.LC_HK:     # the ground takes the result arrays as bytes
+                    fmt = fmt.replace(f"{db.LC_WP_RESULT_BYTES}B", f"{db.LC_WP_RESULT_BYTES}s", 1)
+                    fmt = fmt.replace(f"{db.LC_AP_RESULT_BYTES}B", f"{db.LC_AP_RESULT_BYTES}s", 1)
                 self.assertTrue(same_layout(fmt, pkt.struct.format), f"{ctype}: C {fmt} vs ground {pkt.struct.format}")
 
     @needs(FSW / "cfe" / "modules")

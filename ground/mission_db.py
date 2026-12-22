@@ -306,6 +306,20 @@ class TlmPacket:
         values = self.unpack(pkt)
         return None if values is None else dict(zip(self.fields, values))
 
+    def pack(self, values: dict | None = None, seq: int = 0, **fields) -> bytes:
+        """A whole packet as the flight software would send it: primary header
+        (sequence count seq), zero time and spare, then the payload. Fields
+        not given are zero. For tests and the console's --demo."""
+        v = dict(zip(self.fields, self.struct.unpack(bytes(self.struct.size))))
+        given = {**(values or {}), **fields}
+        unknown = set(given) - set(self.fields)
+        if unknown:
+            raise KeyError(f"{self.name}: no field {', '.join(sorted(unknown))}")
+        v.update(given)
+        payload = self.struct.pack(*(v[f] for f in self.fields))
+        hdr = struct.pack(">HHH", self.mid, 0xC000 | (seq & 0x3FFF), TLM_HDR_LEN + len(payload) - 7)
+        return hdr + bytes(TLM_HDR_LEN - 6) + payload
+
 
 # GNC_APP_HkTlm_t (gnc_app_msg.h), 1 Hz
 GNC_HK = TlmPacket(
@@ -369,6 +383,22 @@ LC_WP_RESULT_BYTES = 44
 LC_AP_RESULT_BYTES = 88
 LC_OFF_STATE = TLM_HDR_LEN + 2
 LC_OFF_APRESULTS = TLM_HDR_LEN + 4 + LC_WP_RESULT_BYTES
+LC_HK = TlmPacket(
+    "LC_HK", LC_HK_TLM_MID, f"<BBBB{LC_WP_RESULT_BYTES}s{LC_AP_RESULT_BYTES}sHHHHIII",
+    ["cmd_count", "cmd_err_count", "lc_state", "pad8", "wp_results", "ap_results",
+     "passive_rts_exec_count", "wps_in_use", "active_aps", "pad16", "ap_sample_count",
+     "monitored_msg_count", "rts_exec_count"],
+    total_size=172)
+
+
+def lc_ap_results(aps: dict) -> bytes:
+    """APResults bytes from {ap: (state, result)} (LC_AP_STATES / LC_AP_RESULTS
+    values): 4 bits per actionpoint, even AP in the low nibble, the state in
+    the upper two bits of each nibble."""
+    out = bytearray(LC_AP_RESULT_BYTES)
+    for ap, (state, result) in aps.items():
+        out[ap // 2] |= ((state & 0x3) << 2 | (result & 0x3)) << (4 * (ap % 2))
+    return bytes(out)
 
 # SIM_IO_HkTlm_t (sim_io_msg.h), 1 Hz: the SimLink UDP bridge to the sim
 SIM_IO_HK = TlmPacket(
@@ -430,7 +460,7 @@ EVS_HK = TlmPacket("EVS_HK", CFE_EVS_HK_TLM_MID, "<BB", ["cmd_count", "cmd_err_c
 TO_LAB_HK = TlmPacket("TO_LAB_HK", TO_LAB_HK_TLM_MID, "<BB", ["cmd_count", "cmd_err_count"], total_size=18)
 
 PACKETS = (GNC_HK, GNC_STATE, NAV_HK, NAV_SOLUTION, THRUSTER_CMD, EVS_LONG,
-           SIM_IO_HK, RCS_HK, SC_HK, HS_HK, DS_HK, EVS_HK, TO_LAB_HK)
+           SIM_IO_HK, RCS_HK, SC_HK, HS_HK, DS_HK, EVS_HK, TO_LAB_HK, LC_HK)
 PACKETS_BY_MID = {p.mid: p for p in PACKETS}
 
 # ---------------------------------------------------------------------------

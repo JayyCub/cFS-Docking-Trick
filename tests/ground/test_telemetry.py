@@ -42,6 +42,26 @@ class RoundTrip(unittest.TestCase):
                 self.assertEqual(db.packet_mid(raw), pkt_def.mid)
                 self.assertEqual(pkt_def.decode(raw), dict(zip(pkt_def.fields, vals)))
 
+    def test_pack(self):
+        """TlmPacket.pack() builds what tlm_packet() does (time aside), and
+        decodes back; fields not given are zero."""
+        for pkt_def in db.PACKETS:
+            with self.subTest(pkt_def.name):
+                values = dict(zip(pkt_def.fields, sample_values(pkt_def)))
+                raw = pkt_def.pack(values, seq=5)
+                self.assertEqual(raw[:6], tlm_packet(pkt_def.mid, pkt_def.struct.pack(*values.values()), seq=5)[:6])
+                self.assertEqual(pkt_def.decode(raw), values)
+        self.assertEqual(db.GNC_HK.decode(db.GNC_HK.pack(phase=3))["cmd_count"], 0)
+        with self.assertRaises(KeyError):
+            db.GNC_HK.pack(no_such_field=1)
+
+    def test_lc_ap_results(self):
+        """lc_ap_results() packs what the console's LC view unpacks."""
+        aps = {0: (1, 0), 1: (1, 1), 2: (2, 1), 3: (3, 3), 4: (1, 2), 5: (0, 0)}
+        d = cs._decode_lc_hk(db.LC_HK.pack(lc_state=1, ap_results=db.lc_ap_results(aps)))
+        self.assertEqual([(a["state"], a["result"]) for a in d["fdir"]],
+                         [(db.LC_AP_STATES[st], db.LC_AP_RESULTS[r]) for st, r in aps.values()])
+
     def test_short_packet(self):
         for pkt_def in db.PACKETS:
             with self.subTest(pkt_def.name):
