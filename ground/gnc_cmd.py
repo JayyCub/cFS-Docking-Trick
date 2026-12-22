@@ -27,53 +27,29 @@ CCSDS packet layout (big-endian primary header):
 """
 
 import socket
-import struct
 import sys
 
-GNC_APP_CMD_MID = 0x1893   # gnc_app_msgids.h
-NAV_CMD_MID = 0x18D0       # nav_msgids.h
-SC_CMD_MID = 0x18A9        # SC command MID (topic 0xA9)
-CFE_EVS_CMD_MID = 0x1801   # cFE EVS command MID (topic 0x01)
-
-SC_START_RTS_CC = 4
-RTS_FDIR_REARM = 4         # fsw/rpod_defs/cpu1/tables/sc_rts004.c
-
-EVS_ENABLE_APP_EVENT_TYPE_CC = 5
-EVS_DISABLE_APP_EVENT_TYPE_CC = 6
-EVS_DEBUG_BIT = 0x01
-
-def _evs_app_type(app: str, bitmask: int) -> bytes:
-    # CFE_EVS_AppNameBitMaskCmd_Payload_t: AppName[20], BitMask, Spare
-    return struct.pack("<20sBB", app.encode("ascii"), bitmask, 0)
-
+import mission_db as db
 
 # name: (MID, function code, payload, what it does) — GNC codes match gnc_app_msg.h
 COMMANDS = {
-    "noop":      (GNC_APP_CMD_MID, 0, b"", "GNC NOOP"),
-    "reset":     (GNC_APP_CMD_MID, 1, b"", "GNC RESET_COUNTERS"),
-    "hold":      (GNC_APP_CMD_MID, 2, b"", "GNC HOLD"),
-    "go":        (GNC_APP_CMD_MID, 3, b"", "GNC GO"),
-    "abort":     (GNC_APP_CMD_MID, 4, b"", "GNC ABORT"),
-    "rearm":     (SC_CMD_MID, SC_START_RTS_CC, struct.pack("<HH", RTS_FDIR_REARM, 0),
+    "noop":      (db.GNC_APP_CMD_MID, db.GNC_APP_NOOP_CC, b"", "GNC NOOP"),
+    "reset":     (db.GNC_APP_CMD_MID, db.GNC_APP_RESET_COUNTERS_CC, b"", "GNC RESET_COUNTERS"),
+    "hold":      (db.GNC_APP_CMD_MID, db.GNC_APP_HOLD_CC, b"", "GNC HOLD"),
+    "go":        (db.GNC_APP_CMD_MID, db.GNC_APP_GO_CC, b"", "GNC GO"),
+    "abort":     (db.GNC_APP_CMD_MID, db.GNC_APP_ABORT_CC, b"", "GNC ABORT"),
+    "rearm":     (db.SC_CMD_MID, db.SC_START_RTS_CC, db.sc_rts_payload(db.RTS_FDIR_REARM),
                   "SC START_RTS 4 (re-arm LC FDIR actionpoints)"),
-    "trace-on":  (CFE_EVS_CMD_MID, EVS_ENABLE_APP_EVENT_TYPE_CC, _evs_app_type("GNC_APP", EVS_DEBUG_BIT),
+    "trace-on":  (db.CFE_EVS_CMD_MID, db.CFE_EVS_ENABLE_APP_EVENT_TYPE_CC,
+                  db.evs_app_type_payload("GNC_APP", db.CFE_EVS_DEBUG_BIT),
                   "EVS enable GNC_APP DEBUG events (per-cycle GNC # line)"),
-    "trace-off": (CFE_EVS_CMD_MID, EVS_DISABLE_APP_EVENT_TYPE_CC, _evs_app_type("GNC_APP", EVS_DEBUG_BIT),
-                  "EVS disable GNC_APP DEBUG events"),
-    "nav-reset": (NAV_CMD_MID, 2, b"", "NAV RESET_FILTER (re-initialise from the next LIDAR fix)"),
+    "trace-off": (db.CFE_EVS_CMD_MID, db.CFE_EVS_DISABLE_APP_EVENT_TYPE_CC,
+                  db.evs_app_type_payload("GNC_APP", db.CFE_EVS_DEBUG_BIT), "EVS disable GNC_APP DEBUG events"),
+    "nav-reset": (db.NAV_CMD_MID, db.NAV_RESET_FILTER_CC, b"", "NAV RESET_FILTER (re-initialise from the next LIDAR fix)"),
 }
 
 CI_LAB_HOST = "127.0.0.1"
 CI_LAB_PORT = 1234
-
-
-def build_ccsds_cmd(mid: int, fc: int, payload: bytes = b"") -> bytes:
-    pkt = bytearray(struct.pack(">HHHBB", mid, 0xC000, 1 + len(payload), fc & 0x7F, 0) + payload)
-    cksum = 0xFF
-    for b in pkt:
-        cksum ^= b
-    pkt[7] = cksum
-    return bytes(pkt)
 
 
 def send_cmd(name: str) -> None:
@@ -83,7 +59,7 @@ def send_cmd(name: str) -> None:
         sys.exit(1)
 
     mid, fc, payload, what = entry
-    pkt = build_ccsds_cmd(mid, fc, payload)
+    pkt = db.build_cmd(mid, fc, payload)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.sendto(pkt, (CI_LAB_HOST, CI_LAB_PORT))
 

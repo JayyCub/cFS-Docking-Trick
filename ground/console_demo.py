@@ -17,6 +17,7 @@ import threading
 import time
 
 import console_server as gc
+import mission_db as db
 
 DEMO_PORT = 8081
 LOOP_S = 30.0
@@ -138,11 +139,11 @@ def state_frame(frame, sim_time):
 
 
 def nav_hk(stage, cycle):
-    # status bits per stage of the loop (see gc.NAV_STATUS): converging on gyro,
+    # status bits per stage of the loop (see db.NAV_STATUS): converging on gyro,
     # star tracker, adding LIDAR pose, dropout, recovered
     status = [0x0B, 0x9F, 0x19F, 0x22, 0x19F][stage]
     return {
-        "nav_status": [name for bit, name in gc.NAV_STATUS.items() if status & bit],
+        "nav_status": [name for bit, name in db.NAV_STATUS.items() if status & bit],
         "nav_relnav": bool(status & 0x04),
         "nav_filter": bool(status & 0x08),
         "nav_att": bool(status & 0x01),
@@ -164,7 +165,7 @@ def lc_hk(stage):
     overspeed_failed = stage == 3
     tripped = stage == 4        # actionpoint goes PASSIVE after it fires
     fdir = []
-    for ap, label in gc.FDIR_APS.items():
+    for ap, label in db.FDIR_APS.items():
         is_overspeed = ap == 4
         fdir.append({
             "ap": ap,

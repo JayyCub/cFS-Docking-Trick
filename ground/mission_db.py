@@ -1,0 +1,370 @@
+"""
+RPOD mission command and telemetry database (ground side).
+
+The one place the ground segment defines what goes over the cFS link:
+
+  - message IDs and command function codes
+  - the CCSDS command builder and its checksum
+  - the command dictionary: every command the ground can send, with its
+    mnemonic, MID, function code, payload, description and hazard class
+  - telemetry packet layouts (struct formats, field names, total sizes)
+  - enumerations and bit tables: GNC phases and flags, NAV status bits,
+    LC states and results, the FDIR actionpoint labels, EVS event types
+
+Everything here mirrors a flight-software header or table; each block names
+its source. tests/ground/ parses those C files and fails if a value here has
+drifted, and the size asserts below mirror the CompileTimeAsserts in
+gnc_app_msg.h and nav_msg.h.
+
+Used by ground/console_server.py, ground/gnc_cmd.py and the tools/ scripts
+(which add ground/ to sys.path). Standard library only.
+"""
+
+import struct
+from dataclasses import dataclass, field
+
+# ---------------------------------------------------------------------------
+# CCSDS framing
+# ---------------------------------------------------------------------------
+
+CMD_HDR_LEN = 8     # primary header (6) + function code + checksum
+TLM_HDR_LEN = 16    # CFE_MSG_TelemetryHeader_t: primary (6) + time (6) + spare (4)
+
+CCSDS_SEQ_STANDALONE = 0xC000   # sequence flags 11 (unsegmented), count 0
+
+
+def checksum(pkt: bytes) -> int:
+    """cFE command checksum: the value for byte 7 that makes every byte of the
+    packet, header and payload, XOR to 0xFF. Byte 7 itself is ignored.
+
+    CI_LAB does not check it, but commands relayed by SC (the RTS tables in
+    fsw/rpod_defs/cpu1/tables/sc_rts00N.c) must carry a valid one."""
+    x = 0xFF
+    for i, b in enumerate(pkt):
+        if i != 7:
+            x ^= b
+    return x
+
+
+def build_cmd(mid: int, cc: int, payload: bytes = b"") -> bytes:
+    """A complete CCSDS command packet: big-endian primary header, function
+    code (7 bits), checksum, then the payload as the flight software reads it
+    (little-endian structs on this mission's native build)."""
+    pkt = struct.pack(">HHHBB", mid, CCSDS_SEQ_STANDALONE, CMD_HDR_LEN - 7 + len(payload), cc & 0x7F, 0) + payload
+    return pkt[:7] + bytes([checksum(pkt)]) + pkt[8:]
+
+
+def checksum_ok(pkt: bytes) -> bool:
+    x = 0
+    for b in pkt:
+        x ^= b
+    return x == 0xFF
+
+
+def packet_mid(data: bytes) -> int:
+    """StreamId (the cFS message ID) of a CCSDS packet, 0 if too short."""
+    if len(data) < 2:
+        return 0
+    return struct.unpack_from(">H", data, 0)[0]
+
+
+# ---------------------------------------------------------------------------
+# Message IDs. Default (non-EDS) cFS encoding on cpu1: command = 0x1800 | topic,
+# telemetry = 0x0800 | topic (fsw/rpod_defs/inc/global_core_api_base_msgid_values.h).
+# ---------------------------------------------------------------------------
+
+# Commands
+CFE_EVS_CMD_MID = 0x1801        # cfe_evs_topicids.h (topic 0x01)
+TO_LAB_CMD_MID = 0x1880         # to_lab_topicids.h (topic 0x80)
+GNC_APP_CMD_MID = 0x1893        # gnc_app_msgids.h
+SC_CMD_MID = 0x18A9             # sc_topicids.h (topic 0xA9)
+NAV_CMD_MID = 0x18D0            # nav_msgids.h
+
+# Telemetry
+CFE_EVS_LONG_EVENT_MID = 0x0808  # cfe_evs_topicids.h (topic 0x08)
+GNC_APP_HK_TLM_MID = 0x0893     # gnc_app_msgids.h
+GNC_APP_STATE_TLM_MID = 0x0895
+SIM_IO_HK_TLM_MID = 0x0896      # sim_io_msgids.h
+SIM_IO_THRUSTER_CMD_MID = 0x0898
+RCS_HK_TLM_MID = 0x0899         # rcs_msgids.h
+LC_HK_TLM_MID = 0x08A7          # lc_topicids.h (topic 0xA7)
+NAV_HK_TLM_MID = 0x08D0         # nav_msgids.h
+NAV_SOLUTION_MID = 0x08D1
+
+# ---------------------------------------------------------------------------
+# Command function codes and payloads
+# ---------------------------------------------------------------------------
+
+# gnc_app_msg.h
+GNC_APP_NOOP_CC = 0
+GNC_APP_RESET_COUNTERS_CC = 1
+GNC_APP_HOLD_CC = 2
+GNC_APP_GO_CC = 3
+GNC_APP_ABORT_CC = 4
+
+# nav_msg.h
+NAV_NOOP_CC = 0
+NAV_RESET_COUNTERS_CC = 1
+NAV_RESET_FILTER_CC = 2
+
+# sc_fcncodes.h; the RTS numbers are fsw/rpod_defs/cpu1/tables/sc_rts00N.c
+SC_START_RTS_CC = 4
+RTS_POWER_ON = 1        # boot: LC ACTIVE, fault-response RTSs enabled
+RTS_FDIR_ABORT = 2      # LC response: GNC ABORT
+RTS_FDIR_HOLD = 3       # LC response: GNC HOLD
+RTS_FDIR_REARM = 4      # operator: every LC actionpoint ACTIVE again
+
+# cfe_evs_fcncodes.h
+CFE_EVS_ENABLE_APP_EVENT_TYPE_CC = 5
+CFE_EVS_DISABLE_APP_EVENT_TYPE_CC = 6
+CFE_EVS_DEBUG_BIT = 0x01
+
+# to_lab_fcncodes.h
+TO_LAB_OUTPUT_ENABLE_CC = 6
+
+
+def sc_rts_payload(rts: int) -> bytes:
+    # SC_RtsCmd_Payload_t: RtsNum, Padding
+    return struct.pack("<HH", rts, 0)
+
+
+def evs_app_type_payload(app: str, bitmask: int) -> bytes:
+    # CFE_EVS_AppNameBitMaskCmd_Payload_t: AppName[20], BitMask, Spare
+    return struct.pack("<20sBB", app.encode("ascii"), bitmask, 0)
+
+
+def to_enable_payload(dest_ip: str) -> bytes:
+    """TO_LAB_EnableOutput_Payload_t: dest_IP[16], a NUL-terminated IPv4
+    literal. TO_LAB cannot resolve host names, so resolve before calling."""
+    enc = dest_ip.encode("ascii")
+    return enc[:15] + b"\x00" * (16 - min(len(enc), 15))
+
+
+# ---------------------------------------------------------------------------
+# Command dictionary
+# ---------------------------------------------------------------------------
+
+# Hazard classes, in the sense of a flight rule: how much thought sending it needs.
+ROUTINE = "routine"     # no effect on the vehicle's motion (no-op, counters, telemetry, tracing)
+CAUTION = "caution"     # changes what the vehicle or its fault protection will do
+CRITICAL = "critical"   # starts or stops vehicle motion toward the target
+
+
+@dataclass(frozen=True)
+class Command:
+    mnemonic: str               # dictionary name, e.g. GNC_GO
+    mid: int
+    cc: int
+    description: str
+    hazard: str
+    target: str                 # the app that executes it (and counts it in its HK)
+    aliases: tuple = ()         # other accepted names: CLI verbs, console names
+    payload: bytes = b""
+    # for commands whose payload depends on an argument (TO_LAB's destination
+    # address): a function of that argument returning the payload bytes
+    payload_fn: object = field(default=None, compare=False)
+
+    def build(self, arg=None) -> bytes:
+        payload = self.payload_fn(arg) if self.payload_fn is not None else self.payload
+        return build_cmd(self.mid, self.cc, payload)
+
+    @property
+    def names(self):
+        return (self.mnemonic,) + self.aliases
+
+
+COMMANDS = (
+    Command("GNC_NOOP", GNC_APP_CMD_MID, GNC_APP_NOOP_CC,
+            "GNC no-op: confirms the command path; bumps GNC's command counter", ROUTINE, "GNC_APP",
+            aliases=("noop", "gnc_noop")),
+    Command("GNC_RESET_COUNTERS", GNC_APP_CMD_MID, GNC_APP_RESET_COUNTERS_CC,
+            "Zero GNC's command, error and SIM_STATE counters", ROUTINE, "GNC_APP",
+            aliases=("reset", "gnc_reset")),
+    Command("GNC_HOLD", GNC_APP_CMD_MID, GNC_APP_HOLD_CC,
+            "Stop closing and station-keep where the vehicle is; await GO", CAUTION, "GNC_APP",
+            aliases=("hold", "gnc_hold")),
+    Command("GNC_GO", GNC_APP_CMD_MID, GNC_APP_GO_CC,
+            "Start or resume guidance: releases HOLD, MANUAL, a hold point or the ABORT latch", CRITICAL,
+            "GNC_APP", aliases=("go", "gnc_go")),
+    Command("GNC_ABORT", GNC_APP_CMD_MID, GNC_APP_ABORT_CC,
+            "Collision avoidance: retreat burn (DEPART) until the free drift is passively safe, "
+            "then IDLE; latched until GO", CRITICAL, "GNC_APP", aliases=("abort", "gnc_abort")),
+    Command("SC_START_RTS_FDIR_REARM", SC_CMD_MID, SC_START_RTS_CC,
+            "SC START_RTS 4: set every LC FDIR actionpoint ACTIVE again after a response fired", CAUTION,
+            "SC", aliases=("rearm", "fdir_rearm"), payload=sc_rts_payload(RTS_FDIR_REARM)),
+    Command("NAV_RESET_FILTER", NAV_CMD_MID, NAV_RESET_FILTER_CC,
+            "Drop NAV's translation filter; it re-initialises on the next LIDAR fix", CAUTION, "NAV",
+            aliases=("nav-reset", "nav_reset")),
+    Command("EVS_GNC_DEBUG_ON", CFE_EVS_CMD_MID, CFE_EVS_ENABLE_APP_EVENT_TYPE_CC,
+            "EVS: enable GNC_APP DEBUG events (the per-cycle GNC # trace line)", ROUTINE, "CFE_EVS",
+            aliases=("trace-on", "trace_on"), payload=evs_app_type_payload("GNC_APP", CFE_EVS_DEBUG_BIT)),
+    Command("EVS_GNC_DEBUG_OFF", CFE_EVS_CMD_MID, CFE_EVS_DISABLE_APP_EVENT_TYPE_CC,
+            "EVS: disable GNC_APP DEBUG events", ROUTINE, "CFE_EVS",
+            aliases=("trace-off", "trace_off"), payload=evs_app_type_payload("GNC_APP", CFE_EVS_DEBUG_BIT)),
+    Command("TO_ENABLE_OUTPUT", TO_LAB_CMD_MID, TO_LAB_OUTPUT_ENABLE_CC,
+            "TO_LAB: start downlinking telemetry to the given IPv4 address", ROUTINE, "TO_LAB",
+            aliases=("tlm-enable", "to_enable"), payload_fn=to_enable_payload),
+)
+
+_BY_NAME = {name.lower(): c for c in COMMANDS for name in c.names}
+
+
+def command(name: str):
+    """Look a command up by mnemonic or alias (case-insensitive); None if unknown."""
+    return _BY_NAME.get(str(name).lower())
+
+
+# ---------------------------------------------------------------------------
+# Telemetry packets
+# ---------------------------------------------------------------------------
+
+class TlmPacket:
+    """A fixed-layout telemetry packet: the little-endian payload after the
+    16-byte telemetry header, with one field name per unpacked value."""
+
+    def __init__(self, name, mid, fmt, fields, total_size=None):
+        self.name = name
+        self.mid = mid
+        self.struct = struct.Struct(fmt)
+        self.fields = tuple(fields)
+        n_values = len(self.struct.unpack(bytes(self.struct.size)))
+        assert n_values == len(self.fields), f"{name}: {n_values} values, {len(self.fields)} names"
+        if total_size is not None:
+            assert TLM_HDR_LEN + self.struct.size == total_size, f"{name}: layout changed"
+
+    @property
+    def size(self):
+        """Whole packet, header included."""
+        return TLM_HDR_LEN + self.struct.size
+
+    def unpack(self, pkt: bytes):
+        """Values (a tuple) from a whole packet, or None if it is too short."""
+        if len(pkt) < self.size:
+            return None
+        return self.struct.unpack_from(pkt, TLM_HDR_LEN)
+
+    def decode(self, pkt: bytes):
+        """{field: value} from a whole packet, or None if it is too short."""
+        values = self.unpack(pkt)
+        return None if values is None else dict(zip(self.fields, values))
+
+
+# GNC_APP_HkTlm_t (gnc_app_msg.h), 1 Hz
+GNC_HK = TlmPacket(
+    "GNC_HK", GNC_APP_HK_TLM_MID, "<IIIIBBHI",
+    ["cmd_count", "cmd_err_count", "cycle_count", "sim_state_count", "phase", "flags", "spare",
+     "tlm_stale_sec"],
+    total_size=40)
+
+# GNC_APP_StateTlm_t (gnc_app_msg.h), one per lock-step cycle
+GNC_STATE = TlmPacket(
+    "GNC_STATE", GNC_APP_STATE_TLM_MID, "<dIBBHHH23fHH3f",
+    ["sim_time", "seq", "phase", "flags", "under_delivery_streak", "settle_counter", "spare",
+     "range_m", "closing_ms", "lateral_m", "lat_x_m", "lat_y_m",
+     "pitch_err_deg", "yaw_err_deg", "roll_err_deg",
+     "angvel_x", "angvel_y", "angvel_z",
+     "relpos_x", "relpos_y", "relpos_z",
+     "relvel_x", "relvel_y", "relvel_z",
+     "px_ns", "py_ns", "pz_ns", "lx_nms", "ly_nms", "lz_nms",
+     "overspeed_streak", "corridor_streak", "drift_safe_range_m", "cam_dv_ms", "spare2"],
+    total_size=144)
+
+# NAV_HkTlm_t (nav_msg.h), 1 Hz
+NAV_HK = TlmPacket(
+    "NAV_HK", NAV_HK_TLM_MID, "<9I4f3f3fI",
+    ["cmd_count", "cmd_err_count", "cycle_count", "rps_accepted", "rps_rejected",
+     "rps_unavailable", "filter_inits", "sensor_rejects", "status", "last_innov_sigma",
+     "pos_sigma_m", "vel_sigma_ms", "att_sigma_rad", "gyro_bias_x", "gyro_bias_y", "gyro_bias_z",
+     "accel_bias_x", "accel_bias_y", "accel_bias_z", "att_rejected"],
+    total_size=96)
+
+# NAV_SolutionMsg_t (nav_msg.h), one per cycle; recorded by DS, not downlinked
+NAV_SOLUTION = TlmPacket(
+    "NAV_SOLUTION", NAV_SOLUTION_MID, "<dIfIHH4f3f3f3f3f3f3f3f3f2ff4ff",
+    ["sim_time", "seq", "cycle_dt", "status", "consec_rps_rejects", "spare", "q_x", "q_y", "q_z", "q_w",
+     "rate_x", "rate_y", "rate_z", "atterr_x_rad", "atterr_y_rad", "atterr_z_rad",
+     "cm_pos_x", "cm_pos_y", "cm_pos_z", "cm_vel_x", "cm_vel_y", "cm_vel_z",
+     "port_pos_x", "port_pos_y", "port_pos_z", "port_vel_x", "port_vel_y", "port_vel_z",
+     "range_m", "closing_ms", "lateral_m", "dv_x", "dv_y", "dv_z", "pos_sigma_m", "vel_sigma_ms",
+     "att_sigma_rad", "dock_q_x", "dock_q_y", "dock_q_z", "dock_q_w", "spare2"],
+    total_size=184)
+
+# SIM_IO_ThrusterCmdMsg_t (sim_io_msg.h): Seq, Spare, SIMLINK_ThrusterCmd_t, achieved impulse
+N_THRUSTERS = 16    # SIMLINK_NUM_THRUSTERS (simlink_icd.h)
+THRUSTER_CMD = TlmPacket(
+    "THRUSTER_CMD", SIM_IO_THRUSTER_CMD_MID, f"<IIIi{N_THRUSTERS}f3f3f",
+    ["seq", "spare", "num_thrusters", "gnc_phase"]
+    + [f"on_T{i:02d}" for i in range(N_THRUSTERS)]
+    + ["ach_px_ns", "ach_py_ns", "ach_pz_ns", "ach_lx_nms", "ach_ly_nms", "ach_lz_nms"],
+    total_size=120)
+
+# CFE_EVS_LongEventTlm_t: AppName[20] EventID EventType SpacecraftID ProcessorID Message[122]
+EVS_LONG = TlmPacket(
+    "EVS_LONG", CFE_EVS_LONG_EVENT_MID, "<20sHHII122s",
+    ["app_name", "event_id", "event_type", "spacecraft_id", "processor_id", "message"],
+    total_size=170)
+
+# LC_HkTlm_t (lc_msgdefs.h / lc_msgstruct.h): CmdCount CmdErrCount CurrentLCState
+# Pad8, WPResults[44] (2 bits per WP), APResults[88] (4 bits per AP), counters.
+# 44 and 88 bytes follow from LC_MAX_WATCHPOINTS = LC_MAX_ACTIONPOINTS = 176.
+LC_WP_RESULT_BYTES = 44
+LC_AP_RESULT_BYTES = 88
+LC_OFF_STATE = TLM_HDR_LEN + 2
+LC_OFF_APRESULTS = TLM_HDR_LEN + 4 + LC_WP_RESULT_BYTES
+
+PACKETS = (GNC_HK, GNC_STATE, NAV_HK, NAV_SOLUTION, THRUSTER_CMD, EVS_LONG)
+PACKETS_BY_MID = {p.mid: p for p in PACKETS}
+
+# ---------------------------------------------------------------------------
+# Enumerations and bit tables
+# ---------------------------------------------------------------------------
+
+# GNC_APP_PHASE_* (gnc_app_msg.h)
+PHASES = {0: "IDLE", 1: "CORRECT", 2: "APPROACH", 3: "DOCKED", 4: "HOLD", 5: "MANUAL", 6: "DEPART"}
+
+# GNC_APP_FLAG_* (gnc_app_msg.h)
+GNC_FLAGS = {
+    0x01: "ABORT_LATCH",
+    0x02: "HOLDPT1_ARMED",
+    0x04: "HOLDPT2_ARMED",
+    0x08: "IN_CORRIDOR",
+    0x10: "CONTACT",
+    0x20: "BAD_CTRL",
+    0x40: "LINK_UP",
+    0x80: "NAV_INVALID",
+}
+
+# NAV_STATUS_* (nav_status.h)
+NAV_STATUS = {
+    0x01: "ATT",
+    0x02: "RATE",
+    0x04: "RELNAV",
+    0x08: "FILTER",
+    0x10: "LIDAR_USED",
+    0x20: "LIDAR_REJ",
+    0x40: "DV",
+    0x80: "ST",
+    0x100: "POSE",
+    0x200: "ATT_REJ",
+}
+
+
+def bit_names(value: int, table: dict):
+    """Names of the bits set in value, in table order."""
+    return [name for bit, name in table.items() if value & bit]
+
+
+# LC application state and the packed HK result codes (lc_msgdefs.h)
+LC_STATES = {1: "ACTIVE", 2: "PASSIVE", 3: "DISABLED"}
+LC_AP_STATES = {0: "UNUSED", 1: "ACTIVE", 2: "PASSIVE", 3: "DISABLED"}
+LC_AP_RESULTS = {0: "PASS", 1: "FAIL", 2: "ERROR", 3: "STALE"}
+
+# The mission's FDIR actionpoints, "condition -> response" (lc_def_adt.c AP 0-5)
+FDIR_APS = {0: "Link loss -> ABORT", 1: "Axial anomaly -> HOLD",
+            2: "NAV lost on approach -> ABORT", 3: "LIDAR rejects -> HOLD",
+            4: "Approach overspeed -> HOLD", 5: "Out of corridor -> ABORT"}
+
+# CFE_EVS_EventType (cfe_evs_extern_typedefs.h): short names for the console
+# log, full names for the recorder decode
+EVS_TYPES_SHORT = {1: "DBG", 2: "INF", 3: "ERR", 4: "CRIT"}
+EVS_TYPES = {1: "DEBUG", 2: "INFO", 3: "ERROR", 4: "CRIT"}

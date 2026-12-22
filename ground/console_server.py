@@ -7,13 +7,12 @@ import csv
 import json
 import queue
 import socket
-import struct
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+import mission_db as db
 import viewer_bridge
 
 # ---------------------------------------------------------------------------
@@ -26,110 +25,12 @@ HTTP_PORT = 8080
 CI_HOST = "localhost"
 CI_PORT = 1234
 
-TO_LAB_CMD_MID = 0x1880
-TO_LAB_ENABLE_CC = 6
-
-GNC_CMD_MID = 0x1893
-GNC_NOOP_CC = 0x00
-GNC_RESET_CC = 0x01
-GNC_HOLD_CC = 0x02
-GNC_GO_CC = 0x03
-GNC_ABORT_CC = 0x04
-
-SC_CMD_MID = 0x18A9
-SC_START_RTS_CC = 4
-RTS_FDIR_REARM = 4          # fsw/rpod_defs/cpu1/tables/sc_rts004.c
-
-GNC_HK_MID = 0x0893
-GNC_STATE_MID = 0x0895
-LC_HK_MID = 0x08A7
-NAV_HK_MID = 0x08D0
-EVS_LONG_MID = 0x0808
-
-# ---------------------------------------------------------------------------
-# Packet layouts (little-endian payloads after the 16-byte CCSDS tlm header)
-# Mirror fsw/apps/gnc_app/fsw/inc/gnc_app_msg.h — its CompileTimeAsserts pin the
-# sizes these formats assume.
-# ---------------------------------------------------------------------------
-
-TLM_HDR_LEN = 16
-
-# GNC_APP_HkTlm_t: CmdCount CmdErrCount CycleCount SimStateCount Phase Flags Spare TlmStaleSec
-GNC_HK = struct.Struct("<IIIIBBHI")
-# GNC_APP_StateTlm_t: SimTime Seq Phase Flags UnderDeliveryStreak SettleCounter Spare + 23 floats
-GNC_STATE = struct.Struct("<dIBBHHH23fHH3f")
-assert TLM_HDR_LEN + GNC_HK.size == 40 and TLM_HDR_LEN + GNC_STATE.size == 144
-
-GNC_STATE_FIELDS = (
-    ["sim_time", "seq", "phase", "flags", "under_delivery_streak", "settle_counter", "spare",
-     "range_m", "closing_ms", "lateral_m", "lat_x_m", "lat_y_m",
-     "pitch_err_deg", "yaw_err_deg", "roll_err_deg",
-     "angvel_x", "angvel_y", "angvel_z",
-     "relpos_x", "relpos_y", "relpos_z",
-     "relvel_x", "relvel_y", "relvel_z",
-     "px_ns", "py_ns", "pz_ns", "lx_nms", "ly_nms", "lz_nms",
-     "overspeed_streak", "corridor_streak", "drift_safe_range_m", "cam_dv_ms", "spare2"]
-)
-
-GNC_FLAGS = {
-    0x01: "ABORT_LATCH",
-    0x02: "HOLDPT1_ARMED",
-    0x04: "HOLDPT2_ARMED",
-    0x08: "IN_CORRIDOR",
-    0x10: "CONTACT",
-    0x20: "BAD_CTRL",
-    0x40: "LINK_UP",
-    0x80: "NAV_INVALID",
-}
-
-# NAV_HkTlm_t (nav_msg.h): CmdCount CmdErrCount CycleCount RpsAccepted RpsRejected
-# RpsUnavailable FilterInits SensorRejects Status LastInnovSigma PosSigma_m VelSigma_ms
-# AttSigma_rad GyroBias_rads[3] AccelBias_mss[3] AttRejected
-NAV_HK = struct.Struct("<9I4f3f3fI")
-assert TLM_HDR_LEN + NAV_HK.size == 96
-NAV_STATUS = {  # nav_status.h
-    0x01: "ATT",
-    0x02: "RATE",
-    0x04: "RELNAV",
-    0x08: "FILTER",
-    0x10: "LIDAR_USED",
-    0x20: "LIDAR_REJ",
-    0x40: "DV",
-    0x80: "ST",
-    0x100: "POSE",
-    0x200: "ATT_REJ",
-}
-
-# LC_HkTlm_t: CmdCount CmdErrCount CurrentLCState Pad8, WPResults[44], APResults[88]
-LC_OFF_STATE = TLM_HDR_LEN + 2
-LC_OFF_APRESULTS = TLM_HDR_LEN + 4 + 44
-LC_STATES = {1: "ACTIVE", 2: "PASSIVE", 3: "DISABLED"}
-LC_AP_STATES = {0: "UNUSED", 1: "ACTIVE", 2: "PASSIVE", 3: "DISABLED"}
-LC_AP_RESULTS = {0: "PASS", 1: "FAIL", 2: "ERROR", 3: "STALE"}
-FDIR_APS = {0: "Link loss -> ABORT", 1: "Axial anomaly -> HOLD",  # lc_def_adt.c
-            2: "NAV lost on approach -> ABORT", 3: "LIDAR rejects -> HOLD",
-            4: "Approach overspeed -> HOLD", 5: "Out of corridor -> ABORT"}
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RUN_LOG_DIR = REPO_ROOT / "run_logs"
 
 # CFE_EVS_LongEventTlm_t after the 16-byte tlm header: AppName[20], EventID,
 # EventType (native little-endian uint16s), SpacecraftID, ProcessorID, Message[122]
-EVS_OFF_APPNAME = TLM_HDR_LEN
-EVS_OFF_EVENTID = TLM_HDR_LEN + 20
-EVS_OFF_EVTTYPE = TLM_HDR_LEN + 22
-EVS_OFF_MESSAGE = TLM_HDR_LEN + 32
-EVS_LONG_MIN_LEN = EVS_OFF_MESSAGE + 122
-
-PHASE_NAMES = {
-    0: "IDLE",
-    1: "CORRECT",
-    2: "APPROACH",
-    3: "DOCKED",
-    4: "HOLD",
-    5: "MANUAL",
-    6: "DEPART",
-}
+EVS_LONG_MIN_LEN = db.EVS_LONG.size
 
 # ---------------------------------------------------------------------------
 # Shared state
@@ -160,140 +61,74 @@ _gnc_state = {
 _gnc_lock = threading.Lock()
 
 # ---------------------------------------------------------------------------
-# CCSDS helpers
-# ---------------------------------------------------------------------------
-
-def _mid(data: bytes) -> int:
-    if len(data) < 2:
-        return 0
-    return struct.unpack_from(">H", data, 0)[0]
-
-
-def _checksum(mid: int, cc: int, length_word: int) -> int:
-    xor_rest = (
-        ((mid >> 8) & 0xFF)
-        ^ (mid & 0xFF)
-        ^ 0xC0
-        ^ 0x00
-        ^ ((length_word >> 8) & 0xFF)
-        ^ (length_word & 0xFF)
-        ^ (cc & 0xFF)
-    )
-    return (0xFF ^ xor_rest) & 0xFF
-
-
-def _build_cmd_header(mid: int, cc: int, total_len: int) -> bytes:
-    length_word = total_len - 7
-    cksum = _checksum(mid, cc, length_word)
-
-    return struct.pack(
-        ">HHHBB",
-        mid,
-        0xC000,
-        length_word,
-        cc,
-        cksum,
-    )
-
-
-def _build_no_payload_cmd(mid: int, cc: int) -> bytes:
-    return _build_cmd_header(mid, cc, 8)
-
-
-def _payload_checksum(pkt: bytes) -> int:
-    """Checksum over the whole packet (header + payload), checksum byte taken as 0."""
-    x = 0xFF
-    for i, b in enumerate(pkt):
-        if i != 7:
-            x ^= b
-    return x
-
-
-def _build_to_enable_cmd(dest_ip: str) -> bytes:
-    total_len = 24
-
-    hdr = _build_cmd_header(
-        TO_LAB_CMD_MID,
-        TO_LAB_ENABLE_CC,
-        total_len,
-    )
-
-    enc = dest_ip.encode("ascii")
-    ip_bytes = enc[:15] + b"\x00" * (16 - min(len(enc), 15))
-
-    # The checksum covers the whole packet, payload included, like every other
-    # command this console sends.
-    pkt = hdr + ip_bytes
-    return pkt[:7] + bytes([_payload_checksum(pkt)]) + pkt[8:]
-
-# ---------------------------------------------------------------------------
 # Telemetry decoding
 # ---------------------------------------------------------------------------
 
 def _flag_names(flags: int):
-    return [name for bit, name in GNC_FLAGS.items() if flags & bit]
+    return db.bit_names(flags, db.GNC_FLAGS)
+
+
+def _phase_name(phase: int):
+    return db.PHASES.get(phase, f"UNK({phase})")
 
 
 def _decode_gnc_hk(data: bytes):
-    if len(data) < TLM_HDR_LEN + GNC_HK.size:
+    hk = db.GNC_HK.decode(data)
+    if hk is None:
         return None
 
-    cmd_cnt, cmd_err, cycles, sim_states, phase, flags, _, stale = GNC_HK.unpack_from(data, TLM_HDR_LEN)
-
     return {
-        "phase": PHASE_NAMES.get(phase, f"UNK({phase})"),
-        "wakeup": cycles,
-        "cmd_cnt": cmd_cnt,
-        "cmd_err": cmd_err,
-        "udp_pkts": sim_states,
-        "flags": _flag_names(flags),
-        "stale_sec": stale,
+        "phase": _phase_name(hk["phase"]),
+        "wakeup": hk["cycle_count"],
+        "cmd_cnt": hk["cmd_count"],
+        "cmd_err": hk["cmd_err_count"],
+        "udp_pkts": hk["sim_state_count"],
+        "flags": _flag_names(hk["flags"]),
+        "stale_sec": hk["tlm_stale_sec"],
     }
 
 
 def _decode_gnc_state(data: bytes):
-    if len(data) < TLM_HDR_LEN + GNC_STATE.size:
-        return None
-    return dict(zip(GNC_STATE_FIELDS, GNC_STATE.unpack_from(data, TLM_HDR_LEN)))
+    return db.GNC_STATE.decode(data)
 
 
 def _decode_lc_hk(data: bytes):
-    if len(data) < LC_OFF_APRESULTS + 1:
+    if len(data) < db.LC_OFF_APRESULTS + 1:
         return None
     fdir = []
-    for ap, label in FDIR_APS.items():
-        byte = data[LC_OFF_APRESULTS + ap // 2]
+    for ap, label in db.FDIR_APS.items():
+        byte = data[db.LC_OFF_APRESULTS + ap // 2]
         shift = 0 if ap % 2 == 0 else 4           # even AP in the low nibble
         fdir.append({
             "ap": ap,
             "label": label,
-            "state": LC_AP_STATES[(byte >> (shift + 2)) & 0x3],
-            "result": LC_AP_RESULTS[(byte >> shift) & 0x3],
+            "state": db.LC_AP_STATES[(byte >> (shift + 2)) & 0x3],
+            "result": db.LC_AP_RESULTS[(byte >> shift) & 0x3],
         })
-    return {"lc_state": LC_STATES.get(data[LC_OFF_STATE], "?"), "fdir": fdir}
+    return {"lc_state": db.LC_STATES.get(data[db.LC_OFF_STATE], "?"), "fdir": fdir}
 
 
 def _decode_nav_hk(data: bytes):
-    if len(data) < TLM_HDR_LEN + NAV_HK.size:
+    nav = db.NAV_HK.decode(data)
+    if nav is None:
         return None
-    (_, _, _, rps_ok, rps_rej, rps_none, inits, sens_rej, status,
-     innov, pos_sig, vel_sig, att_sig, gbx, gby, gbz, abx, aby, abz, att_rej) = NAV_HK.unpack_from(data, TLM_HDR_LEN)
+    status = nav["status"]
     return {
-        "nav_status": [name for bit, name in NAV_STATUS.items() if status & bit],
+        "nav_status": db.bit_names(status, db.NAV_STATUS),
         "nav_relnav": bool(status & 0x04),
         "nav_filter": bool(status & 0x08),
         "nav_att": bool(status & 0x01),
         "nav_st": bool(status & 0x80),
-        "nav_rps": [rps_ok, rps_rej, rps_none],
-        "nav_inits": inits,
-        "nav_sensor_rej": sens_rej,
-        "nav_innov": innov,
-        "nav_sigma": [pos_sig, vel_sig],
-        "nav_att_sigma": att_sig,
-        "nav_att_rej": att_rej,
+        "nav_rps": [nav["rps_accepted"], nav["rps_rejected"], nav["rps_unavailable"]],
+        "nav_inits": nav["filter_inits"],
+        "nav_sensor_rej": nav["sensor_rejects"],
+        "nav_innov": nav["last_innov_sigma"],
+        "nav_sigma": [nav["pos_sigma_m"], nav["vel_sigma_ms"]],
+        "nav_att_sigma": nav["att_sigma_rad"],
+        "nav_att_rej": nav["att_rejected"],
         "nav_pose": bool(status & 0x100),
-        "nav_gyro_bias": [gbx, gby, gbz],
-        "nav_accel_bias": [abx, aby, abz],
+        "nav_gyro_bias": [nav["gyro_bias_x"], nav["gyro_bias_y"], nav["gyro_bias_z"]],
+        "nav_accel_bias": [nav["accel_bias_x"], nav["accel_bias_y"], nav["accel_bias_z"]],
     }
 
 
@@ -310,7 +145,7 @@ class StateRecorder:
             RUN_LOG_DIR.mkdir(exist_ok=True)
             path = RUN_LOG_DIR / f"gnc_state_{time.strftime('%Y%m%d_%H%M%S')}.csv"
             self._file = open(path, "w", newline="")
-            self._writer = csv.DictWriter(self._file, fieldnames=["rx_time"] + GNC_STATE_FIELDS)
+            self._writer = csv.DictWriter(self._file, fieldnames=["rx_time"] + list(db.GNC_STATE.fields))
             self._writer.writeheader()
             print(f"[LOG] GNC STATE -> {path}")
         self._writer.writerow({"rx_time": f"{time.time():.3f}", **row})
@@ -321,29 +156,18 @@ _recorder = StateRecorder()
 
 
 def _decode_evs_long(data: bytes):
-    if len(data) < EVS_LONG_MIN_LEN:
+    evs = db.EVS_LONG.decode(data)
+    if evs is None:
         return None
 
-    app_raw = data[EVS_OFF_APPNAME : EVS_OFF_APPNAME + 20]
-    app_name = app_raw.rstrip(b"\x00").decode("utf-8", errors="replace")
-
-    evt_id, = struct.unpack_from("<H", data, EVS_OFF_EVENTID)
-    evt_type, = struct.unpack_from("<H", data, EVS_OFF_EVTTYPE)
-
-    msg_raw = data[EVS_OFF_MESSAGE : EVS_OFF_MESSAGE + 122]
-    message = msg_raw.rstrip(b"\x00").decode("utf-8", errors="replace")
-
-    type_str = {
-        1: "DBG",
-        2: "INF",
-        3: "ERR",
-        4: "CRIT",
-    }.get(evt_type, f"T{evt_type}")
+    app_name = evs["app_name"].rstrip(b"\x00").decode("utf-8", errors="replace")
+    message = evs["message"].rstrip(b"\x00").decode("utf-8", errors="replace")
+    evt_type = evs["event_type"]
 
     return {
         "app": app_name,
-        "id": evt_id,
-        "type": type_str,
+        "id": evs["event_id"],
+        "type": db.EVS_TYPES_SHORT.get(evt_type, f"T{evt_type}"),
         "msg": message,
     }
 
@@ -396,7 +220,7 @@ def udp_recv_thread():
         if len(data) < 6:
             continue
 
-        mid = _mid(data)
+        mid = db.packet_mid(data)
 
         if mid not in _seen_mids:
             _seen_mids.add(mid)
@@ -406,7 +230,7 @@ def udp_recv_thread():
                 f"(len={len(data)})"
             )
 
-        if mid == GNC_HK_MID:
+        if mid == db.GNC_APP_HK_TLM_MID:
             decoded = _decode_gnc_hk(data)
 
             if decoded:
@@ -417,13 +241,13 @@ def udp_recv_thread():
 
                 _broadcast("gnc", decoded)
 
-        elif mid == GNC_STATE_MID:
+        elif mid == db.GNC_APP_STATE_TLM_MID:
             st = _decode_gnc_state(data)
 
             if st:
                 _recorder.write(st)
                 decoded = {
-                    "phase": PHASE_NAMES.get(st["phase"], f"UNK({st['phase']})"),
+                    "phase": _phase_name(st["phase"]),
                     "flags": _flag_names(st["flags"]),
                     "range_m": st["range_m"],
                     "closing_ms": st["closing_ms"],
@@ -446,7 +270,7 @@ def udp_recv_thread():
 
                 _broadcast("gnc", decoded)
 
-        elif mid == LC_HK_MID:
+        elif mid == db.LC_HK_TLM_MID:
             decoded = _decode_lc_hk(data)
 
             if decoded:
@@ -455,7 +279,7 @@ def udp_recv_thread():
 
                 _broadcast("gnc", decoded)
 
-        elif mid == NAV_HK_MID:
+        elif mid == db.NAV_HK_TLM_MID:
             decoded = _decode_nav_hk(data)
 
             if decoded:
@@ -464,7 +288,7 @@ def udp_recv_thread():
 
                 _broadcast("gnc", decoded)
 
-        elif mid == EVS_LONG_MID:
+        elif mid == db.CFE_EVS_LONG_EVENT_MID:
             decoded = _decode_evs_long(data)
 
             if decoded:
@@ -477,9 +301,8 @@ def udp_recv_thread():
 
 _cmd_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
-def send_cmd(mid: int, cc: int, payload: bytes = b""):
-    pkt = _build_cmd_header(mid, cc, 8 + len(payload)) + payload
-    pkt = pkt[:7] + bytes([_payload_checksum(pkt)]) + pkt[8:]
+def send_cmd(name: str):
+    pkt = db.command(name).build()
 
     try:
         _cmd_sock.sendto(pkt, (CI_HOST, CI_PORT))
@@ -508,7 +331,7 @@ def send_to_enable(dest_ip: str | None = None) -> None:
     except socket.gaierror as e:
         print(f"[CMD] WARNING: could not resolve {dest_ip!r}: {e} — sending as-is")
 
-    pkt = _build_to_enable_cmd(dest_ip)
+    pkt = db.command("to_enable").build(dest_ip)
 
     try:
         _cmd_sock.sendto(pkt, (CI_HOST, CI_PORT))
@@ -528,15 +351,8 @@ def send_to_enable(dest_ip: str | None = None) -> None:
 CONSOLE_DIR = Path(__file__).resolve().parent / "web" / "console"
 CONSOLE_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
-_CMD_MAP = {
-    "gnc_noop": (GNC_CMD_MID, GNC_NOOP_CC),
-    "gnc_reset": (GNC_CMD_MID, GNC_RESET_CC),
-    "gnc_hold": (GNC_CMD_MID, GNC_HOLD_CC),
-    "gnc_go": (GNC_CMD_MID, GNC_GO_CC),
-    "gnc_abort": (GNC_CMD_MID, GNC_ABORT_CC),
-    # SC START_RTS 4: set every LC actionpoint ACTIVE again after an FDIR response
-    "fdir_rearm": (SC_CMD_MID, SC_START_RTS_CC, struct.pack("<HH", RTS_FDIR_REARM, 0)),
-}
+# The console's command names (all aliases in the mission database)
+_CONSOLE_CMDS = ("gnc_noop", "gnc_reset", "gnc_hold", "gnc_go", "gnc_abort", "fdir_rearm")
 
 class ConsoleHandler(BaseHTTPRequestHandler):
 
@@ -583,8 +399,8 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 send_to_enable()
                 self._json({"status": "OK"})
 
-            elif cmd in _CMD_MAP:
-                result = send_cmd(*_CMD_MAP[cmd])
+            elif cmd in _CONSOLE_CMDS:
+                result = send_cmd(cmd)
                 self._json({"status": result})
 
             else:
