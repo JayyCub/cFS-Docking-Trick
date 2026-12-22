@@ -225,6 +225,83 @@ class StateRecorder:
 _recorder = StateRecorder()
 
 
+# Subsystem housekeeping: each becomes one object in the console state,
+# keyed by app, replaced whole by every packet.
+
+def _bits(value: int, numbers) -> list:
+    """The numbers whose bit (number - first) is set."""
+    numbers = list(numbers)
+    return [n for i, n in enumerate(numbers) if value >> i & 1]
+
+
+def _decode_sim_io_hk(data: bytes):
+    hk = db.SIM_IO_HK.decode(data)
+    return None if hk is None else {"sim_io": hk}
+
+
+def _decode_rcs_hk(data: bytes):
+    hk = db.RCS_HK.decode(data)
+    if hk is None:
+        return None
+    hk.pop("spare")
+    hk["fired"] = _bits(hk["last_fired_mask"], range(db.N_THRUSTERS))
+    return {"rcs": hk}
+
+
+def _decode_sc_hk(data: bytes):
+    hk = db.SC_HK.decode(data)
+    if hk is None:
+        return None
+    rts = range(1, db.SC_NUMBER_OF_RTS + 1)
+    return {"sc": {
+        "cmd_count": hk["cmd_ctr"], "cmd_err_count": hk["cmd_err_ctr"],
+        "num_rts_active": hk["num_rts_active"],
+        "rts_started": hk["rts_active_ctr"], "rts_start_errs": hk["rts_active_err_ctr"],
+        "rts_cmds": hk["rts_cmd_ctr"], "rts_cmd_errs": hk["rts_cmd_err_ctr"],
+        "last_rts_err": [hk["last_rts_err_seq"], hk["last_rts_err_cmd"]],
+        "rts_executing": _bits(hk["rts_executing_bits"], rts),
+        "rts_disabled": _bits(hk["rts_disabled_bits"], rts),
+    }}
+
+
+def _decode_hs_hk(data: bytes):
+    hk = db.HS_HK.decode(data)
+    if hk is None:
+        return None
+    pct = lambda v: None if v == db.HS_UTIL_UNAVAILABLE else v / 100.0   # noqa: E731
+    return {"hs": {
+        "cmd_count": hk["cmd_count"], "cmd_err_count": hk["cmd_err_count"],
+        "monitors": {"apps": hk["app_mon_state"], "events": hk["event_mon_state"],
+                     "aliveness": hk["aliveness_state"], "cpu_hog": hk["cpu_hog_state"]},
+        "resets": [hk["resets_performed"], hk["max_resets"]],
+        "apps": {name: bool(hk["app_mon_enables"] >> bit & 1) for bit, name in db.HS_MONITORED_APPS.items()},
+        "msg_actions": hk["msg_act_exec"],
+        "cpu_avg_pct": pct(hk["util_cpu_avg"]), "cpu_peak_pct": pct(hk["util_cpu_peak"]),
+    }}
+
+
+def _decode_ds_hk(data: bytes):
+    hk = db.DS_HK.decode(data)
+    if hk is None:
+        return None
+    return {"ds": {
+        "cmd_count": hk["cmd_accepted"], "cmd_err_count": hk["cmd_rejected"],
+        "enabled": hk["app_enable_state"] == 1,     # DS_ENABLED
+        "file_writes": hk["file_writes"], "file_write_errs": hk["file_write_errs"],
+        "file_updates": hk["file_updates"], "file_update_errs": hk["file_update_errs"],
+        "passed": hk["passed_pkts"], "filtered": hk["filtered_pkts"],
+        "ignored": hk["ignored_pkts"], "disabled": hk["disabled_pkts"],
+        "filter_tbl": hk["filter_tbl_filename"].rstrip(b"\0").decode("utf-8", errors="replace"),
+    }}
+
+
+def _decode_counters(key, pkt_def):
+    def decode(data: bytes):
+        hk = pkt_def.decode(data)
+        return None if hk is None else {key: hk}
+    return decode
+
+
 def _decode_evs_long(data: bytes):
     evs = db.EVS_LONG.decode(data)
     if evs is None:
@@ -320,6 +397,17 @@ def _on_nav_hk(data: bytes):
     return True
 
 
+def _on_view(decode):
+    """Handler for a packet whose decoded view just merges into the state."""
+    def handler(data: bytes):
+        decoded = decode(data)
+        if decoded is None:
+            return False
+        _publish_gnc(decoded)
+        return True
+    return handler
+
+
 def _on_evs_long(data: bytes):
     decoded = _decode_evs_long(data)
     if decoded is None:
@@ -336,6 +424,13 @@ _HANDLERS = {
     db.LC_HK_TLM_MID: _on_lc_hk,
     db.NAV_HK_TLM_MID: _on_nav_hk,
     db.CFE_EVS_LONG_EVENT_MID: _on_evs_long,
+    db.SIM_IO_HK_TLM_MID: _on_view(_decode_sim_io_hk),
+    db.RCS_HK_TLM_MID: _on_view(_decode_rcs_hk),
+    db.SC_HK_TLM_MID: _on_view(_decode_sc_hk),
+    db.HS_HK_TLM_MID: _on_view(_decode_hs_hk),
+    db.DS_HK_TLM_MID: _on_view(_decode_ds_hk),
+    db.CFE_EVS_HK_TLM_MID: _on_view(_decode_counters("evs_hk", db.EVS_HK)),
+    db.TO_LAB_HK_TLM_MID: _on_view(_decode_counters("to_lab_hk", db.TO_LAB_HK)),
 }
 
 

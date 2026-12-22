@@ -66,5 +66,53 @@ class Rx(unittest.TestCase):
         self.assertEqual(cs.rx_stats()["decode_errors"], {"0x08D0": 1})
 
 
+
+def hk(pkt_def, **values) -> bytes:
+    """A whole packet of pkt_def: zeros except the fields given."""
+    vals = [values.get(f, zero) for f, zero in zip(pkt_def.fields, pkt_def.struct.unpack(bytes(pkt_def.struct.size)))]
+    return tlm(pkt_def.mid, pkt_def.struct.pack(*vals))
+
+
+class SubsystemViews(unittest.TestCase):
+    def setUp(self):
+        self.sent = {}
+        self._broadcast, cs._broadcast = cs._broadcast, lambda t, p: self.sent.update(p)
+
+    def tearDown(self):
+        cs._broadcast = self._broadcast
+
+    def test_rcs_firing_strip(self):
+        cs.handle_packet(hk(db.RCS_HK, last_fired_mask=0x8005, saturated_count=3))
+        self.assertEqual(self.sent["rcs"]["fired"], [0, 2, 15])
+        self.assertEqual(self.sent["rcs"]["saturated_count"], 3)
+
+    def test_sc_rts_bits(self):
+        """Bit n-1 of the status bytes is RTS n."""
+        cs.handle_packet(hk(db.SC_HK, cmd_ctr=7, rts_executing_bits=0b0010, rts_disabled_bits=0b1001))
+        sc = self.sent["sc"]
+        self.assertEqual((sc["cmd_count"], sc["rts_executing"], sc["rts_disabled"]), (7, [2], [1, 4]))
+
+    def test_hs_apps_and_cpu(self):
+        enables = sum(1 << b for b in db.HS_MONITORED_APPS) & ~(1 << 8)   # LC declared hung
+        cs.handle_packet(hk(db.HS_HK, app_mon_enables=enables, util_cpu_avg=1234,
+                            util_cpu_peak=db.HS_UTIL_UNAVAILABLE))
+        hs = self.sent["hs"]
+        self.assertEqual([n for n, alive in hs["apps"].items() if not alive], ["LC"])
+        self.assertEqual((hs["cpu_avg_pct"], hs["cpu_peak_pct"]), (12.34, None))
+
+    def test_ds(self):
+        cs.handle_packet(hk(db.DS_HK, app_enable_state=1, file_writes=4, filter_tbl_filename=b"/cf/ds_filter_tbl.tbl"))
+        ds = self.sent["ds"]
+        self.assertEqual((ds["enabled"], ds["file_writes"], ds["filter_tbl"]), (True, 4, "/cf/ds_filter_tbl.tbl"))
+
+    def test_sim_io_and_counters(self):
+        cs.handle_packet(hk(db.SIM_IO_HK, rx_good=5, rx_bad_crc=1))
+        cs.handle_packet(hk(db.EVS_HK, cmd_count=9))
+        cs.handle_packet(hk(db.TO_LAB_HK, cmd_count=2, cmd_err_count=1))
+        self.assertEqual((self.sent["sim_io"]["rx_good"], self.sent["sim_io"]["rx_bad_crc"]), (5, 1))
+        self.assertEqual(self.sent["evs_hk"], {"cmd_count": 9, "cmd_err_count": 0})
+        self.assertEqual(self.sent["to_lab_hk"], {"cmd_count": 2, "cmd_err_count": 1})
+
+
 if __name__ == "__main__":
     unittest.main()

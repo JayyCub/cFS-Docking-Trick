@@ -118,13 +118,18 @@ SC_CMD_MID = 0x18A9             # sc_topicids.h (topic 0xA9)
 NAV_CMD_MID = 0x18D0            # nav_msgids.h
 
 # Telemetry
+CFE_EVS_HK_TLM_MID = 0x0801      # cfe_evs_topicids.h (topic 0x01)
 CFE_EVS_LONG_EVENT_MID = 0x0808  # cfe_evs_topicids.h (topic 0x08)
+TO_LAB_HK_TLM_MID = 0x0880      # to_lab_topicids.h (topic 0x80)
 GNC_APP_HK_TLM_MID = 0x0893     # gnc_app_msgids.h
 GNC_APP_STATE_TLM_MID = 0x0895
 SIM_IO_HK_TLM_MID = 0x0896      # sim_io_msgids.h
 SIM_IO_THRUSTER_CMD_MID = 0x0898
 RCS_HK_TLM_MID = 0x0899         # rcs_msgids.h
+SC_HK_TLM_MID = 0x08AA          # sc_topicids.h (topic 0xAA)
+HS_HK_TLM_MID = 0x08AD          # hs_topicids.h (topic 0xAD)
 LC_HK_TLM_MID = 0x08A7          # lc_topicids.h (topic 0xA7)
+DS_HK_TLM_MID = 0x08B8          # ds_topicids.h (topic 0xB8)
 NAV_HK_TLM_MID = 0x08D0         # nav_msgids.h
 NAV_SOLUTION_MID = 0x08D1
 
@@ -365,7 +370,67 @@ LC_AP_RESULT_BYTES = 88
 LC_OFF_STATE = TLM_HDR_LEN + 2
 LC_OFF_APRESULTS = TLM_HDR_LEN + 4 + LC_WP_RESULT_BYTES
 
-PACKETS = (GNC_HK, GNC_STATE, NAV_HK, NAV_SOLUTION, THRUSTER_CMD, EVS_LONG)
+# SIM_IO_HkTlm_t (sim_io_msg.h), 1 Hz: the SimLink UDP bridge to the sim
+SIM_IO_HK = TlmPacket(
+    "SIM_IO_HK", SIM_IO_HK_TLM_MID, "<11If",
+    ["cmd_count", "cmd_err_count", "rx_good", "rx_bad_frame", "rx_bad_crc", "rx_seq_gaps",
+     "rx_seq_restarts", "tx_count", "tx_errors", "tx_stale_seq", "last_rx_seq", "last_sim_time_s"],
+    total_size=64)
+
+# RCS_HkTlm_t (rcs_msg.h), 1 Hz: thruster allocation
+RCS_HK = TlmPacket(
+    "RCS_HK", RCS_HK_TLM_MID, "<6I2f2H",
+    ["cmd_count", "cmd_err_count", "request_count", "saturated_count", "min_impulse_drops",
+     "min_impulse_rounds", "last_residual_norm", "last_max_on_time_s", "last_fired_mask", "spare"],
+    total_size=52)
+
+# SC_HkTlm_Payload_t (default_sc_msgdefs.h) with SC_NUMBER_OF_RTS = 4 and
+# SC_NUMBER_OF_ATS = 2 (sc_interface_cfg.h): the status bit arrays are one byte each
+SC_NUMBER_OF_RTS = 4
+SC_HK = TlmPacket(
+    "SC_HK", SC_HK_TLM_MID, "<6B13H4H5I2B2B",
+    ["curr_ats_id", "atp_state", "continue_ats_on_failure", "cmd_err_ctr", "cmd_ctr", "padding1",
+     "switch_pend_flag", "num_rts_active", "rts_num", "rts_active_ctr", "rts_active_err_ctr",
+     "ats_cmd_ctr", "ats_cmd_err_ctr", "rts_cmd_ctr", "rts_cmd_err_ctr",
+     "last_ats_err_seq", "last_ats_err_cmd", "last_rts_err_seq", "last_rts_err_cmd",
+     "append_cmd_arg", "append_entry_count", "append_byte_count", "append_load_count",
+     "atp_cmd_number", "atp_free_bytes_0", "atp_free_bytes_1", "next_rts_wakeup_cnt", "next_ats_time",
+     "rts_executing_bits", "rts_disabled_bits", "padding2_0", "padding2_1"],
+    total_size=80)
+
+# HS_HkTlm_Payload_t (default_hs_msgstruct.h) with HS_MAX_MONITORED_APPS = 32
+# (one AppMonEnables word) and HS_MAX_EXEC_CNT_SLOTS = 32 (hs_interface_cfg.h).
+# CPU utilisation is in hundredths of a percent; 0xFFFFFFFF = not measured.
+HS_MAX_EXEC_CNT_SLOTS = 32
+HS_UTIL_UNAVAILABLE = 0xFFFFFFFF
+HS_HK = TlmPacket(
+    "HS_HK", HS_HK_TLM_MID, f"<8B2H2II3I{HS_MAX_EXEC_CNT_SLOTS}I",
+    ["cmd_count", "cmd_err_count", "app_mon_state", "event_mon_state", "aliveness_state", "cpu_hog_state",
+     "status_flags", "spare", "resets_performed", "max_resets", "events_monitored", "invalid_event_mon",
+     "app_mon_enables", "msg_act_exec", "util_cpu_avg", "util_cpu_peak"]
+    + [f"exe_count_{i}" for i in range(HS_MAX_EXEC_CNT_SLOTS)],
+    total_size=180)
+
+# Applications HS watches, by AppMonEnables bit (hs_amt.c). A cleared bit
+# means HS saw that app stop counting and took the entry's action.
+HS_MONITORED_APPS = {5: "GNC_APP", 6: "RCS", 7: "SIM_IO", 8: "LC", 9: "SC", 10: "DS", 11: "NAV"}
+
+# DS_HkTlm_Payload_t (default_ds_msgdefs.h), CFE_MISSION_MAX_PATH_LEN = 64
+DS_HK = TlmPacket(
+    "DS_HK", DS_HK_TLM_MID, "<8B4H4I64s",
+    ["cmd_accepted", "cmd_rejected", "dest_tbl_loads", "dest_tbl_errs", "filter_tbl_loads",
+     "filter_tbl_errs", "app_enable_state", "padding", "file_writes", "file_write_errs",
+     "file_updates", "file_update_errs", "disabled_pkts", "ignored_pkts", "filtered_pkts",
+     "passed_pkts", "filter_tbl_filename"],
+    total_size=112)
+
+# Command counters only: the first two bytes of CFE_EVS_HousekeepingTlm_Payload_t
+# (default_cfe_evs_msgdefs.h) and TO_LAB_HkTlm_Payload_t (default_to_lab_msgdefs.h)
+EVS_HK = TlmPacket("EVS_HK", CFE_EVS_HK_TLM_MID, "<BB", ["cmd_count", "cmd_err_count"])
+TO_LAB_HK = TlmPacket("TO_LAB_HK", TO_LAB_HK_TLM_MID, "<BB", ["cmd_count", "cmd_err_count"], total_size=18)
+
+PACKETS = (GNC_HK, GNC_STATE, NAV_HK, NAV_SOLUTION, THRUSTER_CMD, EVS_LONG,
+           SIM_IO_HK, RCS_HK, SC_HK, HS_HK, DS_HK, EVS_HK, TO_LAB_HK)
 PACKETS_BY_MID = {p.mid: p for p in PACKETS}
 
 # ---------------------------------------------------------------------------
