@@ -199,5 +199,70 @@ class PacketLayouts(unittest.TestCase):
         self.assertEqual(db.EVS_LONG.struct.format, f"<{api_len}sHHII{msg_len}s")
 
 
+
+def table_values(path):
+    """{'.Field': text} for every designated initializer in a C table."""
+    out = {}
+    for m in re.finditer(r"\.(\w+)\s*=\s*(\{[^}]*\}|[^,\n]+)", strip_comments(read(path))):
+        out.setdefault(m.group(1), m.group(2).strip())
+    return out
+
+
+def c_number(text):
+    return float(text.rstrip("fFuUlL"))
+
+
+def c_numbers(text):
+    return [c_number(x) for x in text.strip("{} ").split(",") if x.strip()]
+
+
+class Limits(unittest.TestCase):
+    """mission_db.LIMITS against the tables and headers the FSW flies with."""
+
+    def test_gnc_parameter_table(self):
+        t = table_values(APPS / "gnc_app" / "fsw" / "tables" / "gnc_param_tbl.c")
+        n = int(c_number(t["ProfileCount"]))
+        L = db.LIMITS
+        self.assertEqual(c_numbers(t["ProfileRange_m"])[:n], L["envelope_range_m"])
+        self.assertEqual(c_numbers(t["ProfileMaxClose_ms"])[:n], L["envelope_max_close_ms"])
+        for field, key in (("ProfileGuideFrac", "envelope_guide_frac"), ("ConeHalfAngle_deg", "cone_half_angle_deg"),
+                           ("MinAllowedLateral_m", "cone_min_lateral_m"), ("CorridorCheckRange_m", "corridor_check_range_m"),
+                           ("AttRevertThreshold_deg", "att_revert_deg"), ("PassiveSafeRange_m", "passive_safe_range_m")):
+            with self.subTest(field):
+                self.assertEqual(c_number(t[field]), L[key])
+
+    def test_lateral_gate(self):
+        text = strip_comments(read(APPS / "gnc_app" / "fsw" / "src" / "gnc_app.h"))
+        m = re.search(r"#define\s+GNC_LAT_APPROACH_GATE\s+([\d.]+)f?", text)
+        self.assertEqual(float(m.group(1)), db.LIMITS["lat_approach_gate_m"])
+
+    def test_nav_table(self):
+        t = table_values(APPS / "nav" / "fsw" / "tables" / "nav_cfg_tbl.c")
+        for field, key in (("GateSigma", "nav_gate_sigma"), ("MaxPosSigma_m", "nav_max_pos_sigma_m"),
+                           ("MaxVelSigma_ms", "nav_max_vel_sigma_ms"), ("MaxAttSigma_rad", "nav_max_att_sigma_rad")):
+            with self.subTest(field):
+                self.assertEqual(c_number(t[field]), db.LIMITS[key])
+
+    def test_lc_watchpoints(self):
+        """Thresholds of the watchpoints, keyed by the packet field they read."""
+        text = strip_comments(read(TABLES / "lc_def_wdt.c"))
+        wps = {m.group(1): m.group(2) for m in re.finditer(
+            r"offsetof\(\w+,\s*(\w+)\)[^}]*?\.ComparisonValue\.\w+\s*=\s*(\w+)", text)}
+        self.assertEqual(int(wps["TlmStaleSec"]), db.LIMITS["stale_abort_s"])
+        self.assertEqual(int(wps["UnderDeliveryStreak"]), db.LIMITS["under_delivery_cycles"])
+        self.assertEqual(int(wps["OverspeedStreak"]), db.LIMITS["overspeed_cycles"])
+        self.assertEqual(int(wps["CorridorStreak"]), db.LIMITS["corridor_cycles"])
+
+    def test_envelope_function(self):
+        """envelope_limit() interpolates as GNC_APP_ProfileLimit does."""
+        self.assertEqual(db.envelope_limit(-1.0), 0.15)
+        self.assertEqual(db.envelope_limit(5.0), 0.15)
+        self.assertAlmostEqual(db.envelope_limit(15.0), 0.255)
+        self.assertEqual(db.envelope_limit(20.0), 0.36)
+        self.assertEqual(db.envelope_limit(5000.0), 0.36)
+        self.assertEqual(db.cone_allowed_lateral(0.1), 0.15)
+        self.assertAlmostEqual(db.cone_allowed_lateral(10.0), 10.0 * 0.2679491924, places=6)
+
+
 if __name__ == "__main__":
     unittest.main()
