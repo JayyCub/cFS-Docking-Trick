@@ -522,7 +522,8 @@ def send_to_enable(dest_ip: str | None = None) -> None:
 # HTTP
 # ---------------------------------------------------------------------------
 
-CONSOLE_HTML = Path(__file__).resolve().parent / "web" / "console" / "index.html"
+CONSOLE_DIR = Path(__file__).resolve().parent / "web" / "console"
+CONSOLE_TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
 
 _CMD_MAP = {
     "gnc_noop": (GNC_CMD_MID, GNC_NOOP_CC),
@@ -545,13 +546,16 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             return
 
         if self.path in ("/", "/index.html"):
-            self._serve_html()
+            self._serve_console_file("index.html")
 
         elif self.path == "/events":
             self._serve_sse()
 
         elif self.path == "/state":
             self._serve_state()
+
+        elif self.path.lstrip("/").endswith((".js", ".css")):
+            self._serve_console_file(self.path.lstrip("/"))
 
         else:
             self.send_error(404)
@@ -586,19 +590,23 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         except Exception as e:
             self._json({"status": f"ERROR: {e}"})
 
-    def _serve_html(self):
+    def _serve_console_file(self, rel):
+        """The console page and its modules, re-read on every request so an
+        edit shows on the next browser refresh."""
+        path = (CONSOLE_DIR / rel).resolve()
+        if CONSOLE_DIR.resolve() not in path.parents or not path.is_file():
+            self.send_error(404)
+            return
 
-        if CONSOLE_HTML.exists():
-            html = CONSOLE_HTML.read_bytes()
-        else:
-            html = b"<html><body>web/console/index.html missing</body></html>"
+        body = path.read_bytes()
 
         self.send_response(200)
-        self.send_header("Content-Type", "text/html")
-        self.send_header("Content-Length", str(len(html)))
+        self.send_header("Content-Type", CONSOLE_TYPES.get(path.suffix, "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
         self.end_headers()
 
-        self.wfile.write(html)
+        self.wfile.write(body)
 
     def _serve_sse(self):
 

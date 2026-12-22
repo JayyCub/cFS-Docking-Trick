@@ -1,0 +1,630 @@
+// GNC Mission Console: builds the dashboard from layout.js, follows the
+// ground console's /events stream and sends commands to /cmd.
+
+import { LC, FLAGS, BAD_FLAGS, LAYOUT, PHASE_SEV, PLAIN } from './layout.js';
+import { SPARK_SAMPLES, samples, changes, nowS, pushSample } from './history.js';
+import { makeChartView } from './charts.js';
+import { setText, summarize, fmtDur, fmtSgn, esc } from './util.js';
+
+const TIPS = {};   // every clickable box, by id
+
+// ---------------------------------------------------------------------------
+// Tile construction
+// ---------------------------------------------------------------------------
+const tiles = {};
+const GLYPHS = { green: '●', yellow: '▲', red: '✕' };   // status never by color alone
+
+function makeTile(def) {
+  const el = document.createElement('div');
+  el.className = 'tile' + (def.hero ? ' hero' : '') + (def.wordy ? ' wordy' : '') + (def.flag ? ' flag' : '');
+  el.tabIndex = 0;
+  el.dataset.tip = def.id;
+  TIPS[def.id] = def;
+
+  const statLabels = def.stats || ['Min', 'Avg', 'Max'];
+  el.innerHTML =
+    `<div class="tile-head"><span class="tile-label">${esc(def.label)}</span><span class="tile-glyph"></span></div>` +
+    `<div class="tile-value"><span class="tile-v">---</span><span class="tile-u">${def.unit || ''}</span></div>` +
+    `<div class="tile-sub">${def.sub || ''}</div>` +
+    (def.trend ? '<svg class="tile-spark" viewBox="0 0 100 22" preserveAspectRatio="none" aria-hidden="true"><polyline></polyline></svg>' : '') +
+    (def.bar !== undefined ? `<div class="tile-bar"><i></i><b style="left:${def.bar}%"></b></div>` : '') +
+    (def.hero ? `<div class="tile-stats">${statLabels.map(l => `<span><em>${l}</em><b>---</b></span>`).join('')}</div>` : '');
+
+  tiles[def.id] = {
+    el, def,
+    v: el.querySelector('.tile-v'),
+    u: el.querySelector('.tile-u'),
+    sub: el.querySelector('.tile-sub'),
+    glyph: el.querySelector('.tile-glyph'),
+    fill: el.querySelector('.tile-bar i'),
+    poly: el.querySelector('polyline'),
+    stats: [...el.querySelectorAll('.tile-stats b')],
+  };
+  return el;
+}
+
+function makeRow(defs) {
+  const row = document.createElement('div');
+  row.className = 'row' + (defs[0].hero ? ' hero-row' : '') + (defs[0].flag ? ' flag-row' : '');
+  defs.forEach(def => row.appendChild(makeTile(def)));
+  return row;
+}
+
+const chartViews = [];
+
+function makeChartPanel(def) {
+  const el = document.createElement('div');
+  el.className = 'tile chart-tile';
+  el.tabIndex = 0;
+  el.dataset.tip = def.id;
+  TIPS[def.id] = def;
+  el.innerHTML = `<div class="tile-head"><span class="tile-label">${esc(def.label)} (${esc(def.unit)})</span></div>`;
+  const view = makeChartView(def);
+  el.appendChild(view.el);
+  chartViews.push(view);
+  return el;
+}
+
+const apRows = {};
+LAYOUT.forEach(section => {
+  const sec = document.createElement('section');
+  sec.className = 'section';
+  sec.innerHTML = `<div class="section-title">${esc(section.title)}</div>`;
+  section.rows.forEach(defs => sec.appendChild(makeRow(defs)));
+  if (section.charts) {
+    const row = document.createElement('div');
+    row.className = 'row chart-row';
+    section.charts.forEach(def => row.appendChild(makeChartPanel(def)));
+    sec.appendChild(row);
+  }
+  if (section.apRow) {
+    apRows.parent = sec;
+  }
+  document.getElementById('tiles').appendChild(sec);
+});
+
+function ensureApTiles(fdir) {
+  if (apRows.row || !fdir.length) return;
+  apRows.row = makeRow(fdir.map(ap => {
+    const [cond, response] = ap.label.split(' -> ');
+    return {
+      id: 'ap' + ap.ap, label: cond, wordy: false,
+      tip: { d: `LC actionpoint ${ap.ap}: ${cond}. On failure the response is ${response}.`, src: LC,
+             th: 'Green: active and passing. Red: failing. Yellow: actionpoint not ACTIVE.' },
+    };
+  }));
+  apRows.parent.appendChild(apRows.row);
+}
+
+// value text, severity, and optional { unit, sub, pct }
+function tile(id, value, sev, opts = {}) {
+  const t = tiles[id];
+  if (!t) return;
+  setText(t.v, value);
+  t.el.dataset.sev = sev || '';
+  if (t.def.glyph !== false) setText(t.glyph, GLYPHS[sev] || '');
+  if (opts.sub !== undefined) setText(t.sub, opts.sub);
+  if (opts.pct !== undefined && t.fill) t.fill.style.width = opts.pct + '%';
+  track(id, value, sev);
+}
+
+
+// ---------------------------------------------------------------------------
+// History: numeric values as samples, text states as a list of changes
+// ---------------------------------------------------------------------------
+const STATE_KEYS = new Set(['range', 'closing', 'lateral', 'corridor', 'pitch', 'yaw', 'roll']);
+const DEG = 180 / Math.PI;
+
+function recordState(msg) {
+  const t = nowS();
+  const [pitch, yaw, roll] = msg.att_err_deg;
+  const values = {
+    range: msg.range_m, closing: msg.closing_ms, lateral: msg.lateral_m,
+    corridor: Math.min(msg.lateral_m / 0.50 * 100, 100), pitch, yaw, roll,
+  };
+  (msg.ang_vel ?? []).forEach((w, i) => values['w' + 'xyz'[i]] = w * DEG);
+  (msg.rel_pos ?? []).forEach((p, i) => values['p' + 'xyz'[i]] = p);
+  (msg.rel_vel ?? []).forEach((v, i) => values['v' + 'xyz'[i]] = v);
+  for (const key in values) pushSample(key, values[key], t);
+}
+
+// Sampling for every other box, driven by what the tile displays.
+function track(id, value, sev) {
+  if (STATE_KEYS.has(id) || value === '---') return;
+  const t = nowS();
+  const num = Number(value);
+  if (Number.isFinite(num)) {
+    const h = samples[id];
+    if (!h || t - h[h.length - 1].t >= 0.19) pushSample(id, num, t);
+    return;
+  }
+  const list = changes[id] ||= [];
+  if (!list.length || list[list.length - 1].value !== value) {
+    list.push({ t, clock: new Date().toTimeString().slice(0, 8), value, sev });
+    if (list.length > 200) list.shift();
+  }
+}
+
+function renderTrends() {
+  for (const t of Object.values(tiles)) {
+    if (!t.def.trend) continue;
+    const recent = (samples[t.def.id] || []).slice(-SPARK_SAMPLES);
+    if (!recent.length) continue;
+    const { min, max, avg } = summarize(recent);
+    const dec = t.def.dec;
+    drawSpark(t.poly, recent, min, max);
+    [min, avg, max].forEach((v, i) => setText(t.stats[i], v.toFixed(dec)));
+  }
+  const phases = changes.phase || [];
+  if (phases.length) {
+    const s = tiles.phase.stats;
+    setText(s[0], fmtDur(nowS() - phases[phases.length - 1].t));
+    setText(s[1], phases.length > 1 ? phases[phases.length - 2].value : '---');
+    setText(s[2], String(phases.length - 1));
+  }
+  chartViews.forEach(v => v.draw());
+}
+
+function drawSpark(poly, recent, lo, hi) {
+  const span = hi - lo;
+  const pts = recent.map((p, i) => {
+    const x = 100 - (recent.length - 1 - i) / (SPARK_SAMPLES - 1) * 100;
+    const y = span < 1e-9 ? 11 : 20 - (p.v - lo) / span * 18;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  poly.setAttribute('points', pts.join(' '));
+}
+
+// ---------------------------------------------------------------------------
+// SSE connection
+// ---------------------------------------------------------------------------
+const MAX_LOG_ENTRIES = 200;
+let logCount = 0;
+let lastPhase = null;
+const phaseHistory = [];
+
+const evtSource = new EventSource('/events');
+
+// HK (1 Hz), STATE (per cycle) and LC HK each carry part of the picture —
+// merge them so a packet without a field doesn't blank what another set.
+const gncState = {};
+
+evtSource.addEventListener('gnc', e => {
+  const msg = JSON.parse(e.data);
+  Object.assign(gncState, msg);
+  const isState = msg.range_m !== undefined && !!msg.last_rx;
+  if (isState) recordState(msg);
+  updateGnc(gncState);
+  if (isState) renderTrends();
+  renderDetail();
+  setConnBadge(!!gncState.last_rx);   // the page connects before any telemetry exists
+});
+
+evtSource.addEventListener('evs', e => {
+  const d = JSON.parse(e.data);
+  appendLog(d.ts, d.type, d.app, d.msg);
+});
+
+evtSource.onerror = () => setConnBadge(false);
+
+// ---------------------------------------------------------------------------
+// GNC update
+// ---------------------------------------------------------------------------
+function updateGnc(d) {
+  const phase = d.phase || '---';
+  tile('phase', phase, PHASE_SEV[phase] || 'gray');
+  updateTimeline(phase, d.last_rx);
+
+  updateFdir(d);
+  if (d.nav_rps) updateNav(d);
+  if (d.last_rx) {          // until the first packet the server's zeros aren't data
+    updateFlags(d.flags ?? []);
+    updateApproach(d);
+    updateLink(d);
+  }
+}
+
+function updateTimeline(phase, rx) {
+  if (phase === lastPhase || !rx) return;
+  lastPhase = phase;
+  phaseHistory.unshift({ rx, phase });
+  if (phaseHistory.length > 8) phaseHistory.pop();
+  document.getElementById('phase-history').innerHTML = phaseHistory.map(p =>
+    `<div class="tl-row"><span class="tl-time">${esc(p.rx)}</span>` +
+    `<span class="tl-phase" data-sev="${PHASE_SEV[p.phase] || 'gray'}">${esc(p.phase)}</span></div>`).join('');
+}
+
+function updateFlags(flags) {
+  FLAGS.forEach(([name]) => {
+    const on = flags.includes(name);
+    tile('flag_' + name, on ? 'SET' : 'CLEAR', on ? (BAD_FLAGS.has(name) ? 'red' : 'green') : 'gray');
+  });
+}
+
+function updateApproach(d) {
+  const closing = d.closing_ms ?? 0;
+  const lateral = d.lateral_m ?? 0;
+  const att = d.att_err_deg ?? [0, 0, 0];
+  const range = d.range_m ?? 0;
+
+  tile('range', range.toFixed(2), '', {
+    sub: closing > 0 ? `Contact in ${fmtDur(range / closing)} at this speed` : 'Not closing',
+  });
+
+  const closingSev = closing > 0.30 ? 'red' : closing > 0 ? 'green' : 'gray';
+  tile('closing', fmtSgn(closing, 3), closingSev, {
+    pct: Math.min(Math.abs(closing) / 0.35 * 100, 100),
+    sub: closing > 0.30 ? 'Over 0.30 limit' : closing > 0 ? 'Within 0.30 limit' : 'Not closing',
+  });
+
+  tile('lateral', lateral.toFixed(3), lateral <= 0.10 ? 'green' : lateral <= 0.50 ? 'yellow' : 'red', {
+    pct: Math.min(lateral / 1.0 * 100, 100),
+    sub: 'Gate 0.50 m',
+  });
+
+  const corrPct = Math.min(lateral / 0.50 * 100, 100);
+  tile('corridor', corrPct.toFixed(0), corrPct < 100 ? 'green' : 'red', { pct: corrPct, sub: 'Of 0.50 m gate' });
+
+  ['pitch', 'yaw', 'roll'].forEach((id, i) => {
+    const mag = Math.abs(att[i]);
+    tile(id, fmtSgn(att[i], 1), mag < 2 ? 'green' : mag < 6 ? 'yellow' : 'red',
+         d.ang_vel ? { sub: `Rate ${fmtSgn(d.ang_vel[i] * DEG, 2)} °/s` } : {});
+  });
+}
+
+function updateLink(d) {
+  const stale = d.stale_sec ?? 0;
+  const cmdErr = d.cmd_err ?? 0;
+  tile('stale', String(stale), stale >= 5 ? 'red' : stale >= 2 ? 'yellow' : 'green');
+  tile('lastrx', d.last_rx);
+  tile('udp', String(d.udp_pkts ?? '---'));
+  tile('cycles', String(d.wakeup ?? '---'));
+  tile('cmdcnt', String(d.cmd_cnt ?? '---'));
+  tile('cmderr', String(cmdErr), cmdErr > 0 ? 'red' : 'green');
+}
+
+function updateFdir(d) {
+  if (d.lc_state && d.lc_state !== '---') tile('lc', d.lc_state, d.lc_state === 'ACTIVE' ? 'green' : 'yellow');
+
+  const fdir = d.fdir ?? [];
+  ensureApTiles(fdir);
+  fdir.forEach(ap => {
+    const response = ap.label.split(' -> ')[1];
+    const sev = ap.state !== 'ACTIVE' ? 'yellow' : ap.result === 'FAIL' ? 'red' : 'green';
+    tile('ap' + ap.ap, ap.state === 'ACTIVE' ? ap.result : ap.state, sev,
+         { sub: `AP${ap.ap} · ${ap.state} / ${ap.result} · ${response}` });
+  });
+
+  if (!d.last_rx) return;
+  const streak = d.streak ?? 0;
+  tile('streak', String(streak), streak >= 3 ? 'red' : streak > 0 ? 'yellow' : 'green');
+  if (d.overspeed !== undefined) {
+    tile('overspeed', String(d.overspeed), d.overspeed >= 5 ? 'red' : d.overspeed > 0 ? 'yellow' : 'green');
+    tile('corrstreak', String(d.corridor), d.corridor >= 5 ? 'red' : d.corridor > 0 ? 'yellow' : 'green');
+    tile('drift', d.drift_safe_m > 0 ? d.drift_safe_m.toFixed(1) : '---',
+         d.drift_safe_m >= 10 ? 'green' : d.drift_safe_m > 0 ? 'yellow' : 'gray');
+    const showCam = d.phase === 'DEPART' || d.cam_dv > 0;
+    tile('cam', showCam ? d.cam_dv.toFixed(3) : '---', d.phase === 'DEPART' ? 'red' : 'gray');
+  }
+}
+
+function updateNav(d) {
+  tile('navrel', d.nav_relnav ? 'VALID' : d.nav_filter ? 'CONVERGING / DEGRADED' : 'NO LIDAR FIX',
+       d.nav_relnav ? 'green' : 'yellow');
+  tile('navatt', !d.nav_att ? 'LOST' : d.nav_st ? (d.nav_pose ? 'STAR TRACKER + LIDAR POSE' : 'STAR TRACKER')
+                 : d.nav_pose ? 'LIDAR POSE ONLY' : 'GYRO PROPAGATED',
+       !d.nav_att ? 'red' : d.nav_st ? 'green' : 'yellow');
+  if (d.nav_gyro_bias) {
+    tile('sigatt', (d.nav_att_sigma * 180 / Math.PI).toFixed(4));
+    tile('gbias', d.nav_gyro_bias.map(b => (b * 180 / Math.PI * 3600).toFixed(2)).join(' / '));
+    tile('abias', d.nav_accel_bias.map(b => (b / 9.80665 * 1e6).toFixed(1)).join(' / '));
+  }
+  tile('sigpos', (d.nav_sigma[0] * 100).toFixed(1));
+  tile('sigvel', (d.nav_sigma[1] * 1000).toFixed(2));
+  tile('innov', d.nav_innov.toFixed(1), d.nav_innov > 4 ? 'yellow' : '');
+  tile('lidarok', String(d.nav_rps[0]));
+  tile('lidarrej', String(d.nav_rps[1]), d.nav_rps[1] > 0 ? 'yellow' : '');
+  tile('lidarnone', String(d.nav_rps[2]));
+  tile('inits', String(d.nav_inits), d.nav_inits > 1 ? 'yellow' : '');
+  tile('badread', String(d.nav_sensor_rej), d.nav_sensor_rej > 0 ? 'yellow' : '');
+}
+
+// ---------------------------------------------------------------------------
+// Event log
+// ---------------------------------------------------------------------------
+function appendLog(ts, type, app, msg) {
+  const log = document.getElementById('event-log');
+  const atBottom = log.scrollHeight - log.scrollTop < log.clientHeight + 40;
+
+  const div = document.createElement('div');
+  div.className = 'log-entry';
+  div.innerHTML =
+    `<span class="log-ts">${esc(ts || '')}</span>` +
+    `<span class="log-type ${esc(type)}">${esc(type)}</span>` +
+    `<span class="log-app">${esc(app)}</span>` +
+    `<span class="log-msg ${esc(type)}"></span>`;
+  div.lastChild.textContent = msg;
+  log.appendChild(div);
+  logCount++;
+  document.getElementById('log-count').textContent = logCount;
+
+  while (log.children.length > MAX_LOG_ENTRIES) log.removeChild(log.firstChild);
+
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function clearLog() {
+  document.getElementById('event-log').innerHTML = '';
+  logCount = 0;
+  document.getElementById('log-count').textContent = '0';
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+function sendCmd(cmd) {
+  const el = document.getElementById('cmd-result');
+  el.textContent = `Sending ${cmd}…`;
+  el.className = 'cmd-result';
+  fetch('/cmd', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({cmd})
+  })
+  .then(r => r.json())
+  .then(d => {
+    el.textContent = `${cmd}: ${d.status}`;
+    el.className = 'cmd-result ' + (d.status === 'OK' ? 'ok' : 'err');
+  })
+  .catch(e => {
+    el.textContent = `${cmd}: ${e}`;
+    el.className = 'cmd-result err';
+  });
+}
+
+function sendToEnable() {
+  fetch('/cmd', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({cmd: 'to_enable'})
+  }).catch(() => {});
+}
+
+document.querySelectorAll('[data-cmd]').forEach(b => b.addEventListener('click', () =>
+  b.dataset.cmd === 'to_enable' ? sendToEnable() : sendCmd(b.dataset.cmd)));
+document.getElementById('log-clear-btn').addEventListener('click', clearLog);
+document.getElementById('log-mode-btn').addEventListener('click', cycleLogMode);
+
+// Keyboard shortcuts
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (!detail) deselect(); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tile[data-tip]')) {
+    e.preventDefault();
+    activateBox(e.target);
+    return;
+  }
+  if (e.target.tagName === 'INPUT') return;
+  // Leave browser shortcuts alone: Cmd+A must not ABORT, Cmd+R must not RESET.
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'n') sendCmd('gnc_noop');
+  else if (k === 'r') sendCmd('gnc_reset');
+  else if (k === 'g') sendCmd('gnc_go');
+  else if (k === 'h') sendCmd('gnc_hold');
+  else if (k === 'a') sendCmd('gnc_abort');
+  else if (k === 't') sendToEnable();
+  else if (k === 'f') sendCmd('fdir_rearm');
+});
+
+// ---------------------------------------------------------------------------
+// Box selection: first click highlights and shows the tooltip, second expands
+// ---------------------------------------------------------------------------
+const tipEl = document.getElementById('tip');
+let selected = null;
+
+function activateBox(box) {
+  if (box === selected) openDetail(box); else selectBox(box);
+}
+
+function selectBox(box) {
+  deselect();
+  selected = box;
+  box.classList.add('selected');
+  const entry = TIPS[box.dataset.tip];
+  tipEl.innerHTML = `<div class="tip-title">${esc(entry.label)}</div>` +
+    (PLAIN[entry.id] ? `<div class="tip-plain">${esc(PLAIN[entry.id])}</div>` : '') +
+    `<div class="tip-body">${esc(entry.tip.d)}</div>` +
+    (entry.trend ? '<div class="tip-meta">Trend and Min/Avg/Max cover the last 30 s.</div>' : '') +
+    (entry.tip.th ? `<div class="tip-meta">${esc(entry.tip.th)}</div>` : '') +
+    `<div class="tip-meta">${esc(entry.tip.src)}</div>` +
+    '<div class="tip-hint">Click again to expand</div>';
+  tipEl.hidden = false;
+  positionTip();
+}
+
+function deselect() {
+  if (selected) selected.classList.remove('selected');
+  selected = null;
+  tipEl.hidden = true;
+}
+
+function positionTip() {
+  if (!selected) return;
+  const r = selected.getBoundingClientRect();
+  const t = tipEl.getBoundingClientRect();
+  const left = Math.max(6, Math.min(r.left, innerWidth - t.width - 6));
+  const top = r.top - t.height - 6 >= 6 ? r.top - t.height - 6 : r.bottom + 6;
+  tipEl.style.left = left + 'px';
+  tipEl.style.top = top + 'px';
+}
+
+document.addEventListener('click', e => {
+  if (detail) return;
+  const box = e.target.closest('.tile[data-tip]');
+  if (box) activateBox(box); else deselect();
+});
+document.getElementById('tiles').addEventListener('scroll', positionTip);
+window.addEventListener('scroll', positionTip);
+window.addEventListener('resize', positionTip);
+
+// ---------------------------------------------------------------------------
+// Detail window
+// ---------------------------------------------------------------------------
+const dlg = document.getElementById('detail');
+const $ = id => document.getElementById(id);
+let detail = null;    // { entry, view } while the window is open
+
+function openDetail(box) {
+  const entry = TIPS[box.dataset.tip];
+  deselect();
+
+  // A chart panel brings its series; a numeric box charts its own samples;
+  // a text box (phase, flags, actionpoints) lists its changes instead.
+  const isNumeric = !!samples[entry.id]?.length;
+  const cfg = entry.series ? entry
+    : isNumeric ? { series: [[entry.id, entry.label, 1]], unit: entry.unit || '', dec: entry.dec ?? numericDec(entry.id),
+                    limits: entry.limits, minSpan: entry.minSpan }
+    : null;
+  detail = { entry, view: cfg ? makeChartView(cfg, { interactive: true, win: 60 }) : null };
+
+  $('detail-title').textContent = entry.series ? `${entry.label} (${entry.unit})` : entry.label;
+  $('detail-plain').textContent = PLAIN[entry.id] || entry.tip.d;
+  $('detail-desc').textContent = entry.tip.d;
+  $('detail-colors').hidden = !entry.tip.th;
+  $('detail-th').textContent = entry.tip.th || '';
+  $('detail-src').textContent = entry.tip.src;
+  $('detail-now').hidden = !!entry.series;
+  $('detail-ranges').hidden = !cfg;
+  $('detail-chart').replaceChildren(...(cfg ? [detail.view.el] : []));
+  $('detail-thead').innerHTML = '<tr>' + (cfg
+    ? ['Series', 'Current', 'Min', 'Max', 'Avg', 'Samples']
+    : ['Time', 'Value', 'Held']).map(h => `<th>${h}</th>`).join('') + '</tr>';
+  setRange(60);
+
+  dlg.showModal();
+  renderDetail();
+}
+
+// How many decimals the tile itself shows, so the stats table matches it.
+function numericDec(id) {
+  const text = tiles[id]?.v.textContent ?? '';
+  return (text.split('.')[1] || '').length;
+}
+
+function setRange(win) {
+  if (detail.view) detail.view.win = win;
+  document.querySelectorAll('#detail-ranges button').forEach(b => {
+    const w = b.dataset.win === 'all' ? Infinity : Number(b.dataset.win);
+    b.setAttribute('aria-pressed', String(w === win));
+  });
+}
+
+function renderDetail() {
+  if (!detail) return;
+  const { entry, view } = detail;
+
+  const t = tiles[entry.id];
+  if (t) {
+    setText($('detail-v'), t.v.textContent);
+    setText($('detail-u'), t.u.textContent);
+    setText($('detail-sub'), t.sub.textContent);
+    $('detail-now').dataset.sev = t.el.dataset.sev || '';
+  }
+
+  if (view) {
+    view.draw();
+    renderStatsTable(view);
+  } else {
+    renderChangesTable(entry.id);
+  }
+}
+
+function renderStatsTable(view) {
+  const now = nowS();
+  const cfg = detail.entry.series ? detail.entry : { series: [[detail.entry.id, detail.entry.label, 1]],
+                                                     dec: detail.entry.dec ?? numericDec(detail.entry.id) };
+  const t0 = view.win === Infinity ? -Infinity : now - view.win;
+  $('detail-tbody').innerHTML = cfg.series.map(([key, label]) => {
+    const pts = (samples[key] || []).filter(p => p.t >= t0);
+    if (!pts.length) return `<tr><td>${esc(label)}</td><td>---</td><td>---</td><td>---</td><td>---</td><td>0</td></tr>`;
+    const { min, max, avg } = summarize(pts);
+    const cells = [pts[pts.length - 1].v, min, max, avg].map(v => v.toFixed(cfg.dec ?? 2));
+    return `<tr><td>${esc(label)}</td>${cells.map(c => `<td>${c}</td>`).join('')}<td>${pts.length}</td></tr>`;
+  }).join('');
+}
+
+function renderChangesTable(id) {
+  const list = changes[id] || [];
+  if (!list.length) {
+    $('detail-tbody').innerHTML = '<tr><td colspan="3">No data received yet.</td></tr>';
+    return;
+  }
+  const now = nowS();
+  $('detail-tbody').innerHTML = list.map((c, i) => {
+    const held = (i + 1 < list.length ? list[i + 1].t : now) - c.t;
+    return `<tr><td>${esc(c.clock)}</td><td data-sev="${c.sev || ''}">${esc(c.value)}</td>` +
+           `<td>${i + 1 < list.length ? fmtDur(held) : fmtDur(held) + ' (now)'}</td></tr>`;
+  }).reverse().join('');
+}
+
+document.getElementById('detail-ranges').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  setRange(b.dataset.win === 'all' ? Infinity : Number(b.dataset.win));
+  renderDetail();
+});
+dlg.querySelector('.detail-close').addEventListener('click', () => dlg.close());
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });   // backdrop
+dlg.addEventListener('close', () => { detail = null; });
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+function setConnBadge(live) {
+  const el = document.getElementById('conn-badge');
+  el.textContent = live ? '● LIVE' : '○ WAITING';
+  el.className = live ? 'live' : 'wait';
+}
+
+// ---------------------------------------------------------------------------
+// Event log view: collapsed -> semi (no messages) -> full
+// ---------------------------------------------------------------------------
+const LOG_MODES = {
+  collapsed: { next: 'semi',      glyph: '‹', hint: 'Show time, severity and app' },
+  semi:      { next: 'full',      glyph: '‹', hint: 'Show full messages' },
+  full:      { next: 'collapsed', glyph: '»', hint: 'Collapse the log' },
+};
+let logMode = 'full';
+
+function setLogMode(mode) {
+  const log = document.getElementById('event-log');
+  const atBottom = log.scrollHeight - log.scrollTop < log.clientHeight + 40;
+
+  logMode = mode;
+  document.querySelector('.content').dataset.log = mode;
+  const btn = document.getElementById('log-mode-btn');
+  btn.textContent = LOG_MODES[mode].glyph;
+  btn.title = LOG_MODES[mode].hint;
+  btn.setAttribute('aria-label', LOG_MODES[mode].hint);
+
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  chartViews.forEach(v => v.draw());    // the boxes just changed width
+  positionTip();
+  try { localStorage.setItem('logMode', mode); } catch {}
+}
+
+function cycleLogMode() {
+  setLogMode(LOG_MODES[logMode].next);
+}
+
+let savedLogMode = null;
+try { savedLogMode = localStorage.getItem('logMode'); } catch {}
+setLogMode(LOG_MODES[savedLogMode] ? savedLogMode : 'full');
+
+// Clock
+function tickClock() {
+  document.getElementById('clock').textContent =
+    new Date().toISOString().slice(11, 19) + ' UTC';
+}
+tickClock();
+setInterval(tickClock, 1000);
