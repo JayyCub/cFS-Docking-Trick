@@ -9,8 +9,10 @@
 #define SIM_IO_HOST_NAME_LEN 64
 
 /*
-** SIM_IO link configuration. Read once at init (sockets are opened then);
-** a reloaded table takes effect on the next cFS start.
+** SIM_IO link configuration. Copied once at init, when the sockets are
+** opened. A table loaded later is validated and activated by the table
+** service but does not move the open sockets; it is used once the app is
+** restarted and reloads its table file.
 */
 typedef struct
 {
