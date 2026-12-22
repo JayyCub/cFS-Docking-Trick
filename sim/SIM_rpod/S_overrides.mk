@@ -20,6 +20,6 @@ TRICK_CXXFLAGS += -I$(RPOD_ROOT)/sim/models -std=c++17 -O2 -g
 # The SimLink bridge compiles the cFS ICD header unchanged; it needs OSAL's
 # common_types.h, which the shim provides. Neither directory holds anything
 # Trick should generate I/O code for.
-TRICK_CXXFLAGS += -I$(RPOD_ROOT)/sim/models/rpod/simlink/shim -I$(RPOD_ROOT)/cFS/apps/sim_io/fsw/inc
-TRICK_ICG_EXCLUDE  += $(RPOD_ROOT)/sim/models/rpod/simlink/shim:$(RPOD_ROOT)/cFS/apps/sim_io/fsw/inc
-TRICK_SWIG_EXCLUDE += $(RPOD_ROOT)/sim/models/rpod/simlink/shim:$(RPOD_ROOT)/cFS/apps/sim_io/fsw/inc
+TRICK_CXXFLAGS += -I$(RPOD_ROOT)/sim/models/rpod/simlink/shim -I$(RPOD_ROOT)/fsw/apps/sim_io/fsw/inc
+TRICK_ICG_EXCLUDE  += $(RPOD_ROOT)/sim/models/rpod/simlink/shim:$(RPOD_ROOT)/fsw/apps/sim_io/fsw/inc
+TRICK_SWIG_EXCLUDE += $(RPOD_ROOT)/sim/models/rpod/simlink/shim:$(RPOD_ROOT)/fsw/apps/sim_io/fsw/inc
