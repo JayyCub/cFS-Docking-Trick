@@ -16,7 +16,10 @@ import { ALIGN } from './model_align.js';
 const params = new URLSearchParams(location.search);
 const EARTH_R = 6371000;
 const ZENITH = new THREE.Vector3(0, 0, -1);
-const PHASES = ['IDLE', 'LAT_CORR', 'APPROACH', 'DOCKED', 'HOLD', 'MANUAL', 'DEPART'];
+// GNC phase names from the ground's mission database (ground/mission_db.py,
+// served by the console as /defs.json), so they match the flight software.
+let PHASES = {};
+fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
 const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED'];
 
 // ---------------------------------------------------------------------------
