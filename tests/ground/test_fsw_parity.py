@@ -107,9 +107,10 @@ class CommandCodes(unittest.TestCase):
     def test_rts_numbers(self):
         """The RTS the console starts to re-arm FDIR, and the RTSs LC starts."""
         self.assertIn("FDIR re-arm", read(TABLES / f"sc_rts{db.RTS_FDIR_REARM:03d}.c"))
-        d = defines(TABLES / "lc_def_adt.c")
-        self.assertEqual(d["DOCK_RTS_LINK_LOSS_ABORT"], db.RTS_FDIR_ABORT)
-        self.assertEqual(d["DOCK_RTS_ACTUATOR_HOLD"], db.RTS_FDIR_HOLD)
+        d = defines(TABLES / "dock_fdir.h")
+        self.assertEqual(d["DOCK_RTS_ABORT"], db.RTS_FDIR_ABORT)
+        self.assertEqual(d["DOCK_RTS_HOLD"], db.RTS_FDIR_HOLD)
+        self.assertEqual(d["DOCK_RTS_REARM"], db.RTS_FDIR_REARM)
 
 
 class Enumerations(unittest.TestCase):
@@ -158,7 +159,7 @@ class Enumerations(unittest.TestCase):
                              text, re.S)
         active = [(rts, txt) for state, rts, txt in entries if state == "LC_APSTATE_ACTIVE"]
         self.assertEqual(len(active), len(db.FDIR_APS))
-        responses = {"DOCK_RTS_LINK_LOSS_ABORT": "ABORT", "DOCK_RTS_ACTUATOR_HOLD": "HOLD"}
+        responses = {"DOCK_RTS_ABORT": "ABORT", "DOCK_RTS_HOLD": "HOLD"}
         for ap, (rts, event_text) in enumerate(active):
             with self.subTest(ap=ap):
                 self.assertTrue(db.FDIR_APS[ap].endswith("-> " + responses[rts]))
@@ -290,14 +291,10 @@ class Limits(unittest.TestCase):
         self.assertEqual(c_numbers(t["ProfileMaxClose_ms"])[:n], L["envelope_max_close_ms"])
         for field, key in (("ProfileGuideFrac", "envelope_guide_frac"), ("ConeHalfAngle_deg", "cone_half_angle_deg"),
                            ("MinAllowedLateral_m", "cone_min_lateral_m"), ("CorridorCheckRange_m", "corridor_check_range_m"),
-                           ("AttRevertThreshold_deg", "att_revert_deg"), ("PassiveSafeRange_m", "passive_safe_range_m")):
+                           ("AttRevertThreshold_deg", "att_revert_deg"), ("PassiveSafeRange_m", "passive_safe_range_m"),
+                           ("LatEntryThreshold_m", "lat_entry_m")):
             with self.subTest(field):
                 self.assertEqual(c_number(t[field]), L[key])
-
-    def test_lateral_gate(self):
-        text = strip_comments(read(APPS / "gnc_app" / "fsw" / "src" / "gnc_app.h"))
-        m = re.search(r"#define\s+GNC_LAT_APPROACH_GATE\s+([\d.]+)f?", text)
-        self.assertEqual(float(m.group(1)), db.LIMITS["lat_approach_gate_m"])
 
     def test_nav_table(self):
         t = table_values(APPS / "nav" / "fsw" / "tables" / "nav_cfg_tbl.c")

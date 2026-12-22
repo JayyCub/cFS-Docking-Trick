@@ -66,9 +66,12 @@ export const LAYOUT = [
                th: `Green: within guidance's target (${L.envelope_guide_frac * 100}% of the envelope). Yellow: between that and the envelope. ` +
                    'Red: over the envelope. Gray: not closing.' } },
       { id: 'lateral', label: 'Lateral Offset', unit: 'm', hero: true, trend: true, dec: 3, bar: 50,
-        limits: [{ v: 0.10, sev: 'yellow' }, { v: L.lat_approach_gate_m, sev: 'red' }],
-        tip: { d: `Docking port offset from the centerline. Bar spans 0 to 1 m; the tick marks the ${L.lat_approach_gate_m.toFixed(2)} m gate GNC needs to enter APPROACH.`, src: STATE,
-               th: `Green: up to 0.10 m. Yellow: up to ${L.lat_approach_gate_m.toFixed(2)} m. Red: beyond it.` } },
+        limits: [{ v: L.lat_entry_m, sev: 'yellow' }],
+        tip: { d: `Docking port offset from the centerline. Bar spans 0 to 1 m. GNC enters APPROACH only once the offset is ` +
+                  `inside ${L.lat_entry_m.toFixed(2)} m (LatEntryThreshold_m) and steady; once on approach it reverts to CORRECT ` +
+                  'only outside the corridor (see Corridor Used).', src: STATE,
+               th: `Green: inside the ${L.lat_entry_m.toFixed(2)} m APPROACH entry gate. Yellow: outside it. ` +
+                   'Red: outside the approach cone at this range.' } },
       { id: 'corridor', label: 'Corridor Used', unit: '%', hero: true, trend: true, dec: 0, bar: 100,
         limits: [{ v: 80, sev: 'yellow' }, { v: 100, sev: 'red' }],
         tip: { d: `Lateral offset as a percentage of what the ${L.cone_half_angle_deg}° approach cone allows at this range ` +
