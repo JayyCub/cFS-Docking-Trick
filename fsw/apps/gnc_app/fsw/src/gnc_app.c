@@ -516,39 +516,16 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
-/* Small quaternion helpers (x, y, z, w; Hamilton product, v' = q v q*) —    */
-/* the same conventions as NAV.                                              */
+/* Docking-frame vector -> body frame: v_B = q_B_L q_L_D v_D                 */
+/* (quaternion helpers: rpod_math.h, the same conventions as NAV)            */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
-static void GNC_QuatRotate(const float q[4], const float v[3], float out[3])
-{
-    float t[3], ut[3];
-    t[0]  = 2.0f * (q[1] * v[2] - q[2] * v[1]);
-    t[1]  = 2.0f * (q[2] * v[0] - q[0] * v[2]);
-    t[2]  = 2.0f * (q[0] * v[1] - q[1] * v[0]);
-    ut[0] = q[1] * t[2] - q[2] * t[1];
-    ut[1] = q[2] * t[0] - q[0] * t[2];
-    ut[2] = q[0] * t[1] - q[1] * t[0];
-    out[0] = v[0] + q[3] * t[0] + ut[0];
-    out[1] = v[1] + q[3] * t[1] + ut[1];
-    out[2] = v[2] + q[3] * t[2] + ut[2];
-}
-
-static void GNC_QuatConj(const float q[4], float out[4])
-{
-    out[0] = -q[0];
-    out[1] = -q[1];
-    out[2] = -q[2];
-    out[3] = q[3];
-}
-
-/* Docking-frame vector -> body frame: v_B = q_B_L q_L_D v_D */
 static void GNC_DockToBody(const GNC_APP_Input_t *tlm, const float v_D[3], float v_B[3])
 {
     float v_L[3], q_B_L[4];
-    GNC_QuatRotate(tlm->DockQuat_L, v_D, v_L);
-    GNC_QuatConj(tlm->AttQuat_L, q_B_L);
-    GNC_QuatRotate(q_B_L, v_L, v_B);
+    RPOD_QuatRotatef(tlm->DockQuat_L, v_D, v_L);
+    RPOD_QuatConjf(tlm->AttQuat_L, q_B_L);
+    RPOD_QuatRotatef(q_B_L, v_L, v_B);
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -601,7 +578,7 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
         return 0.0f;
 
     /* port relative to the target port = CoM drift + this fixed offset */
-    GNC_QuatRotate(tlm->DockQuat_L, tlm->PortPos_D, port_L);
+    RPOD_QuatRotatef(tlm->DockQuat_L, tlm->PortPos_D, port_L);
     off[0] = (double)port_L[0] - tlm->RelPos_X;
     off[1] = (double)port_L[1] - tlm->RelPos_Y;
     off[2] = (double)port_L[2] - tlm->RelPos_Z;
@@ -933,8 +910,8 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
         ff_L[0] = -ax * dt;
         ff_L[1] = -ay * dt;
         ff_L[2] = -az * dt;
-        GNC_QuatConj(tlm->DockQuat_L, q_D_L);
-        GNC_QuatRotate(q_D_L, ff_L, ff_D);
+        RPOD_QuatConjf(tlm->DockQuat_L, q_D_L);
+        RPOD_QuatRotatef(q_D_L, ff_L, ff_D);
         for (i = 0; i < 3; i++)
         {
             GNC_APP_Data.FfAccum_D[i] += ff_D[i];

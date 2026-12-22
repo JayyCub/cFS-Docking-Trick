@@ -18,20 +18,12 @@
 #include <string.h>
 
 #include "nav_filter.h"
+#include "rpod_math.h" /* RPOD_Cross3f, RPOD_QuatConjf, RPOD_QuatRotatef */
 
 /* ======================================================================= */
-/* Small vector / quaternion helpers                                        */
+/* Small vector / quaternion helpers (the ones GNC also needs are in        */
+/* rpod_math.h)                                                             */
 /* ======================================================================= */
-
-static void Cross(const float a[3], const float b[3], float out[3])
-{
-    float x = a[1] * b[2] - a[2] * b[1];
-    float y = a[2] * b[0] - a[0] * b[2];
-    float z = a[0] * b[1] - a[1] * b[0];
-    out[0]  = x;
-    out[1]  = y;
-    out[2]  = z;
-}
 
 static float Norm3(const float v[3])
 {
@@ -59,28 +51,6 @@ void NAV_QuatMul(const float a[4], const float b[4], float out[4])
     out[1]  = y;
     out[2]  = z;
     out[3]  = w;
-}
-
-void NAV_QuatConj(const float q[4], float out[4])
-{
-    out[0] = -q[0];
-    out[1] = -q[1];
-    out[2] = -q[2];
-    out[3] = q[3];
-}
-
-void NAV_QuatRotate(const float q[4], const float v[3], float out[3])
-{
-    /* v' = v + w t + u × t, t = 2 u × v  (u = vector part) */
-    float t[3], ut[3];
-    Cross(q, v, t);
-    t[0] *= 2.0f;
-    t[1] *= 2.0f;
-    t[2] *= 2.0f;
-    Cross(q, t, ut);
-    out[0] = v[0] + q[3] * t[0] + ut[0];
-    out[1] = v[1] + q[3] * t[1] + ut[1];
-    out[2] = v[2] + q[3] * t[2] + ut[2];
 }
 
 bool NAV_QuatNormalize(float q[4], float tolerance)
@@ -147,7 +117,7 @@ static void QuatToDcm(const float q[4], double m[9])
 
     for (j = 0; j < 3; j++)
     {
-        NAV_QuatRotate(q, E[j], c);
+        RPOD_QuatRotatef(q, E[j], c);
         for (i = 0; i < 3; i++)
             m[i * 3 + j] = c[i];
     }
@@ -551,7 +521,7 @@ static bool AttUpdate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q
     double y[3], Rm[9], dx[NAV_NA];
     int    i;
 
-    NAV_QuatConj(A->Q, q_c);
+    RPOD_QuatConjf(A->Q, q_c);
     NAV_QuatMul(q_c, q_meas, q_e);
     QuatToRotVec(q_e, rv);
     for (i = 0; i < 3; i++)
@@ -691,11 +661,11 @@ static void RpsFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], const float q_
     p_S[0] = range * cosf(el) * sinf(az);
     p_S[1] = range * sinf(el);
     p_S[2] = range * cosf(el) * cosf(az);
-    NAV_QuatRotate(Cfg->RpsQuat_B, p_S, p_B);
+    RPOD_QuatRotatef(Cfg->RpsQuat_B, p_S, p_B);
     for (i = 0; i < 3; i++)
         p_B[i] += Cfg->RpsPos_B[i];
-    NAV_QuatRotate(q_L_B, p_B, p_L);
-    NAV_QuatRotate(q_L_T, Cfg->TargetPortPos_T, tp_L);
+    RPOD_QuatRotatef(q_L_B, p_B, p_L);
+    RPOD_QuatRotatef(q_L_T, Cfg->TargetPortPos_T, tp_L);
     for (i = 0; i < 3; i++)
         z[i] = (double)tp_L[i] - p_L[i];
 
@@ -774,7 +744,7 @@ static void IssUpdate(NAV_Iss_t *Iss, const NAV_CfgTbl_t *Cfg, const SIMLINK_Sim
         {
             memcpy(Iss->Pos_I, In->IssPos_I, sizeof(Iss->Pos_I));
             memcpy(Iss->Vel_I, In->IssVel_I, sizeof(Iss->Vel_I));
-            NAV_QuatConj(q_I_Lb, q_c);
+            RPOD_QuatConjf(q_I_Lb, q_c);
             NAV_QuatMul(q_c, q_I_T, Iss->Q_L_T);
             Iss->Age_s = 0.0;
             Iss->Have  = true;
@@ -860,9 +830,9 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
             float q_I_TP[4], q_tmp[4], q_I_S[4];
             NAV_QuatMul(Iss->Q_I_L, q_L_T, q_tmp);
             NAV_QuatMul(q_tmp, Cfg->TargetPortQuat_T, q_I_TP);
-            NAV_QuatConj(q_S_TP, q_tmp);
+            RPOD_QuatConjf(q_S_TP, q_tmp);
             NAV_QuatMul(q_I_TP, q_tmp, q_I_S);
-            NAV_QuatConj(Cfg->RpsQuat_B, q_tmp);
+            RPOD_QuatConjf(Cfg->RpsQuat_B, q_tmp);
             NAV_QuatMul(q_I_S, q_tmp, q_pose);
             pose = true;
         }
@@ -945,7 +915,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
     if (att)
     {
         float q_L_I[4];
-        NAV_QuatConj(Iss->Q_I_L, q_L_I);
+        RPOD_QuatConjf(Iss->Q_I_L, q_L_I);
         NAV_QuatMul(q_L_I, A->Q, q_L_B);
         Out->Status |= NAV_STATUS_ATT_VALID;
     }
@@ -1021,8 +991,8 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
             dr_I[i] = In->GpsPos_I[i] - Iss->PosNow_I[i];
         for (i = 0; i < 3; i++)
             dr_If[i] = (float)dr_I[i];
-        NAV_QuatConj(Iss->Q_I_L, q_L_I);
-        NAV_QuatRotate(q_L_I, dr_If, dr_Lf);
+        RPOD_QuatConjf(Iss->Q_I_L, q_L_I);
+        RPOD_QuatRotatef(q_L_I, dr_If, dr_Lf);
         memset(Rm, 0, sizeof(Rm));
         Rm[0] = Rm[4] = Rm[8] = (double)Cfg->RelGpsSigma_m * Cfg->RelGpsSigma_m;
         for (i = 0; i < 3; i++)
@@ -1067,8 +1037,8 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         {
             float w_LI_If[3] = {(float)Iss->W_LI_I[0], (float)Iss->W_LI_I[1], (float)Iss->W_LI_I[2]};
             float q_B_I[4];
-            NAV_QuatConj(A->Q, q_B_I);
-            NAV_QuatRotate(q_B_I, w_LI_If, w_LI_B);
+            RPOD_QuatConjf(A->Q, q_B_I);
+            RPOD_QuatRotatef(q_B_I, w_LI_If, w_LI_B);
         }
         for (i = 0; i < 3; i++)
             Out->AngRate_B[i] = (float)(gyro[i] - (A->Initialized ? A->Bias[i] : 0.0)) - w_LI_B[i];
@@ -1089,11 +1059,11 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
 
         /* Docking frame and docking attitude from the ISS attitude and table geometry */
         memcpy(q_L_D, Out->DockFrameQuat_L, sizeof(q_L_D));
-        NAV_QuatConj(Cfg->ChaserPortQuat_B, q_tmp);
+        RPOD_QuatConjf(Cfg->ChaserPortQuat_B, q_tmp);
         NAV_QuatMul(q_L_D, q_tmp, q_L_Bdes);
 
         /* Attitude error: q_e = conj(q_L_B) ⊗ q_L_Bdes, as a body-axis rotation vector */
-        NAV_QuatConj(q_L_B, q_tmp);
+        RPOD_QuatConjf(q_L_B, q_tmp);
         NAV_QuatMul(q_tmp, q_L_Bdes, q_e);
         QuatToRotVec(q_e, Out->AttErr_B);
 
@@ -1101,10 +1071,10 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         {
             float r_port_L[3], wxr_B[3], wxr_L[3], tp_L[3], pos_L[3], vel_L[3], q_D_L[4];
 
-            NAV_QuatRotate(q_L_B, Cfg->ChaserPortPos_B, r_port_L);
-            Cross(Out->AngRate_B, Cfg->ChaserPortPos_B, wxr_B);
-            NAV_QuatRotate(q_L_B, wxr_B, wxr_L);
-            NAV_QuatRotate(q_L_T, Cfg->TargetPortPos_T, tp_L);
+            RPOD_QuatRotatef(q_L_B, Cfg->ChaserPortPos_B, r_port_L);
+            RPOD_Cross3f(Out->AngRate_B, Cfg->ChaserPortPos_B, wxr_B);
+            RPOD_QuatRotatef(q_L_B, wxr_B, wxr_L);
+            RPOD_QuatRotatef(q_L_T, Cfg->TargetPortPos_T, tp_L);
 
             for (i = 0; i < 3; i++)
             {
@@ -1113,9 +1083,9 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
                 pos_L[i]        = (float)F->X[i] + r_port_L[i] - tp_L[i];
                 vel_L[i]        = (float)F->X[i + 3] + wxr_L[i];
             }
-            NAV_QuatConj(q_L_D, q_D_L);
-            NAV_QuatRotate(q_D_L, pos_L, Out->PortPos_D);
-            NAV_QuatRotate(q_D_L, vel_L, Out->PortVel_D);
+            RPOD_QuatConjf(q_L_D, q_D_L);
+            RPOD_QuatRotatef(q_D_L, pos_L, Out->PortPos_D);
+            RPOD_QuatRotatef(q_D_L, vel_L, Out->PortVel_D);
 
             Out->Range_m         = Norm3(Out->PortPos_D);
             Out->ClosingSpeed_ms = Out->PortVel_D[2];
