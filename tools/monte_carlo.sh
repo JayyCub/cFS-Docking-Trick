@@ -64,7 +64,8 @@ if d.get('error') and not d['docked']:
 else:
     print(('DOCKED' if d['docked'] else 'NOT DOCKED').ljust(11),
           'contact %.3f m/s %.3f m %.2f deg' % (d.get('contact_speed_mps',float('nan')), d.get('contact_lateral_m',float('nan')), d.get('contact_angle_deg',float('nan'))),
-          ' prop %.1f kg' % d.get('prop_used_kg',float('nan')), ' ABORT' if d.get('aborted') else '')"
+          ' prop %.1f kg' % d.get('prop_used_kg',float('nan')), ' ABORT' if d.get('aborted') else '',
+          ' LINK rx_bad %s rejected %s' % (d.get('rx_bad'), d.get('commands_rejected')) if d.get('link_ok') is False else '')"
 done
 
 python3 - "$RESULTS" <<'EOF'
@@ -82,6 +83,12 @@ for key, fmt in (("contact_speed_mps", "%.3f"), ("contact_lateral_m", "%.3f"), (
 bad = [r.get("seed") for r in rows if not r["docked"]]
 if bad:
     print("  not docked: seeds", bad)
+link = [r.get("seed") for r in rows if r.get("link_ok") is False]
+if link:
+    print("  link or actuator errors (rx_bad / commands_rejected): seeds", link)
+stale = sum(r.get("rx_stale", 0) for r in rows)
+if stale:
+    print("  stale answers from cFS (rx_stale), all cases: %d" % stale)
 err = [(r.get("seed"), r["error"]) for r in rows if r.get("error")]
 for seed, e in err:
     print("  seed %s: %s" % (seed, e))
