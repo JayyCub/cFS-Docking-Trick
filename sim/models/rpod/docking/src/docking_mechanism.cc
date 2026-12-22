@@ -11,10 +11,9 @@ PURPOSE:
 #include <cmath>
 #include <cstdio>
 
-/* Must match SIMLINK_MECH_* in cFS/apps/sim_io/fsw/inc/simlink_icd.h */
-#define RPOD_MECH_CAPTURE      0x1u
-#define RPOD_MECH_RING_CONTACT 0x2u
-#define RPOD_MECH_HARD_MATE    0x4u
+/* The cFS ICD header, compiled unchanged (common_types.h comes from
+** rpod/simlink/shim): mech_flags carries the SimLink SIMLINK_MECH_* bits. */
+#include "simlink_icd.h"
 
 namespace rpod
 {
@@ -311,16 +310,16 @@ void DockingMechanism::update(double t,
     mech_flags = 0;
     if(mode == DOCK_SOFT_CAPTURE || mode == DOCK_RETRACTING || mode == DOCK_HARD_MATED)
     {
-        mech_flags |= RPOD_MECH_CAPTURE;
+        mech_flags |= SIMLINK_MECH_CAPTURE;
     }
     if(mode != DOCK_STOWED && mode != DOCK_HARD_MATED &&
        (ring_load_N > contact_detect_N || v_mag(ring_disp) > 0.005 || v_mag(ring_tilt) > 0.005))
     {
-        mech_flags |= RPOD_MECH_RING_CONTACT;
+        mech_flags |= SIMLINK_MECH_RING_CONTACT;
     }
     if(mode == DOCK_HARD_MATED)
     {
-        mech_flags |= RPOD_MECH_HARD_MATE;
+        mech_flags |= SIMLINK_MECH_HARD_MATE;
     }
 }
 

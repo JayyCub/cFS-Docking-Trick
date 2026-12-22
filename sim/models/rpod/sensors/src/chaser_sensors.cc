@@ -10,14 +10,9 @@ PURPOSE:
 #include <algorithm>
 #include <cmath>
 
-/* Valid bits: must match SIMLINK_SENSOR_* in cFS/apps/sim_io/fsw/inc/simlink_icd.h.
-** (The bridge static-asserts the match where it includes both headers.) */
-#define RPOD_SENSOR_IMU      0x01u
-#define RPOD_SENSOR_ST       0x02u
-#define RPOD_SENSOR_RPS      0x04u
-#define RPOD_SENSOR_RPS_POSE 0x08u
-#define RPOD_SENSOR_GPS      0x10u
-#define RPOD_SENSOR_ISS_LINK 0x20u
+/* The cFS ICD header, compiled unchanged (common_types.h comes from
+** rpod/simlink/shim): the valid bits are the SimLink SIMLINK_SENSOR_* bits. */
+#include "simlink_icd.h"
 
 namespace rpod
 {
@@ -174,7 +169,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
     }
     if(!imu_fail)
     {
-        valid |= RPOD_SENSOR_IMU;
+        valid |= SIMLINK_SENSOR_IMU;
     }
 
     /* ---------------- Star tracker ---------------- */
@@ -237,7 +232,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
             T_from_rotvec(theta, R);
             m_xm(T_I_B, R, T_meas);
             q_from_T(T_meas, st_q_I_B);
-            valid |= RPOD_SENSOR_ST;
+            valid |= SIMLINK_SENSOR_ST;
         }
     }
 
@@ -261,7 +256,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
             rps_range = range + rs * n01(rng_rps);
             rps_az = std::atan2(los_S[0], los_S[2]) + rps_angle_sigma * n01(rng_rps);
             rps_el = std::asin(los_S[1] / range) + rps_angle_sigma * n01(rng_rps);
-            valid |= RPOD_SENSOR_RPS;
+            valid |= SIMLINK_SENSOR_RPS;
 
             if(range <= rps_pose_range)
             {
@@ -277,7 +272,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
                 T_from_rotvec(theta, R);
                 m_xm(T_S_TP, R, T_meas);
                 q_from_T(T_meas, rps_q_S_TP);
-                valid |= RPOD_SENSOR_RPS_POSE;
+                valid |= SIMLINK_SENSOR_RPS_POSE;
             }
         }
     }
@@ -302,7 +297,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
                 gps_pos_I[i] = chaser.composite_body.state.trans.position[i] + gps_common_err[i] + gps_chaser_err[i];
                 gps_vel_I[i] = chaser.composite_body.state.trans.velocity[i] + gps_vel_sigma * n01(rng_gps);
             }
-            valid |= RPOD_SENSOR_GPS;
+            valid |= SIMLINK_SENSOR_GPS;
         }
     }
 
@@ -334,7 +329,7 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
             T_from_rotvec(theta, R);
             m_xm(T_I_T, R, T_meas);
             q_from_T(T_meas, iss_q_I_T);
-            valid |= RPOD_SENSOR_ISS_LINK;
+            valid |= SIMLINK_SENSOR_ISS_LINK;
         }
     }
 }
