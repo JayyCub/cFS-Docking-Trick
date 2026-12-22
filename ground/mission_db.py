@@ -20,6 +20,7 @@ Used by ground/console_server.py, ground/gnc_cmd.py and the tools/ scripts
 (which add ground/ to sys.path). Standard library only.
 """
 
+import math
 import struct
 from dataclasses import dataclass, field
 
@@ -387,6 +388,59 @@ EVS_TYPES = {1: "DEBUG", 2: "INFO", 3: "ERROR", 4: "CRIT"}
 
 
 # ---------------------------------------------------------------------------
+# Limits: the flight software's own thresholds, so the console colours a value
+# red exactly when the vehicle's fault protection would act on it. Each names
+# the table or header it mirrors; tests/ground/test_fsw_parity.py reads them.
+# ---------------------------------------------------------------------------
+
+LIMITS = {
+    # gnc_param_tbl.c: approach envelope, max closing speed vs range (linear in
+    # between, flat outside); guidance targets ProfileGuideFrac of it. Closing
+    # above it in APPROACH/HOLD counts the OverspeedStreak.
+    "envelope_range_m": [0.0, 10.0, 20.0, 1000.0],          # ProfileRange_m
+    "envelope_max_close_ms": [0.15, 0.15, 0.36, 0.36],      # ProfileMaxClose_ms
+    "envelope_guide_frac": 0.9,                             # ProfileGuideFrac
+    # gnc_param_tbl.c: approach corridor, a cone out of the target port
+    "cone_half_angle_deg": 15.0,                            # ConeHalfAngle_deg
+    "cone_min_lateral_m": 0.15,                             # MinAllowedLateral_m
+    "corridor_check_range_m": 20.0,                         # CorridorCheckRange_m
+    "att_revert_deg": 6.0,                                  # AttRevertThreshold_deg
+    "passive_safe_range_m": 10.0,                           # PassiveSafeRange_m
+    # gnc_app.h: lateral offset gate for entering APPROACH
+    "lat_approach_gate_m": 0.50,                            # GNC_LAT_APPROACH_GATE
+    # lc_def_wdt.c watchpoint thresholds; the actionpoints fire on the first
+    # failing sample (MaxFailsBeforeRTS = 1)
+    "stale_abort_s": 2,                 # WP 0 TlmStaleSec >= 2 -> AP 0 -> RTS 2 ABORT
+    "under_delivery_cycles": 3,         # WP 3 UnderDeliveryStreak >= 3 -> AP 1 -> HOLD
+    "overspeed_cycles": 5,              # WP 7 OverspeedStreak >= 5 -> AP 4 -> HOLD
+    "corridor_cycles": 5,               # WP 8 CorridorStreak >= 5 -> AP 5 -> ABORT
+    # nav_cfg_tbl.c: LIDAR innovation gate and the relative-nav validity limits
+    "nav_gate_sigma": 6.0,                                  # GateSigma
+    "nav_max_pos_sigma_m": 0.5,                             # MaxPosSigma_m
+    "nav_max_vel_sigma_ms": 0.005,                          # MaxVelSigma_ms
+    "nav_max_att_sigma_rad": 0.005,                         # MaxAttSigma_rad
+}
+
+
+def envelope_limit(range_m: float) -> float:
+    """Max closing speed at a range, as GNC_APP_ProfileLimit (gnc_app.c)
+    computes it from the table above."""
+    r, v = LIMITS["envelope_range_m"], LIMITS["envelope_max_close_ms"]
+    if range_m <= r[0]:
+        return v[0]
+    for i in range(1, len(r)):
+        if range_m <= r[i]:
+            f = (range_m - r[i - 1]) / (r[i] - r[i - 1])
+            return v[i - 1] + f * (v[i] - v[i - 1])
+    return v[-1]
+
+
+def cone_allowed_lateral(range_m: float) -> float:
+    """Lateral offset the approach cone allows at a range (gnc_app.c InCorridor)."""
+    return max(range_m * math.tan(math.radians(LIMITS["cone_half_angle_deg"])), LIMITS["cone_min_lateral_m"])
+
+
+# ---------------------------------------------------------------------------
 # Browser view of the database (served as /defs.json)
 # ---------------------------------------------------------------------------
 
@@ -407,4 +461,5 @@ def defs():
         "lc_ap_results": LC_AP_RESULTS,
         "fdir_aps": FDIR_APS,
         "evs_types": EVS_TYPES_SHORT,
+        "limits": LIMITS,
     }

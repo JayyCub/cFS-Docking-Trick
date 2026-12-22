@@ -3,6 +3,11 @@
 // description, src = packet, th = what the colors mean. Plain-English text
 // is in PLAIN.
 
+import { LIMITS as L } from './defs.js';
+
+const ENV_TEXT = `${L.envelope_max_close_ms[0].toFixed(2)} m/s inside ${L.envelope_range_m[1]} m, ` +
+  `rising to ${Math.max(...L.envelope_max_close_ms).toFixed(2)} m/s at ${L.envelope_range_m[2]} m and beyond`;
+
 export const STATE = 'GNC STATE packet, every GNC cycle';
 export const HK    = 'GNC HK packet, 1 Hz';
 export const LC    = 'LC HK packet';
@@ -49,18 +54,21 @@ export const LAYOUT = [
         tip: { d: 'Guidance phase in effect for this cycle.', src: STATE } },
       { id: 'range', label: 'Range', unit: 'm', hero: true, trend: true, dec: 2,
         tip: { d: 'NAV distance, docking port to docking port.', src: STATE } },
-      { id: 'closing', label: 'Closing Speed', unit: 'm/s', hero: true, trend: true, dec: 3, bar: 0.30 / 0.35 * 100,
-        limits: [{ v: 0.30, sev: 'red' }],
-        tip: { d: 'Rate the range is shrinking; positive means closing. Bar spans 0 to 0.35 m/s; the tick marks the 0.30 m/s limit.', src: STATE,
-               th: 'Green: closing within the limit. Red: over 0.30 m/s. Gray: not closing.' } },
+      { id: 'closing', label: 'Closing Speed', unit: 'm/s', hero: true, trend: true, dec: 3, bar: 0,
+        limits: [],   // set per update: the envelope at the current range
+        tip: { d: `Rate the range is shrinking; positive means closing. GNC's approach envelope (gnc_param_tbl.c) allows ${ENV_TEXT}; ` +
+                  `above it in APPROACH or HOLD counts toward the LC overspeed HOLD. The bar's tick marks the envelope at the current range.`, src: STATE,
+               th: `Green: within guidance's target (${L.envelope_guide_frac * 100}% of the envelope). Yellow: between that and the envelope. ` +
+                   'Red: over the envelope. Gray: not closing.' } },
       { id: 'lateral', label: 'Lateral Offset', unit: 'm', hero: true, trend: true, dec: 3, bar: 50,
-        limits: [{ v: 0.10, sev: 'yellow' }, { v: 0.50, sev: 'red' }],
-        tip: { d: 'Docking port offset from the centerline. Bar spans 0 to 1 m; the tick marks the 0.50 m gate.', src: STATE,
-               th: 'Green: up to 0.10 m. Yellow: up to 0.50 m. Red: beyond 0.50 m.' } },
+        limits: [{ v: 0.10, sev: 'yellow' }, { v: L.lat_approach_gate_m, sev: 'red' }],
+        tip: { d: `Docking port offset from the centerline. Bar spans 0 to 1 m; the tick marks the ${L.lat_approach_gate_m.toFixed(2)} m gate GNC needs to enter APPROACH.`, src: STATE,
+               th: `Green: up to 0.10 m. Yellow: up to ${L.lat_approach_gate_m.toFixed(2)} m. Red: beyond it.` } },
       { id: 'corridor', label: 'Corridor Used', unit: '%', hero: true, trend: true, dec: 0, bar: 100,
-        limits: [{ v: 100, sev: 'red' }],
-        tip: { d: 'Lateral offset as a percentage of the 0.50 m approach gate.', src: STATE,
-               th: 'Green: inside the gate. Red: at or past it.' } },
+        limits: [{ v: 80, sev: 'yellow' }, { v: 100, sev: 'red' }],
+        tip: { d: `Lateral offset as a percentage of what the ${L.cone_half_angle_deg}° approach cone allows at this range ` +
+                  `(at least ${L.cone_min_lateral_m} m). Outside it inside ${L.corridor_check_range_m} m counts toward the LC corridor ABORT.`, src: STATE,
+               th: 'Green: under 80% of the cone. Yellow: 80% to 100%. Red: outside the cone.' } },
       { id: 'pitch', label: 'Pitch Error', unit: '°', hero: true, trend: true, dec: 1, limits: attLimits(), tip: attTip('Pitch') },
       { id: 'yaw',   label: 'Yaw Error',   unit: '°', hero: true, trend: true, dec: 1, limits: attLimits(), tip: attTip('Yaw') },
       { id: 'roll',  label: 'Roll Error',  unit: '°', hero: true, trend: true, dec: 1, limits: attLimits(), tip: attTip('Roll') },
@@ -73,8 +81,10 @@ export const LAYOUT = [
   { title: 'Attitude, Position & Velocity', charts: CHARTS, rows: [] },
   { title: 'Link & Commanding', rows: [
     [
-      { id: 'stale', label: 'Telemetry Stale', unit: 's', limits: [{ v: 2, sev: 'yellow' }, { v: 5, sev: 'red' }],
-        tip: { d: 'Consecutive 1 Hz HK periods with no SIM_STATE, counted once the link has been up. Input to the link-loss abort.', src: HK, th: 'Green: under 2 s. Yellow: 2 s or more. Red: 5 s or more.' } },
+      { id: 'stale', label: 'Telemetry Stale', unit: 's', limits: [{ v: 1, sev: 'yellow' }, { v: L.stale_abort_s, sev: 'red' }],
+        tip: { d: `Consecutive 1 Hz HK periods with no SIM_STATE, counted once the link has been up. LC watchpoint 0 trips at ${L.stale_abort_s} s ` +
+                  'and actionpoint 0 starts RTS 2 (ABORT) on that sample, unless docked or already aborted.', src: HK,
+               th: `Green: 0. Yellow: under ${L.stale_abort_s} s. Red: ${L.stale_abort_s} s or more, the link-loss ABORT threshold.` } },
       { id: 'lastrx', label: 'Last Packet', tip: { d: 'Ground receive time of the latest GNC packet.', src: 'Ground console clock' } },
       { id: 'udp', label: 'SIM_STATE Rx', tip: { d: 'SIM_STATE messages GNC has received.', src: HK } },
       { id: 'cycles', label: 'GNC Cycles', tip: { d: 'Lock-step control cycles run (SIM_STATEs accepted).', src: HK } },
@@ -85,14 +95,16 @@ export const LAYOUT = [
   { title: 'FDIR', id: 'fdir', rows: [
     [
       { id: 'lc', label: 'LC State', wordy: true, tip: { d: 'Limit Checker application state.', src: LC, th: 'Green: ACTIVE. Yellow: any other state.' } },
-      { id: 'streak', label: 'Axial Under-Delivery', unit: 'cycles', limits: [{ v: 3, sev: 'red' }],
-        tip: { d: 'Consecutive cycles the axial burn delivered under 50% of the predicted Δv.', src: STATE, th: 'Yellow: above 0. Red: 3 or more.' } },
-      { id: 'overspeed', label: 'Overspeed Streak', unit: 'cycles', limits: [{ v: 5, sev: 'red' }],
-        tip: { d: 'Cycles above the approach envelope. LC responds with HOLD.', src: STATE, th: 'Yellow: above 0. Red: 5 or more.' } },
-      { id: 'corrstreak', label: 'Corridor Streak', unit: 'cycles', limits: [{ v: 5, sev: 'red' }],
-        tip: { d: 'Cycles outside the cone inside the corridor check range. LC responds with ABORT.', src: STATE, th: 'Yellow: above 0. Red: 5 or more.' } },
-      { id: 'drift', label: 'Free-Drift Closest', unit: 'm', limits: [{ v: 10, sev: 'yellow' }],
-        tip: { d: 'Closest the port would come to the target port in free drift (CW prediction; 0 if NAV is invalid, shown as ---).', src: STATE, th: 'Green: 10 m or more. Yellow: under 10 m.' } },
+      { id: 'streak', label: 'Axial Under-Delivery', unit: 'cycles', limits: [{ v: L.under_delivery_cycles, sev: 'red' }],
+        tip: { d: 'Consecutive cycles the axial burn delivered under 50% of the predicted Δv. In APPROACH, LC responds with HOLD.', src: STATE,
+               th: `Yellow: above 0. Red: ${L.under_delivery_cycles} or more (LC watchpoint 3).` } },
+      { id: 'overspeed', label: 'Overspeed Streak', unit: 'cycles', limits: [{ v: L.overspeed_cycles, sev: 'red' }],
+        tip: { d: 'Cycles above the approach envelope. LC responds with HOLD.', src: STATE, th: `Yellow: above 0. Red: ${L.overspeed_cycles} or more (LC watchpoint 7).` } },
+      { id: 'corrstreak', label: 'Corridor Streak', unit: 'cycles', limits: [{ v: L.corridor_cycles, sev: 'red' }],
+        tip: { d: 'Cycles outside the cone inside the corridor check range. LC responds with ABORT.', src: STATE, th: `Yellow: above 0. Red: ${L.corridor_cycles} or more (LC watchpoint 8).` } },
+      { id: 'drift', label: 'Free-Drift Closest', unit: 'm', limits: [{ v: L.passive_safe_range_m, sev: 'yellow' }],
+        tip: { d: 'Closest the port would come to the target port in free drift (CW prediction; 0 if NAV is invalid, shown as ---).', src: STATE,
+               th: `Green: ${L.passive_safe_range_m} m or more (passively safe). Yellow: under ${L.passive_safe_range_m} m.` } },
       { id: 'cam', label: 'Abort Retreat Δv', unit: 'm/s',
         tip: { d: 'Retreat Δv delivered so far in DEPART. Shown during DEPART or when non-zero.', src: STATE, th: 'Red: in DEPART.' } },
     ],
@@ -103,10 +115,15 @@ export const LAYOUT = [
         tip: { d: 'State of the relative navigation solution.', src: NAV, th: 'Green: valid. Yellow: converging, degraded or no LIDAR fix.' } },
       { id: 'navatt', label: 'Attitude Source', wordy: true,
         tip: { d: 'Sensors currently feeding the attitude solution.', src: NAV, th: 'Green: star tracker. Yellow: LIDAR pose or gyro only. Red: lost.' } },
-      { id: 'sigatt', label: 'σ Attitude', unit: '°', tip: { d: 'Filter 1-sigma attitude uncertainty.', src: NAV } },
-      { id: 'sigpos', label: 'σ Position', unit: 'cm', tip: { d: 'Filter 1-sigma position uncertainty.', src: NAV } },
-      { id: 'sigvel', label: 'σ Velocity', unit: 'mm/s', tip: { d: 'Filter 1-sigma velocity uncertainty.', src: NAV } },
-      { id: 'innov', label: 'Last Innovation', unit: 'σ', limits: [{ v: 4, sev: 'yellow' }], tip: { d: 'Size of the latest filter innovation, in sigmas.', src: NAV, th: 'Yellow: above 4 σ.' } },
+      { id: 'sigatt', label: 'σ Attitude', unit: '°', limits: [{ v: L.nav_max_att_sigma_rad * 180 / Math.PI, sev: 'red' }],
+        tip: { d: 'Filter 1-sigma attitude uncertainty.', src: NAV, th: `Red: over ${(L.nav_max_att_sigma_rad * 180 / Math.PI).toFixed(2)}°, NAV's attitude-valid limit.` } },
+      { id: 'sigpos', label: 'σ Position', unit: 'cm', limits: [{ v: L.nav_max_pos_sigma_m * 100, sev: 'red' }],
+        tip: { d: 'Filter 1-sigma position uncertainty.', src: NAV, th: `Red: over ${L.nav_max_pos_sigma_m * 100} cm, NAV's relative-nav-valid limit.` } },
+      { id: 'sigvel', label: 'σ Velocity', unit: 'mm/s', limits: [{ v: L.nav_max_vel_sigma_ms * 1000, sev: 'red' }],
+        tip: { d: 'Filter 1-sigma velocity uncertainty.', src: NAV, th: `Red: over ${L.nav_max_vel_sigma_ms * 1000} mm/s, NAV's relative-nav-valid limit.` } },
+      { id: 'innov', label: 'Last Innovation', unit: 'σ', limits: [{ v: 4, sev: 'yellow' }, { v: L.nav_gate_sigma, sev: 'red' }],
+        tip: { d: 'Size of the latest filter innovation, in sigmas.', src: NAV,
+               th: `Yellow: above 4 σ. Red: ${L.nav_gate_sigma} σ or more, outside NAV's gate (the fix was rejected).` } },
     ],
     [
       { id: 'gbias', label: 'Gyro Bias', wordy: true, sub: 'X / Y / Z, °/h', tip: { d: 'Estimated gyro bias per axis.', src: NAV } },
@@ -122,11 +139,12 @@ export const LAYOUT = [
 
 function attTip(axis) {
   return { d: `${axis} attitude error from the NAV quaternion.`, src: STATE,
-           th: 'Green: under 2°. Yellow: under 6°. Red: 6° or more.' };
+           th: `Green: under 2°. Yellow: under ${L.att_revert_deg}°. Red: ${L.att_revert_deg}° or more (GNC reverts APPROACH to CORRECT).` };
 }
 
 function attLimits() {
-  return [{ v: 2, sev: 'yellow' }, { v: -2, sev: 'yellow' }, { v: 6, sev: 'red' }, { v: -6, sev: 'red' }];
+  const r = L.att_revert_deg;
+  return [{ v: 2, sev: 'yellow' }, { v: -2, sev: 'yellow' }, { v: r, sev: 'red' }, { v: -r, sev: 'red' }];
 }
 
 export const PHASE_SEV = { IDLE: 'gray', CORRECT: 'yellow', APPROACH: 'cyan', DOCKED: 'green',
