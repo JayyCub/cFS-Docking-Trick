@@ -295,8 +295,8 @@ function updateLink(d) {
   tile('stale', String(stale), stale >= L.stale_abort_s ? 'red' : stale > 0 ? 'yellow' : 'green',
        { sub: `LC AP0 ABORT at ${L.stale_abort_s} s` });
   tile('lastrx', d.last_rx);
-  tile('udp', String(d.udp_pkts ?? '---'));
-  tile('cycles', String(d.wakeup ?? '---'));
+  tile('udp', String(d.sim_state_count ?? '---'));
+  tile('cycles', String(d.cycle_count ?? '---'));
   tile('cmdcnt', String(d.cmd_cnt ?? '---'));
   tile('cmderr', String(cmdErr), cmdErr > 0 ? 'red' : 'green');
 }
