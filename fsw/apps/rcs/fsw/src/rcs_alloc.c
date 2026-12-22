@@ -173,10 +173,7 @@ static void RCS_Nnls(double C[][6], const bool *Usable, uint32 n, const double y
         for (inner = 0; inner < 2 * n; inner++)
         {
             if (!RCS_SolvePassive(C, P, n, y, z))
-            {
-                P[best] = false;
-                return;
-            }
+                return; /* singular over P: keep the last feasible solution in x */
 
             double minRatio = 1.0;
             int    drop     = -1;
