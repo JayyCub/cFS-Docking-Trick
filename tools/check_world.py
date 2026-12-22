@@ -175,7 +175,8 @@ def main():
         dt = t[i] - t[i - 1]
         pred = [pred[j] + 0.5 * dt * (prev[j] + cur[j]) for j in range(3)]
         prev = cur
-        dH = [H(i)[j] - H0[j] for j in range(3)]
+        Hi = H(i)
+        dH = [Hi[j] - H0[j] for j in range(3)]
         actual_end = math.hypot(*dH)
         worst_res = max(worst_res, math.dist(dH, pred))
     Hm = math.hypot(*H0)
