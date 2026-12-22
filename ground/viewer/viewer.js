@@ -205,6 +205,7 @@ fetch('geometry.json').then(r => r.json()).then(g => {
 // Data
 // ---------------------------------------------------------------------------
 let truth = null, fsw = {}, lastTruthWall = 0, fswSeenAt = null;
+let hudDirty = true, hudAt = 0;     // the HUD redraws on new data, and twice a second for the age markers
 
 const truthSrc = new EventSource('stream');
 truthSrc.addEventListener('truth', (e) => {
@@ -212,6 +213,7 @@ truthSrc.addEventListener('truth', (e) => {
   if (d.connected === false) { truth = null; return; }
   truth = d;
   lastTruthWall = performance.now();
+  hudDirty = true;
 });
 const fswSrc = new EventSource('../events');
 fswSrc.addEventListener('gnc', (e) => {
@@ -219,6 +221,7 @@ fswSrc.addEventListener('gnc', (e) => {
   Object.assign(fsw, d);
   // GNC HK/STATE carry the console's receive time (the snapshot on connect may be old)
   if (d.rx_epoch) fswSeenAt = performance.now() - Math.max(Date.now() / 1000 - d.rx_epoch, 0) * 1000;
+  hudDirty = true;
 });
 
 // ---------------------------------------------------------------------------
@@ -231,19 +234,25 @@ function applyPose(obj, p, q) {
   obj.quaternion.copy(tmpQ.set(q[0], q[1], q[2], q[3]));
 }
 
+// Scratch objects for the per-frame pose math (no allocation in the render loop)
+const ringR0 = new THREE.Vector3(), ringZ = new THREE.Vector3(), ringDisp = new THREE.Vector3();
+const ringTilt = new THREE.Vector3(), ringAxis = new THREE.Vector3();
+const ringT = new THREE.Matrix3(), ringRot = new THREE.Matrix4(), ringBack = new THREE.Matrix4();
+const sunDir = new THREE.Vector3(), toEarth = new THREE.Vector3(0, 0, 1);
+
 function updateRing(d) {
   if (!ring.userData.rest || !d.ring_disp) return;
-  const r0 = v3(ring.userData.rest);
+  const r0 = ringR0.fromArray(ring.userData.rest);
   // retraction moves the rest point back along the port axis
-  const T = G.DRAGON_PORT_T, zAx = new THREE.Vector3(T[0][2], T[1][2], T[2][2]);
-  const disp = v3(d.ring_disp).applyMatrix3(new THREE.Matrix3().set(...T.flat()));
+  const T = G.DRAGON_PORT_T, zAx = ringZ.set(T[0][2], T[1][2], T[2][2]);
+  const disp = ringDisp.fromArray(d.ring_disp).applyMatrix3(ringT.set(...T.flat()));
   disp.addScaledVector(zAx, (d.extend ?? G.RING_EXTEND) - G.RING_EXTEND);
-  const tilt = v3(d.ring_tilt || [0, 0, 0]), ang = tilt.length();
-  const R = new THREE.Matrix4();
-  if (ang > 1e-9) R.makeRotationAxis(tilt.clone().normalize(), ang);
+  const tilt = ringTilt.fromArray(d.ring_tilt || [0, 0, 0]), ang = tilt.length();
+  const R = ringRot.identity();
+  if (ang > 1e-9) R.makeRotationAxis(ringAxis.copy(tilt).normalize(), ang);
   // T(r0 + disp) * R * T(-r0)
-  ring.matrix.copy(new THREE.Matrix4().makeTranslation(r0.x + disp.x, r0.y + disp.y, r0.z + disp.z)
-    .multiply(R).multiply(new THREE.Matrix4().makeTranslation(-r0.x, -r0.y, -r0.z)));
+  ring.matrix.makeTranslation(r0.x + disp.x, r0.y + disp.y, r0.z + disp.z)
+    .multiply(R).multiply(ringBack.makeTranslation(-r0.x, -r0.y, -r0.z));
 }
 
 function updateScene() {
@@ -263,10 +272,9 @@ function updateScene() {
   earth.position.set(0, 0, EARTH_R + alt);
   // Sun, and whether the station is in Earth's shadow.
   if (truth.sun && !truth.sun.includes(null)) {
-    const s = v3(truth.sun).normalize();
+    const s = sunDir.fromArray(truth.sun).normalize();
     sun.position.copy(s).multiplyScalar(1000);
     sun.target.position.set(0, 0, 0);
-    const toEarth = new THREE.Vector3(0, 0, 1);
     const eclipsed = s.dot(toEarth) > Math.cos(Math.asin(EARTH_R / (EARTH_R + alt)));
     sun.intensity = eclipsed ? 0.0 : 3.2;
     setText('sunlit', eclipsed ? 'eclipse' : 'sunlit', eclipsed ? 'warn' : 'ok');
@@ -326,11 +334,14 @@ function updateCamera() {
 // ---------------------------------------------------------------------------
 // HUD
 // ---------------------------------------------------------------------------
+// HUD cells by id; written only when the text or class actually changes
+const hudEls = {};
 function setText(id, text, cls) {
-  const el = document.getElementById(id);
+  const el = hudEls[id] ??= document.getElementById(id);
   if (!el) return;
-  el.textContent = text;
-  el.className = (el.className.includes('pill') ? 'pill ' : '') + (cls || '');
+  if (el.textContent !== text) el.textContent = text;
+  const className = (el.classList.contains('pill') ? 'pill ' : '') + (cls || '');
+  if (el.className !== className) el.className = className;
 }
 const f = (v, d = 2, u = '') => (v === null || v === undefined || Number.isNaN(v)) ? '—' : v.toFixed(d) + u;
 const deg = (r) => r * 57.29578;
@@ -455,10 +466,14 @@ addEventListener('resize', () => {
 });
 
 setCam(camMode);
-renderer.setAnimationLoop(() => {
+renderer.setAnimationLoop((now) => {
   updateScene();
   updateCamera();
-  updateHud();
+  if (hudDirty || now - hudAt > 500) {
+    updateHud();
+    hudDirty = false;
+    hudAt = now;
+  }
   renderer.render(scene, camera);
 });
 
