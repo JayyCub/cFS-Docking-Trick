@@ -127,8 +127,8 @@ def decode(path: Path):
             writer(".gnc_hk.csv", GNC_HK_FIELDS).writerow([t] + row)
         elif mid == EVS_LONG_MID and len(body) >= EVS.size:
             app, eid, etype, _, _, msg = EVS.unpack_from(body)
-            events.append(f"{t}  {EVS_TYPES.get(etype, etype):<5} {app.rstrip(b'\0').decode(errors='replace')} "
-                          f"{eid}: {msg.rstrip(b'\0').decode(errors='replace')}")
+            app, msg = (b.split(b"\0")[0].decode(errors="replace") for b in (app, msg))
+            events.append(f"{t}  {EVS_TYPES.get(etype, etype):<5} {app} {eid}: {msg}")
 
     for f, _ in writers.values():
         f.close()
