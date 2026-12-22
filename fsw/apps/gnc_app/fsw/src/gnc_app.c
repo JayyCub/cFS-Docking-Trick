@@ -633,7 +633,7 @@ static float GNC_APP_ProfileLimit(float range, const GNC_ParamTbl_t *p)
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamTbl_t *p)
 {
-    const double n = GNC_CW_MEAN_MOTION;
+    const double n = tlm->MeanMotion_rads;
     double       x0, y0, z0, vx, vy, vz, off[3], best = 1e30, t;
     float        port_L[3];
     int          i;
@@ -967,7 +967,7 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     /* cancelled.                                                           */
     if (tlm->RelNavValid)
     {
-        const float n  = GNC_CW_MEAN_MOTION;
+        const float n  = tlm->MeanMotion_rads;
         const float n2 = n * n;
         const float ax = 2.0f * n * tlm->RelVel_Z;
         const float ay = -n2 * tlm->RelPos_Y;
@@ -1244,6 +1244,13 @@ static void GNC_APP_BuildInput(const NAV_SolutionMsg_t *Msg, GNC_APP_Input_t *in
     memcpy(in->PortPos_D, Msg->PortPos_D, sizeof(in->PortPos_D));
     memcpy(in->AttQuat_L, Msg->AttQuat_L, sizeof(in->AttQuat_L));
     memcpy(in->DockQuat_L, Msg->DockFrameQuat_L, sizeof(in->DockQuat_L));
+    /* Measured orbit rate when NAV has the ISS state and it is a plausible LEO
+    ** value (the comparison also rejects NaN); the nominal ISS rate otherwise. */
+    if ((Msg->Status & NAV_STATUS_LVLH_VALID) != 0 &&
+        Msg->MeanMotion_rads >= GNC_CW_MEAN_MOTION_MIN && Msg->MeanMotion_rads <= GNC_CW_MEAN_MOTION_MAX)
+        in->MeanMotion_rads = Msg->MeanMotion_rads;
+    else
+        in->MeanMotion_rads = GNC_CW_MEAN_MOTION;
     if (p->LatVelAtPort)
     {
         in->LatVel_X = Msg->PortVel_D[0];

@@ -295,7 +295,7 @@ The sim's vehicle models are the real hardware and cFS tables are flight softwar
 | Thrust 400 N | `RCS_ThrTbl.Thrust_N` | `hw.rcs.thrust_N` (± 2 % per unit) | model |
 | Mass 12000 kg / inertia (48000, 48000, 24000) kg·m² | `ParamTbl.VehicleMass`, `Inertia_kgm2` | dry + propellant bodies in `geometry.py`; changes as propellant burns | model |
 | ISS port position / axes | `nav_cfg_tbl.c` (relative to ISS CoM) | `ISS_PORT_POS`, `ISS_PORT_T`, `ISS_CM` | model |
-| Mean motion | broadcast-derived in NAV; `GNC_CW_MEAN_MOTION` in `gnc_app.h` for the feed-forward | the actual orbit | model |
+| Mean motion | broadcast-derived in NAV and passed to GNC in the solution (`MeanMotion_rads`); GNC falls back to `GNC_CW_MEAN_MOTION` (`gnc_app.h`) without LVLH or outside a LEO band | the actual orbit | model |
 | Approach corridor half-angle 15° | `ParamTbl.ConeHalfAngle_deg` | viewer drawing only | model |
 
 ---
@@ -368,7 +368,7 @@ Set `HoldPoint1_m` and/or `HoldPoint2_m` in `gnc_param_tbl.c` (0 disables a wayp
 
 ### Tune the CW feedforward
 
-The feedforward is hardcoded in `GNC_APP_ComputeControl()` using `GNC_CW_MEAN_MOTION` (a `#define` in `gnc_app.h`, not yet in the parameter table). Add it to `GNC_ParamTbl_t` in `gnc_app_tbl.h` if you want to tune it at runtime.
+The feedforward in `GNC_APP_ComputeControl()` and the passive-safety drift prediction use the mean motion NAV measures from the ISS broadcast (`NAV_SolutionMsg_t.MeanMotion_rads`), accepted while `NAV_STATUS_LVLH_VALID` is set and the value lies between `GNC_CW_MEAN_MOTION_MIN` and `_MAX` (`gnc_app.h`, roughly 150 to 2000 km). Otherwise they use the nominal ISS value `GNC_CW_MEAN_MOTION` (0.00113 rad/s).
 
 ### Run the docking Monte Carlo
 

@@ -159,6 +159,7 @@ static void NAV_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
     Sol->VelSigma_ms  = Out.VelSigma_ms;
     Sol->AttSigma_rad = Out.AttSigma_rad;
     memcpy(Sol->DockFrameQuat_L, Out.DockFrameQuat_L, sizeof(Sol->DockFrameQuat_L));
+    Sol->MeanMotion_rads = Out.MeanMotion_rads;
 
     NAV_Data.HkTlm.Status       = Out.Status;
     NAV_Data.HkTlm.PosSigma_m   = Out.PosSigma_m;
