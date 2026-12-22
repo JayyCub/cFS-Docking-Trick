@@ -3,7 +3,6 @@
 
 #include <math.h>
 #include "cfe.h"
-#include "osapi.h"
 #include "gnc_app_msgids.h"
 #include "gnc_app_msg.h"
 #include "gnc_app_tbl.h"
@@ -31,62 +30,26 @@
 #define GNC_APP_PIPE_DEPTH 32
 
 /*
-** GNC controller gain defaults — documented here for reference only.
-** At runtime the control law reads from the loaded GNC_ParamTbl_t (gnc_app_tbl.h).
+** Frames GNC works in (defined by NAV, nav_msg.h):
+**   D  docking frame — +Z along the docking axis toward the target port, X/Y
+**      lateral. The axial channel steers D Z and the lateral channel D X/Y.
+**   B  chaser body — +Z out the docking port, +Y up, right-handed. Every
+**      request is rotated from D into B with NAV's attitude before it is sent.
+**   L  LVLH — used only by the CW feed-forward and the passive-safety drift
+**      prediction.
 **
-** AXIS CONVENTION (approach along world +Z, ship upright):
-**   Approach axis  : chaser body +Z = world +Z (transform.forward toward target)
-**   Lateral X axis : body +X = world +X (transform.right, left-right)
-**   Lateral Y axis : body +Y = world +Y (transform.up, up-down)
+** Actuator interface: GNC outputs the impulse to impart this cycle — P = m·Δv
+** (N·s) and L = I·Δω (N·m·s), body frame. The RCS app turns that into
+** per-thruster valve on-times from its own thruster table (allocation + PWM +
+** minimum impulse bit). GNC needs only mass properties; thruster force,
+** geometry and burn timing are RCS table data.
 **
-** RelVel_Z is the approach (axial) velocity — do NOT use it in the lateral channel.
-**
-** ACTUATOR MODEL (realism phase 2):
-**   GNC outputs the impulse to impart this cycle — P = m·Δv (N·s) and
-**   L = I·Δω (N·m·s), body frame. The RCS app turns that into per-thruster valve
-**   on-times from its own thruster table (allocation + PWM + minimum impulse
-**   bit). GNC needs only mass properties; thruster force, geometry and burn
-**   timing are no longer GNC parameters.
+** The control-law gains and limits live in the parameter table
+** (GNC_ParamTbl_t, gnc_app_tbl.h).
 */
-#define GNC_AXIAL_KP          0.02f   /* target closing speed = KP * range (m/s per m) */
-#define GNC_MIN_CLOSE_SPEED   0.02f   /* minimum approach speed (m/s) */
-#define GNC_MAX_CLOSE_SPEED   0.30f   /* maximum approach speed (m/s) */
 
 /* Hand-controller deflection (either stick, any axis) that hands control to the crew */
 #define GNC_HC_TAKEOVER_THRESHOLD 0.5f
-
-/*
-** Lateral position controller gains
-**
-** The lateral channel commands a target lateral velocity proportional to the
-** lateral position error, then fires burns to track that velocity — identical
-** in structure to the axial channel. The lateral errors are NAV's docking-port
-** offsets from the docking axis (LatOffset_X/Y, docking frame).
-*/
-#define GNC_LAT_KP           0.05f   /* commanded lateral speed = KP_LAT * position error (m/s per m) */
-#define GNC_MAX_LAT_SPEED    0.10f   /* lateral speed cap — prevents aggressive cross-track burns (m/s) */
-
-/*
-** Phase gate thresholds — hysteresis pair that prevents rapid phase bouncing.
-**
-** The GNC uses LateralOffset_m (NAV's port distance from the docking axis) as
-** the gate signal.  Hysteresis is intentional: once the
-** approach phase is entered the chaser will not revert to lateral-correct unless
-** the offset grows significantly, avoiding nuisance re-entries on small transients.
-*/
-#define GNC_LAT_APPROACH_GATE  0.50f /* m — enter APPROACH when lateral offset drops below this */
-#define GNC_LAT_CORRECT_GATE   1.00f /* m — enter LATERAL_CORRECT when offset rises above this  */
-
-/*
-** Attitude PD controller gains
-**
-** AttKp maps attitude error (radians) to a target angular rate (rad/s).
-** The D term is provided implicitly by the gyro rate AngVel — same structure
-** as the lateral channels (omega_tgt = Kp × error; omega_err = omega_tgt − AngVel).
-** MaxAttRate caps the commanded angular velocity on each axis.
-*/
-#define GNC_ATT_KP       0.50f   /* (rad/s)/rad — attitude proportional gain     */
-#define GNC_MAX_ATT_RATE 0.20f   /* rad/s — cap on commanded attitude rate        */
 
 /*
 ** Orbital mechanics constant for the CW feed-forward and the passive-safety
@@ -133,12 +96,7 @@
 #define GNC_APP_WAKEUP_INF_EID    2
 #define GNC_APP_PIPE_ERR_EID      3
 #define GNC_APP_SUB_ERR_EID       4
-#define GNC_APP_UDP_INIT_INF_EID  5
-#define GNC_APP_UDP_ERR_EID       6
-#define GNC_APP_MUTEX_ERR_EID     7
-#define GNC_APP_TASK_ERR_EID      8
-#define GNC_APP_CMD_INIT_INF_EID  9
-#define GNC_APP_CMD_ERR_EID       10
+/* 5-10 retired, do not reuse (GNC owns no sockets or child tasks) */
 #define GNC_APP_PHASE_INF_EID     11  /* GNC phase transition                      */
 #define GNC_APP_NOOP_INF_EID      12  /* NOOP command accepted                      */
 #define GNC_APP_RST_INF_EID       13  /* RESET_COUNTERS command accepted            */

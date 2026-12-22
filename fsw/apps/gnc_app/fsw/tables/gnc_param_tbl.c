@@ -4,7 +4,6 @@
 /*
 ** Default GNC parameter table.
 **
-** These values replicate the original #define constants from gnc_app.h.
 ** To change gains without recompiling the application:
 **   1. Edit the values below.
 **   2. Rebuild: (inside container) make native_std.install
