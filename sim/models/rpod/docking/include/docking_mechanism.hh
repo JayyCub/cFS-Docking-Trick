@@ -134,6 +134,9 @@ public:
     double contact_speed_mps;         //!< trick_units(m/s) closing speed at first contact
     double contact_lateral_m;         //!< trick_units(m) lateral miss at first contact
     double contact_angle_rad;         //!< trick_units(rad) misalignment at first contact
+    double mate_axial_m;              //!< trick_units(m) port axial gap at hard mate
+    double mate_lateral_m;            //!< trick_units(m) port lateral offset at hard mate
+    double mate_angle_rad;            //!< trick_units(rad) misalignment at hard mate
     unsigned int mech_flags;          //!< trick_units(--) SIMLINK_MECH_* bits: CAPTURE from soft capture on,
                                       //!<   RING_CONTACT while the ring is loaded or deflected off its rest
                                       //!<   pose (before hard mate), HARD_MATE once the hooks close
