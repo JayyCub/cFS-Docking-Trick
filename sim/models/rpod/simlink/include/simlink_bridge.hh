@@ -47,8 +47,8 @@ public:
     std::string cfs_host;        //!< trick_units(--) where SIM_IO listens
     int cfs_port;                //!< trick_units(--) SIM_IO ListenPort (5005)
     int listen_port;             //!< trick_units(--) SIM_IO DestPort (5006)
-    double timeout_ms;           //!< trick_units(--) wall-time wait for an answer while engaged
-    double resync_wait_ms;       //!< trick_units(--) wall-time wait per cycle while free-running
+    double timeout_ms;           //!< trick_units(ms) wall-time wait for an answer while engaged
+    double resync_wait_ms;       //!< trick_units(ms) wall-time wait per cycle while free-running
     int hold_until_cfs;          //!< trick_units(--) 1 = the first cycle waits for cFS
     double hold_max_s;           //!< trick_units(s) give up holding after this much wall time
     int verbose;                 //!< trick_units(--)
@@ -68,7 +68,7 @@ public:
     unsigned int rx_bad;         //!< trick_units(--) sync/version/type/length/CRC failures
     unsigned int rx_stale;       //!< trick_units(--) answers to an older Seq (discarded)
     unsigned int timeouts;       //!< trick_units(--)
-    double last_rtt_ms;          //!< trick_units(--) wall time from send to answer
+    double last_rtt_ms;          //!< trick_units(ms) wall time from send to answer
 
     void initialize();
     void shutdown();
@@ -78,6 +78,10 @@ public:
 
 private:
     int sock;                    //!< trick_io(**)
+    unsigned int cfs_addr;       //!< trick_io(**) cfs_host's IPv4 address, network byte order
+    std::string resolved_host;   //!< trick_io(**) the cfs_host cfs_addr was resolved from ("" = none)
+    /* Resolve cfs_host into cfs_addr unless already done for this name. */
+    bool resolve_host();
     bool send_state(double t, double cycle_dt, const ChaserSensors & sensors);
     /* Wait up to wait_ms for the command answering `seq`; true = applied. */
     bool await_command(double t, double wait_ms, DracoRcs & rcs);

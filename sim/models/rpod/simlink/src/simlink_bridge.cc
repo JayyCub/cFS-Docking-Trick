@@ -54,7 +54,8 @@ SimLinkBridge::SimLinkBridge()
       rx_stale(0),
       timeouts(0),
       last_rtt_ms(0.0),
-      sock(-1)
+      sock(-1),
+      cfs_addr(0)
 {
     for(int i = 0; i < 3; ++i)
     {
@@ -73,6 +74,12 @@ SimLinkBridge::~SimLinkBridge()
 
 void SimLinkBridge::initialize()
 {
+    /* Line-buffer stdout so the models' state-change messages (lock-step
+    ** engaged / lost, docking mechanism) reach a redirected log as they
+    ** happen and are not lost if the process is killed. */
+    std::fflush(stdout);
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+
     if(!enabled)
     {
         return;
@@ -101,6 +108,11 @@ void SimLinkBridge::initialize()
     }
     fcntl(sock, F_SETFL, fcntl(sock, F_GETFL, 0) | O_NONBLOCK);
 
+    /* Resolve the cFS host once, not inside the lock-step every cycle (a
+    ** host name could mean a DNS lookup). If it does not resolve yet (a
+    ** container still starting), send_state keeps trying. */
+    resolve_host();
+
     if(verbose)
     {
         std::printf("SimLinkBridge: SIM_STATE -> %s:%d, THRUSTER_CMD <- :%d (SimLink v%u)\n",
@@ -118,6 +130,33 @@ void SimLinkBridge::shutdown()
         close(sock);
         sock = -1;
     }
+}
+
+bool SimLinkBridge::resolve_host()
+{
+    /* cfs_host can still be changed from the input file or variable server;
+    ** a new name is resolved on its next use. */
+    if(!resolved_host.empty() && resolved_host == cfs_host)
+    {
+        return true;
+    }
+    in_addr a{};
+    if(inet_pton(AF_INET, cfs_host.c_str(), &a) != 1)
+    {
+        addrinfo hints{}, *res = nullptr;
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        if(getaddrinfo(cfs_host.c_str(), nullptr, &hints, &res) != 0 || !res)
+        {
+            std::fprintf(stderr, "SimLinkBridge: cannot resolve %s\n", cfs_host.c_str());
+            return false;
+        }
+        a = reinterpret_cast<sockaddr_in *>(res->ai_addr)->sin_addr;
+        freeaddrinfo(res);
+    }
+    cfs_addr = a.s_addr;
+    resolved_host = cfs_host;
+    return true;
 }
 
 static void put_header(uint8 * buf, uint16 type, uint32 seq, uint32 len, double t)
@@ -171,22 +210,14 @@ bool SimLinkBridge::send_state(double t, double cycle_dt, const ChaserSensors & 
     tr.Spare = 0;
     std::memcpy(buf + len - sizeof(tr), &tr, sizeof(tr));
 
+    if(!resolve_host())
+    {
+        return false;
+    }
     sockaddr_in dst{};
     dst.sin_family = AF_INET;
     dst.sin_port = htons(static_cast<uint16_t>(cfs_port));
-    if(inet_pton(AF_INET, cfs_host.c_str(), &dst.sin_addr) != 1)
-    {
-        addrinfo hints{}, *res = nullptr;
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_DGRAM;
-        if(getaddrinfo(cfs_host.c_str(), nullptr, &hints, &res) != 0 || !res)
-        {
-            std::fprintf(stderr, "SimLinkBridge: cannot resolve %s\n", cfs_host.c_str());
-            return false;
-        }
-        dst.sin_addr = reinterpret_cast<sockaddr_in *>(res->ai_addr)->sin_addr;
-        freeaddrinfo(res);
-    }
+    dst.sin_addr.s_addr = cfs_addr;
     const ssize_t n = sendto(sock, buf, len, 0, reinterpret_cast<sockaddr *>(&dst), sizeof(dst));
     if(n != static_cast<ssize_t>(len))
     {
