@@ -51,7 +51,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - `tools/check_consistency.py` (sim vs flight-software vehicle model), `tools/lint_sim.sh` (strict warnings for the sim models), `tools/check_docs_links.py` (Markdown links).
 - Ground unit tests (`tests/ground`, `tests/tools`): golden command bytes, decoder round trips, flight/ground parity.
 - **CI** (`.github/workflows/ci.yml`): ground tests on Python 3.10 and 3.12, link check and shellcheck; a flight-software build that then runs the smoke test, the integrity check, MM reads, an FM listing and a CFDP downlink of the recorder files; cppcheck; and a separate CodeQL workflow.
-- `tools/fdr_decode.py` runs on Python 3.10 again.
+- `tools/fdr_decode.py` runs on Python 3.10 again. Every Python tool answers `--help`, and checks its arguments before acting (`check_world.py --help` used to start the simulation).
 - Every shell script passes shellcheck. A single `run.sh` launches on macOS and Linux; the helpers live in `scripts/`, the image in `docker/`.
 
 ### Documentation

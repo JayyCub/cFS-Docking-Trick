@@ -13,6 +13,7 @@ under fsw/apps) and generated or third-party trees are skipped.
 Exit status 1 if anything is broken.
 """
 
+import argparse
 import re
 import subprocess
 import sys
@@ -97,7 +98,11 @@ def check(path: Path):
 
 
 def main(argv):
-    files = [Path(a).resolve() for a in argv] or list(own_markdown())
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("files", nargs="*", type=Path, help="Markdown files (default: every *.md in the repo)")
+    a = ap.parse_args(argv)
+    files = [f.resolve() for f in a.files] or list(own_markdown())
     problems = [p for f in files for p in check(f)]
     for p in problems:
         print(p)
