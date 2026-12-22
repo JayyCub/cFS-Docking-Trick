@@ -86,7 +86,7 @@ static void SIM_IO_HandleFrame(const uint8 *Buf, uint32 Len)
         {
             SIM_IO_Data.HkTlm.RxSeqRestarts++;
             CFE_EVS_SendEvent(SIM_IO_RX_SEQ_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "SIM_IO: SimLink Seq restarted (%lu -> %lu) — new Unity session",
+                              "SIM_IO: SimLink Seq restarted (%lu -> %lu) — new simulation session",
                               (unsigned long)SIM_IO_Data.SimStateMsg.Seq, (unsigned long)Hdr.Seq);
         }
     }
@@ -175,7 +175,8 @@ CFE_Status_t SIM_IO_OpenTx(void)
     if (getaddrinfo(SIM_IO_Data.Cfg->DestHost, NULL, &Hints, &Res) != 0 || Res == NULL)
     {
         CFE_EVS_SendEvent(SIM_IO_SOCKET_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "SIM_IO: cannot resolve %s — commands to Unity disabled", SIM_IO_Data.Cfg->DestHost);
+                          "SIM_IO: cannot resolve %s — commands to the simulation disabled",
+                          SIM_IO_Data.Cfg->DestHost);
         return CFE_STATUS_EXTERNAL_RESOURCE_FAIL;
     }
     inet_ntop(AF_INET, &((struct sockaddr_in *)Res->ai_addr)->sin_addr, IpStr, sizeof(IpStr));
@@ -241,7 +242,7 @@ void SIM_IO_SendThrusterCmd(const SIM_IO_ThrusterCmdMsg_t *Msg)
     if (OsStatus != (int32)sizeof(Buf))
     {
         SIM_IO_Data.HkTlm.TxErrors++;
-        CFE_EVS_SendEvent(SIM_IO_TX_ERR_EID, CFE_EVS_EventType_ERROR, "SIM_IO: send to Unity failed RC=%d",
+        CFE_EVS_SendEvent(SIM_IO_TX_ERR_EID, CFE_EVS_EventType_ERROR, "SIM_IO: send to simulation failed RC=%d",
                           (int)OsStatus);
         return;
     }
