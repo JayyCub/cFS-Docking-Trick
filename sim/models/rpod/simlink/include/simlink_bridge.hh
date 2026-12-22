@@ -14,7 +14,7 @@ PURPOSE:
      the current cycle arrives in time. At start-up it can hold the sim until
      cFS is up, so the vehicle doesn't drift away from its start pose.
 
-     Wire format: cFS/apps/sim_io/fsw/inc/simlink_icd.h (compiled into this
+     Wire format: fsw/apps/sim_io/fsw/inc/simlink_icd.h (compiled into this
      model, so there is one definition) and Docs/SIMLINK_ICD.md.)
 
 LIBRARY DEPENDENCY:
