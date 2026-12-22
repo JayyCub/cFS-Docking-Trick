@@ -5,7 +5,7 @@
 ** RCS event IDs.
 **
 ** Event IDs are part of the ground interface: the event log (DS fdr_evs
-** files), the ground console and Docs/OPERATIONS.md refer to them by number.
+** files), the ground console and docs/OPERATIONS.md refer to them by number.
 ** Never renumber or reuse one; retire it with a comment instead.
 */
 

@@ -60,7 +60,7 @@ and at least 6 thrusters are enabled (6-DOF). A thruster can be removed from
 allocation by clearing `Enabled` with a table load. RCS holds the table address
 only for one solve, and calls `CFE_TBL_Manage` from the HK wakeup.
 
-Thruster numbering and groups: `Docs/RCS_THRUSTER_REFERENCE.md`.
+Thruster numbering and groups: `docs/RCS_THRUSTER_REFERENCE.md`.
 
 ## Events
 

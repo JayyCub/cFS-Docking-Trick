@@ -1,6 +1,6 @@
-# Developer Reference — GNC & Navigation Autopilot
+# Developer Reference: GNC and Navigation
 
-Offline working guide for the navigation and autopilot subsystem. Covers every file you would touch when modifying guidance logic, phase transitions, or control laws. For build/run steps see [../README.md](../README.md) and [OPERATIONS.md](OPERATIONS.md); for the phase-by-phase build history see [PROJECT.md](PROJECT.md).
+Offline working guide for the navigation and autopilot subsystem. Covers every file you would touch when modifying guidance logic, phase transitions, or control laws. For build/run steps see [OPERATIONS.md](OPERATIONS.md); for the system as a whole, [ARCHITECTURE.md](ARCHITECTURE.md); for the history of the GNC tuning, [GNC_TUNING_LOG.md](GNC_TUNING_LOG.md).
 
 ---
 
@@ -34,15 +34,17 @@ RpodTruth     → TRUTH (viewer, logs only)
 
 | File | What it does | Edit when |
 |------|-------------|-----------|
-| `cFS/apps/gnc_app/fsw/src/gnc_app.c` | Phase state machine, control law, wakeup handler | Adding phases, changing guidance logic |
-| `cFS/apps/sim_io/` | Device I/O app — owns the SimLink sockets, SimLink framing, lock-step `SIM_STATE`/`THRUSTER_CMD` SB messages | Changing packet format or network topology (see `Docs/SIMLINK_ICD.md`) |
-| `cFS/apps/nav/` | Navigation — attitude MEKF (gyro + bias, star tracker, LIDAR pose) and a 9-state CW Kalman filter (IMU-propagated with accelerometer bias, LIDAR-updated), docking-frame port position/velocity, quaternion attitude error; geometry + sensor model in `nav_cfg_tbl.c`. `nav_filter.c` is cFE-free. Builds LVLH from the ISS broadcast; attitude is estimated inertially | Changing sensors, the estimator, or vehicle/port geometry |
-| `cFS/apps/rcs/` | RCS manager — NNLS thruster allocation + PWM (min impulse bit, per-cycle max, saturation scaling) from `rcs_thr_tbl.c` | Changing thruster geometry, thrust, pulse limits, or the allocation algorithm |
-| `cFS/apps/gnc_app/fsw/src/gnc_app.h` | Internal enums, structs, constants, event IDs, prototypes | Adding new state or event IDs |
-| `cFS/apps/gnc_app/fsw/inc/gnc_app_msg.h` | Public interface: command codes, HK and per-cycle STATE packets (size-asserted) | Adding a telemetry field or command (then update LC tables / ground tools that read it) |
-| `cFS/sample_defs/cpu1/tables/` | Mission FDIR + recorder tables: LC watchpoints/actionpoints, SC RTS 1–4, DS recorder, HS app monitor | Changing a fault threshold, response, or what gets recorded |
-| `cFS/apps/gnc_app/fsw/inc/gnc_app_tbl.h` | `GNC_ParamTbl_t` — tunable gains, mass properties, `LatVelAtPort` | Adding new gains you want in the table |
-| `cFS/apps/gnc_app/fsw/tables/gnc_param_tbl.c` | Default values for the gain table | Changing defaults at compile time |
+| `fsw/apps/gnc_app/fsw/src/gnc_app.c` | Phase state machine, control law, wakeup handler | Adding phases, changing guidance logic |
+| `fsw/apps/sim_io/` | Device I/O app — owns the SimLink sockets, SimLink framing, lock-step `SIM_STATE`/`THRUSTER_CMD` SB messages | Changing packet format or network topology (see [SIMLINK_ICD.md](SIMLINK_ICD.md)) |
+| `fsw/apps/nav/` | Navigation — attitude MEKF (gyro + bias, star tracker, LIDAR pose) and a 9-state CW Kalman filter (IMU-propagated with accelerometer bias, LIDAR-updated), docking-frame port position/velocity, quaternion attitude error; geometry + sensor model in `nav_cfg_tbl.c`. `nav_filter.c` is cFE-free. Builds LVLH from the ISS broadcast; attitude is estimated inertially | Changing sensors, the estimator, or vehicle/port geometry |
+| `fsw/apps/rcs/` | RCS manager — NNLS thruster allocation + PWM (min impulse bit, per-cycle max, saturation scaling) from `rcs_thr_tbl.c` | Changing thruster geometry, thrust, pulse limits, or the allocation algorithm |
+| `fsw/apps/gnc_app/fsw/src/gnc_app.h` | Internal enums, structs, constants, event IDs, prototypes | Adding new state or event IDs |
+| `fsw/apps/gnc_app/fsw/inc/gnc_app_msg.h` | Public interface: command codes, HK and per-cycle STATE packets (size-asserted) | Adding a telemetry field or command (then update LC tables / ground tools that read it) |
+| `fsw/rpod_defs/cpu1/tables/` | Mission tables: LC watchpoints/actionpoints, SC RTS 1–4, DS recorder, HS app monitor, HK summary copy table, MD dwell table; `dock_fdir.h` numbers the APs and RTSs | Changing a fault threshold, response, what gets recorded or summarised |
+| `fsw/rpod_defs/tables/` | CS checksummed-table list, TO_LAB subscriptions, SCH_LAB background schedule | Adding a table, a downlinked packet, or a scheduled wakeup |
+| `fsw/rpod_defs/inc/rpod_summary_tlm.h` | Layout of HK's `RPOD_SUMMARY` packet | Changing the vehicle summary |
+| `fsw/apps/gnc_app/fsw/inc/gnc_app_tbl.h` | `GNC_ParamTbl_t` — tunable gains, mass properties, `LatVelAtPort` | Adding new gains you want in the table |
+| `fsw/apps/gnc_app/fsw/tables/gnc_param_tbl.c` | Default values for the gain table | Changing defaults at compile time |
 
 ### Simulation Side (Trick / JEOD, C++ and Python)
 
@@ -60,7 +62,15 @@ RpodTruth     → TRUTH (viewer, logs only)
 | `sim/models/rpod/iss/` | `IssAttitudeControl`: equilibrium-attitude CMG hold, desaturation | Changing ISS attitude behaviour |
 | `sim/models/rpod/simlink/` | `SimLinkBridge`: SIM_STATE packing, lock-step, timeouts | Changing lock-step behaviour |
 | `sim/models/rpod/truth/` | `RpodTruth`: port-to-port truth, LVLH poses, Sun direction — viewer and logs only; flight software never sees it | Changing what the viewer or recorder shows |
-| `viewer/`, `viewer_bridge.py` | three.js view and its variable-server feed; `viewer/model_align.js` places the models | Changing the 3D view |
+| `ground/viewer/`, `ground/viewer_bridge.py` | three.js view and its variable-server feed; `ground/viewer/model_align.js` places the models | Changing the 3D view |
+
+### Ground Side (Python)
+
+| File | What it does | Edit when |
+|------|-------------|-----------|
+| `ground/mission_db.py` | The mission database: MIDs, packet formats, command dictionary, phase and event names, limits | Any telemetry or command change (then run the parity tests) |
+| `ground/console_server.py`, `ground/web/console/` | The console: telemetry receive and decode, server-sent events, page and tiles (`layout.js`) | Adding a display |
+| `tests/ground/test_fsw_parity.py` | Checks `mission_db.py` against the flight-software headers and tables | When a check fails, fix whichever side is wrong |
 
 After editing anything under `sim/`, run `sim/build.sh` (it cleans by itself when a header changed). Input-file changes need no rebuild.
 
@@ -212,14 +222,14 @@ Any stick deflection over 0.5 enters MANUAL from any undocked phase, including I
 
 ---
 
-## UDP Interface (SimLink v5)
+## UDP Interface (SimLink v6)
 
 The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SIMLINK_ICD.md](SIMLINK_ICD.md)**. Short version:
 
 - The sim sends a 260-byte `SIM_STATE` frame (raw sensor readings, GPS, ISS broadcast, hand controllers, mechanism switches) to port 5005 once per GNC cycle (0.2 s of sim time), then waits.
 - cFS `sim_io` validates the frame and publishes it on the Software Bus. `nav` publishes a navigation solution; `gnc_app` runs one cycle on it and publishes an impulse request; `rcs` allocates it and publishes `THRUSTER_CMD` (valve on-times); `sim_io` frames that back to the sim on port 5006 with the same Seq.
 - The sim opens the valves and JEOD integrates the next 0.2 s. With no answer within 500 ms the sim closes the valves, free-runs, and re-engages automatically.
-- If no command arrives for 3 s, `UdpCommandReceiver` clears cFS authority and zeros the thrusters.
+- On the cFS side, two seconds without a `SIM_STATE` is a fault: LC AP 0 starts the ABORT sequence (see [Fault Protection](#fault-protection)).
 
 ---
 
@@ -250,7 +260,7 @@ The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SI
 | `CamDeltaV_ms` / `CamMaxDeltaV_ms` | 0.10 / 0.30 | m/s | Abort retreat: nominal and cap |
 | `PassiveSafeRange_m` / `_Start_s` / `_Horizon_s` | 10 / 120 / 5600 | m, s | Passive-safety criterion for ending the retreat |
 
-Fault thresholds (sim link loss after 2 s, 3-cycle axial under-delivery) are not GNC parameters. They are LC watchpoints; see [Fault Protection](#fault-protection-fdir-lc--sc).
+Fault thresholds (sim link loss after 2 s, 3-cycle axial under-delivery) are not GNC parameters. They are LC watchpoints; see [Fault Protection](#fault-protection).
 
 **NAV** lives in `NAV_CfgTbl_t` (`nav_tbl.h`, defaults in `nav_cfg_tbl.c` → `/cf/nav_cfg_tbl.tbl`, managed on the 1 Hz HK tick): chaser port / LIDAR mounting, ISS port pose and docking roll index, the sensor noise model, and filter tuning (process noise, 6-sigma innovation gate, 10-reject re-initialisation, the sigma limits for "relative nav VALID").
 
@@ -300,37 +310,42 @@ The sim's vehicle models are the real hardware and cFS tables are flight softwar
 
 ---
 
-## Fault Protection (FDIR: LC → SC)
+## Fault Protection
 
-Actionpoints 4 and 5 (realism phase 5) watch the approach envelope from GNC STATE's streak counters: `OverspeedStreak ≥ 5` → RTS 3 (HOLD), `CorridorStreak ≥ 5` → RTS 2 (ABORT, which is now the retreat manoeuvre). GNC only counts in the phases where each rule applies. `GNC_APP_LC_CYCLE_AP_LAST` = 5.
+FDIR is LC watchpoints and actionpoints starting SC stored command sequences. GNC measures, LC decides, SC responds. GNC and NAV publish what they observe (`TlmStaleSec` in GNC HK, the streak counters and flags in the per-cycle STATE packet, `ConsecRpsRejects` in the NAV solution) and take no fault action themselves. LC watchpoints turn those fields into conditions, LC actionpoints combine them into flight rules, and a rule that fails starts an SC stored command sequence (RTS). The ABORT and HOLD they send are the same GNC commands the ground uses. Every threshold and response lives in a table under `fsw/rpod_defs/cpu1/tables/`, so the flight rules change without touching GNC code.
 
-Actionpoints 2 and 3 (realism phase 4b) watch navigation: GNC STATE's `NAV_INVALID` flag for 10 cycles during APPROACH → RTS 2 (ABORT), and NAV SOLUTION's `ConsecRpsRejects ≥ 5` during APPROACH → RTS 3 (HOLD). Like AP 1 they're sampled by gnc_app at the end of each cycle (`GNC_APP_LC_CYCLE_AP_LAST` = 3).
+| AP | Fails when (RPN over watchpoints) | Persistence | Sampled by | Response |
+|----|-----------------------------------|-------------|------------|----------|
+| 0 | GNC HK `TlmStaleSec ≥ 2` AND NOT `Phase == DOCKED` AND NOT `Flags & ABORT_LATCH` | 1 sample | SCH_LAB, 1 Hz wall clock (must run while the sim is silent) | RTS 2: GNC ABORT |
+| 1 | GNC STATE `UnderDeliveryStreak ≥ 3` AND `Phase == APPROACH` | 1 | gnc_app, end of every lock-step cycle | RTS 3: GNC HOLD |
+| 2 | GNC STATE `Flags & NAV_INVALID` AND `Phase == APPROACH` | 10 cycles | gnc_app | RTS 2: GNC ABORT |
+| 3 | NAV SOLUTION `ConsecRpsRejects ≥ 5` AND `Phase == APPROACH` | 1 | gnc_app | RTS 3: GNC HOLD |
+| 4 | GNC STATE `OverspeedStreak ≥ 5` (GNC counts it in APPROACH and HOLD) | 1 | gnc_app | RTS 3: GNC HOLD |
+| 5 | GNC STATE `CorridorStreak ≥ 5` (counted inside 20 m) | 1 | gnc_app | RTS 2: GNC ABORT |
+| 6 | CS HK `TablesCSErrCounter ≥ 1` | 1 | SCH_LAB, 1 Hz | none: PASSIVE by design, the event alerts the ground |
 
-GNC measures, LC decides, SC responds. GNC publishes what it observes (`TlmStaleSec` in HK, `UnderDeliveryStreak` in the per-cycle STATE packet) and takes no fault action itself. LC watchpoints turn those fields into conditions, LC actionpoints combine them into flight rules, and a rule that fails starts an SC stored command sequence (RTS). The ABORT and HOLD they send are the same GNC commands the ground uses. Every threshold and response lives in a table under `cFS/sample_defs/cpu1/tables/`, so the flight rules can change without touching GNC code.
-
-| AP | Fails when (RPN over watchpoints) | Sampled by | Response |
-|----|-----------------------------------|------------|----------|
-| 0 | GNC HK `TlmStaleSec ≥ 2` AND NOT `Phase == DOCKED` AND NOT `Flags & ABORT_LATCH` | SCH_LAB, 1 Hz wall clock (must run while the sim is silent) | RTS 2: GNC ABORT |
-| 1 | GNC STATE `UnderDeliveryStreak ≥ 3` AND `Phase == APPROACH` | gnc_app, end of every lock-step cycle (persistence counts sim cycles) | RTS 3: GNC HOLD |
+APs 1–5 are sampled by gnc_app at the end of each cycle (`GNC_APP_LC_CYCLE_AP_FIRST`/`_LAST` in `gnc_app.h`), so their persistence counts simulation cycles.
 
 | RTS | When | Does |
 |-----|------|------|
-| 1 | Automatically at power-on | LC → ACTIVE (it boots DISABLED); enable RTS 2–4 (SC loads every RTS disabled) |
-| 2 | LC AP 0 | GNC ABORT |
-| 3 | LC AP 1 | GNC HOLD (stop closing, keep station-keeping; the ground decides GO or ABORT) |
-| 4 | Ground (`gnc_cmd.py rearm`, console **RE-ARM FDIR**) | LC SET_AP_STATE(all, ACTIVE) |
+| 1 | Automatically at power-on | LC → ACTIVE (it boots DISABLED); enable RTS 2–4 (SC loads every RTS disabled); load, validate and activate the MD dwell table |
+| 2 | LC AP 0, 2, 5 | GNC ABORT |
+| 3 | LC AP 1, 3, 4 | GNC HOLD (stop closing, keep station-keeping; the ground decides GO or ABORT) |
+| 4 | Ground (`rearm`, console **FDIR** button) | LC SET_AP_STATE(all, ACTIVE), then AP 6 back to PASSIVE |
 
 - **Re-arm after every response.** A fired actionpoint goes PASSIVE so a persisting fault can't restart its RTS every sample. That also means a second fault goes unanswered until you run RTS 4.
 - **Link-loss latency is about 4 s**, not 2 s. The watchpoint trips at 2 s of silence, and the 1 Hz LC sample and the SC wakeup each add up to about 1 s. In lock-step this doesn't matter physically: a silent sim is either stopped (dynamics frozen) or free-running with the valves closed. The abort only keeps guidance from resuming on its own.
-- **Files:** `lc_def_wdt.c` (watchpoints: packet, offset via `offsetof`, comparison), `lc_def_adt.c` (actionpoints: RPN, persistence, event text, RTS), `sc_rts001-004.c` (sequences; command checksums are computed at compile time because SC validates them). All of them are cpu1-only overrides: cpu2 shares the build but has no GNC.
-- **HS** (`hs_amt.c`) watches the execution counters of GNC_APP, RCS, SIM_IO, LC, SC and DS, and sends an event if one stops for 10 s. That catches a hung app, not a paused sim, because every app still wakes on its 1 Hz HK.
+- **Files:** `lc_def_wdt.c` (watchpoints: packet, offset via `offsetof`, comparison), `lc_def_adt.c` (actionpoints: RPN, persistence, event text, RTS), `sc_rts001-004.c` (sequences; command checksums are computed at compile time because SC validates them), `dock_fdir.h` (the AP and RTS numbers, shared with the ground parity tests).
+- **HS** (`hs_amt.c`) watches the execution counters of GNC_APP, NAV, RCS, SIM_IO, LC, SC, DS and the lab I/O apps, and sends an event if one stops for 10 s. That catches a hung app, not a paused sim, because every app still wakes on its 1 Hz HK.
+- **CS** (`cs_tablestbl.c`) checksums 20 tables in the background. `tools/table_integrity_check.py` exercises AP 6 end to end.
 
 ### Add a new fault response
 
 1. Publish the measurement from the owning app (HK if it must be evaluated while the sim is silent, STATE if it is per-cycle).
 2. Add watchpoint(s) to `lc_def_wdt.c`, using `offsetof()` on the packet struct from the app's public `*_msg.h`.
 3. Add an actionpoint to `lc_def_adt.c`, and put it in a sampled range: the SCH_LAB entry covers AP 0, and `GNC_APP_LC_CYCLE_AP_FIRST/LAST` covers the per-cycle group.
-4. Add or reuse an RTS. There are 4 by default (`SC_NUMBER_OF_RTS`), and RTS 1 must enable any new one.
+4. Add or reuse an RTS. There are 4 by default (`SC_NUMBER_OF_RTS`), and RTS 1 must enable any new one. Give new numbers names in `dock_fdir.h`.
+5. Add the AP to `FDIR_APS` in `ground/mission_db.py` so the console shows it; the parity tests check the two agree.
 
 ---
 
@@ -346,20 +361,20 @@ Edit `AxialKp`, `MaxCloseSpeed` (outer cap), and/or `MaxCloseSpeed_Inner` (inner
 2. Add transition logic in `GNC_APP_SelectPhase()` in `gnc_app.c`
 3. Add a case in `GNC_APP_ComputeControl()` to define the control law for that phase
 4. Add an EVS event ID and string for the phase transition in `gnc_app.h`
-5. Update the `PHASE_NAMES[]` array in `GNC_APP_ProcessSimState()` the `GncPhase` comment in `simlink_icd.h`, and `PHASES` in `viewer/viewer.js` and `tools/simlink_smoke.py`
+5. Update the `PHASE_NAMES[]` array in `gnc_app.c`, the `GncPhase` comment in `simlink_icd.h`, `PHASES` in `ground/mission_db.py`, and any phase-specific display in `ground/web/console/console.js`; then run the ground unit tests
 
 ### Add a new ground command
 
 1. Add a `_CC` constant in `gnc_app_msg.h`
 2. Add a case in `GNC_APP_ProcessCmd()` in `gnc_app.c`
 3. Add a new EVS event ID and string
-4. Add the command to `gnc_cmd.py` (Python CCSDS sender)
+4. Add it to `COMMANDS` in `ground/mission_db.py` (mnemonic, hazard class, the event that verifies it, an optional console button and key). `gnc_cmd.py` and the console pick it up from there; `test_fsw_parity.py` checks the function code against the header
 
 ### Add a sensor reading to SIM_STATE
 
 1. Add the field to `SIMLINK_SimState_t` in `sim_io/fsw/inc/simlink_icd.h` and update its size `_Static_assert`
 2. Produce it in `ChaserSensors::sample()` and pack it in `SimLinkBridge::send_state()` (the sim compiles the same header, so the layout follows automatically); rebuild with `sim/build.sh`
-3. Update the `STATE` format in `tools/simlink_smoke.py` and the table in `Docs/SIMLINK_ICD.md` — SIM_IO rejects any frame whose size or CRC does not match
+3. Update the `STATE` format in `tools/simlink_smoke.py` and the table in [SIMLINK_ICD.md](SIMLINK_ICD.md) — SIM_IO rejects any frame whose size or CRC does not match
 4. Use it in `nav_filter.c` (`NAV_Step`); run the smoke test, then `tools/closed_loop.sh`
 
 ### Enable / retune autonomous hold waypoints
@@ -372,34 +387,35 @@ The feedforward in `GNC_APP_ComputeControl()` and the passive-safety drift predi
 
 ### Run the docking Monte Carlo
 
-`tools/monte_carlo.sh <first> <last>` flies the real cFS against the Trick/JEOD world once per seed, with `RPOD_SEED` dispersing the start pose, mass properties, orbit geometry and hardware errors (`Modified_data/dispersions.py`). Each case gets a JSON verdict in `run_logs/mc_<stamp>/results.jsonl` and a summary at the end. Run it after any GNC, NAV or RCS change. Trade studies: change a table value in cFS (or a sim parameter in `Modified_data/`), rebuild, and rerun the same seeds.
+`tools/monte_carlo.sh <first> <last>` flies the real cFS against the Trick/JEOD world once per seed, with `RPOD_SEED` dispersing the start pose, mass properties, orbit geometry and hardware errors (`Modified_data/dispersions.py`). Each case gets a JSON verdict in `run_logs/mc_<stamp>/results.jsonl` and a summary at the end. Run it after any GNC, NAV or RCS change, with `MC_BASELINE=<a previous results.jsonl>` so `tools/mc_compare.py` judges the new run against the old one: closed-loop runs vary a little from run to run, so the gate compares means and spreads, not individual cases. Trade studies: change a table value in cFS (or a sim parameter in `Modified_data/`), rebuild, and rerun the same seeds.
 
-December 2026 (20 cases): 20/20 hard mates, no aborts; contact lateral 1.1 cm mean, 1.9 cm worst; propellant 18.8 kg mean.
+The current results are in [ARCHITECTURE.md §13.4](ARCHITECTURE.md#134-monte-carlo-toolsmonte_carlosh).
 
 ### Check the thruster hardware
 
-Each Draco's as-built errors are drawn at initialization: `hw.rcs.thrust_scale[i]` and `hw.rcs.dir_actual[i]` (read them with `tools/sim_set.py` while the sim runs). The truth recording logs `hw.rcs.force_struct` / `torque_struct` every cycle next to `hw.sensors.true_dv_B`, so delivered versus commanded impulse can be checked from `log_rpod.trk` with `tools/trk.py`. After moving or re-canting thrusters, change `DRACO` in `geometry.py` and the matching rows in `cFS/apps/rcs/fsw/tables/rcs_thr_tbl.c` (body frame relative to the CoM: subtract `DRAGON_DRY_CM`).
+Each Draco's as-built errors are drawn at initialization: `hw.rcs.thrust_scale[i]` and `hw.rcs.dir_actual[i]` (read them with `tools/sim_set.py` while the sim runs). The truth recording logs `hw.rcs.force_struct` / `torque_struct` every cycle next to `hw.sensors.true_dv_B`, so delivered versus commanded impulse can be checked from `log_rpod.trk` with `tools/trk.py`. After moving or re-canting thrusters, change `DRACO` in `geometry.py` and the matching rows in `fsw/apps/rcs/fsw/tables/rcs_thr_tbl.c` (body frame relative to the CoM: subtract `DRAGON_DRY_CM`).
 
 ---
 
 ## Restarting a Scenario
 
-Stop the sim and start it again (the dispersed start comes back with the same `RPOD_SEED`). cFS doesn't need restarting: SIM_IO counts the sequence restart, NAV re-initialises on the jump (event NAV 10), and GNC keeps its phase — send `python3 gnc_cmd.py abort` then `go` to start over from IDLE (this also re-arms both hold points), and `rearm` if an FDIR response fired.
+Stop the sim and start it again (the dispersed start comes back with the same `RPOD_SEED`). cFS doesn't need restarting: SIM_IO counts the sequence restart, NAV re-initialises on the jump (event NAV 10), and GNC keeps its phase — send `abort` then `go` to start over from IDLE (this also re-arms both hold points), and `rearm` if an FDIR response fired.
 
 ---
 
 ## Ground Command Quick Reference
 
 ```bash
-python3 gnc_cmd.py go      # release startup latch → begins CORRECT phase
-python3 gnc_cmd.py hold    # station-keep at current range
-python3 gnc_cmd.py go      # resume from HOLD
-python3 gnc_cmd.py abort   # coast immediately; inhibit guidance
-python3 gnc_cmd.py noop    # heartbeat (verifies command link)
-python3 gnc_cmd.py reset   # zero HK counters
-python3 gnc_cmd.py rearm   # SC RTS 4: re-arm the LC fault responses after one fired
-python3 gnc_cmd.py trace-on   # per-cycle "GNC #" line in the cFS console (EVS DEBUG)
-python3 gnc_cmd.py trace-off
+python3 ground/gnc_cmd.py go         # release the ABORT latch (boot) → CORRECT; also releases HOLD and MANUAL
+python3 ground/gnc_cmd.py hold       # station-keep at the current range (thrust only once guidance is enabled)
+python3 ground/gnc_cmd.py abort      # collision-avoidance retreat (DEPART), then IDLE with guidance inhibited
+python3 ground/gnc_cmd.py noop       # heartbeat (verifies the command link)
+python3 ground/gnc_cmd.py reset      # zero GNC HK counters
+python3 ground/gnc_cmd.py rearm      # SC RTS 4: re-arm the LC fault responses after one fired
+python3 ground/gnc_cmd.py nav-reset  # drop NAV's translation filter
+python3 ground/gnc_cmd.py trace-on   # per-cycle "GNC #" line in the cFS console (EVS DEBUG)
+python3 ground/gnc_cmd.py trace-off
+python3 ground/gnc_cmd.py --list     # the whole command dictionary
 ```
 
 Sent to CI_LAB on port 1234. Every command is acknowledged by an EVS event in the cFS console.
@@ -411,13 +427,13 @@ Sent to CI_LAB on port 1234. Every command is acknowledged by an EVS event in th
 | EID | Name | Meaning |
 |-----|------|---------|
 | 1 | INIT_INF | App initialized successfully |
-| 2 | WAKEUP_INF | Per-cycle `GNC #` line (DEBUG — off unless `gnc_cmd.py trace-on`; the STATE packet is the data channel) |
+| 2 | WAKEUP_INF | Per-cycle `GNC #` line (DEBUG — off unless `trace-on`; the STATE packet is the data channel) |
 | 11 | PHASE_INF | Phase transition (old→new) |
 | 12 | NOOP_INF | NOOP command received |
 | 13 | RST_INF | RESET_COUNTERS command received |
-| 14 | HOLD_INF | HOLD command received; shows current range |
+| 14 | HOLD_INF | HOLD accepted; shows the hold range, or that it waits for a usable NAV solution, or that guidance is inhibited until GO |
 | 15 | GO_INF | GO command received |
-| 16 | ABORT_CRIT | ABORT command received (CRITICAL severity) |
+| 16 | ABORT_CRIT | ABORT accepted: DEPART begins (CRITICAL severity) |
 | 17 | CMD_LEN_ERR | Malformed command (wrong length) |
 | 18 | CMD_CODE_ERR | Unknown command function code |
 | 19 | TBL_UPD_INF | Parameter table image activated |
@@ -438,20 +454,21 @@ Sent to CI_LAB on port 1234. Every command is acknowledged by an EVS event in th
 ## Build & Run Cheatsheet
 
 ```bash
-# Start Docker dev container (from project root on Mac)
-./cfs-dev.sh
+# Flight software: build (in the container), then run
+scripts/cfs-dev.sh make
+scripts/cfs-dev.sh bash -c 'cd build/exe/cpu1 && exec ./core-cpu1'
 
-# Inside container — build
-make native_std.install
+# Ground console and commands
+python3 ground/console_server.py     # http://localhost:8080
+python3 ground/gnc_cmd.py go
 
-# Inside container — run
-cd /build-native_std/exe/cpu1 && ./core-cpu1
-
-# Mac terminal — send ground commands
-python3 gnc_cmd.py go
-
-# Simulation (Mac)
-source env.sh && sim/build.sh
-cd sim/SIM_rpod && ./S_main_*.exe RUN_nominal/input.py   # or: ./run-mac.sh for everything
+# Simulation
+source scripts/env.sh && sim/build.sh
+cd sim/SIM_rpod && ./S_main_*.exe RUN_nominal/input.py   # or ./run.sh for everything
 # Viewer: http://localhost:8080/viewer/  (1-5 cameras, G geometry, WASD/RF + arrows/QE sticks)
+
+# Checks after a flight-software change
+python3 tools/simlink_smoke.py && python3 tools/table_integrity_check.py   # against a running cFS
+python3 -m unittest discover -s tests/ground
+MC_BASELINE=run_logs/mc_<stamp>/results.jsonl tools/monte_carlo.sh 1 20
 ```

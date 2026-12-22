@@ -18,7 +18,7 @@
 **      (+Z points at the target port, X/Y are lateral), origin at the target
 **      port face
 **
-** ground_console.py and tools/fdr_decode.py decode these with fixed struct
+** ground/mission_db.py and tools/fdr_decode.py decode these with fixed struct
 ** formats; the CompileTimeAsserts catch a layout change that would break them.
 */
 

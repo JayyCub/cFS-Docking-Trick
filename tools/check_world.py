@@ -9,7 +9,7 @@ World-model verification: runs (or reads) sim/SIM_rpod/RUN_checks and checks
      the Dragon + capture-ring pair about its CoM is gravity gradient across
      the ring's 4 m offset. The change in the pair's inertial angular momentum
      must match that tidal torque integrated from the recorded positions.
-  3. Sensor statistics vs the hardware spec in Docs/SIMLINK_ICD.md: gyro bias
+  3. Sensor statistics vs the hardware spec in docs/SIMLINK_ICD.md: gyro bias
      and noise, accelerometer bias and noise, star tracker cross / roll noise,
      LIDAR range and angle noise, GPS error size.
 
@@ -32,7 +32,7 @@ from trk import read_trk  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 SIM = ROOT / "sim" / "SIM_rpod"
 
-# Hardware spec (Docs/SIMLINK_ICD.md, Modified_data/hardware.py)
+# Hardware spec (docs/SIMLINK_ICD.md, Modified_data/hardware.py)
 GYRO_BIAS = (1.5e-6, -1.0e-6, 2.0e-6)
 GYRO_NOISE = 1.0e-5
 ACCEL_BIAS = (2.0e-5, -1.5e-5, 3.0e-5)

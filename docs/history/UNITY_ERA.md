@@ -1,6 +1,6 @@
-# DockingSim — Project Reference
+# Project Reference (Unity era)
 
-> **Historical document.** This is the project's original roadmap and phase log from the Unity era (spring–October 2026), kept for its history. Unity was replaced by NASA Trick + JEOD in December 2026; for the current system see [PROJECT_OVERVIEW.md](../PROJECT_OVERVIEW.md) and the Trick/JEOD phase at the end of the [Phases](#phases) section.
+> **Historical document.** This is the project's original roadmap and phase log from the Unity era (spring–October 2026), kept for its history. Unity was replaced by NASA Trick + JEOD in December 2026; for the current system see [ARCHITECTURE.md](../ARCHITECTURE.md) and the Trick/JEOD phase at the end of the [Phases](#phases) section.
 
 
 ## Goal
@@ -17,7 +17,7 @@ This is a learning project. Every design decision is made to mirror how real fli
 cFS_Project/
 ├── cfs-dev.sh                    ← start Docker dev container (ports 5005 + 1234)
 ├── gnc_cmd.py                    ← ground command sender (NOOP/HOLD/GO/ABORT/RESET)
-├── Docs/
+├── docs/
 │   ├── PROJECT.md                ← this file
 │   ├── OPERATIONS.md             ← step-by-step run guide
 │   ├── DEV_REFERENCE.md          ← control-law channel breakdown, parameter table, common tasks
@@ -69,7 +69,7 @@ cFS_Project/
 Establish realistic 6-DOF spacecraft dynamics inside Unity.
 
 - `VehicleState.cs` — central interface for all scripts; exposes position, velocity, attitude, angular velocity, mass, inertia tensor. Mass is set directly on the Rigidbody in the Inspector (4500 kg — Dragon 2 capsule + trunk + crew). Inertia is **computed automatically** each `Start()` from mass + shape (`shapeRadius`/`shapeLength`, a solid-cylinder approximation: I_roll = ½mr², I_pitch/yaw = m(3r²+l²)/12) — Unity's mesh-derived inertia is not used, since it assumes uniform density, which is wrong for a spacecraft with concentrated mass (heat shield, engines, batteries). `centerOfMassOverride` similarly overrides the mesh centroid when non-zero.
-- `RCSModel.cs` — 16 physical thrusters (T00–T15), each defined by a body-frame position + direction vector; T00–T03 are orbital retrograde thrusters excluded from docking maneuvers. A thruster firing produces coupled force **and** torque via Unity's `AddForceAtPosition` (equivalent to `r × F`) — no isolated "pure translation" or "pure rotation" bits. `ThrusterAllocator.cs` builds the 6×N effectiveness matrix and its pseudo-inverse once at startup; `SetWrenchCommand(Vector3 force, Vector3 torque, float duration)` is the cFS integration hook, mapping a desired wrench onto individual thruster on/off states (Draco thrusters are binary — full thrust or off). Unity auto-cuts each thruster when `Time.fixedTime >= burnEndTime`, so cFS never sends a stop packet. See Phase 6 below and [RCS_THRUSTER_REFERENCE.md](RCS_THRUSTER_REFERENCE.md) for the full geometry.
+- `RCSModel.cs` — 16 physical thrusters (T00–T15), each defined by a body-frame position + direction vector; T00–T03 are orbital retrograde thrusters excluded from docking maneuvers. A thruster firing produces coupled force **and** torque via Unity's `AddForceAtPosition` (equivalent to `r × F`) — no isolated "pure translation" or "pure rotation" bits. `ThrusterAllocator.cs` builds the 6×N effectiveness matrix and its pseudo-inverse once at startup; `SetWrenchCommand(Vector3 force, Vector3 torque, float duration)` is the cFS integration hook, mapping a desired wrench onto individual thruster on/off states (Draco thrusters are binary — full thrust or off). Unity auto-cuts each thruster when `Time.fixedTime >= burnEndTime`, so cFS never sends a stop packet. See Phase 6 below and [RCS_THRUSTER_REFERENCE.md](../RCS_THRUSTER_REFERENCE.md) for the full geometry.
 - `ClohessyWiltshire.cs` — Clohessy-Wiltshire orbital mechanics equations apply a differential gravity force to the chaser each FixedUpdate, producing realistic relative-motion drift when no thrusters fire. World axes approximate LVLH because the target is kinematic/stationary. Mean motion n = 0.00113 rad/s (ISS LEO).
 - `SimManager.cs` — throttled console logging of relative state.
 
@@ -146,7 +146,7 @@ All GNC gains moved from compiled `#define` constants into a `CFE_TBL`-managed s
 | `fsw/inc/gnc_app_tbl.h` | `GNC_ParamTbl_t` struct (24 floats, 96 bytes) |
 | `fsw/tables/gnc_param_tbl.c` | Default table values + `CFE_TBL_FILEDEF` macro |
 
-**Fields in `GNC_ParamTbl_t`** (current defaults — see [DEV_REFERENCE.md](DEV_REFERENCE.md) for the full role of each in the control law):
+**Fields in `GNC_ParamTbl_t`** (current defaults — see [DEV_REFERENCE.md](../DEV_REFERENCE.md) for the full role of each in the control law):
 
 | Field | Default | Meaning |
 |-------|---------|---------|
@@ -248,7 +248,7 @@ identical in structure to the existing lateral position controller.
 
 ## Trick/JEOD Overhaul (December 2026, complete)
 
-Unity was removed. The world is a NASA Trick simulation built on NASA JEOD (`sim/SIM_rpod`): both vehicles in a real orbit (GGM05C gravity, Sun/Moon, Earth rotation, MET drag, gravity-gradient torque), the ISS under CMG attitude control, Dragon's propellant as its own mass body, Draco valves with rise/tail-off and unit errors, sensors that report what real ones do (inertial star tracker with Sun/Earth exclusion, inertial gyro, GPS, the ISS state broadcast), and an IDSS-style docking system on JEOD's contact model (guide petals, attenuators, latches, retraction, hard mate). SimLink went to v6 with right-handed NASA frames; NAV, GNC and the tables were adapted to the more realistic world. A three.js viewer replaced the Unity scene. Verification: the v6 smoke test (13/13), closed-loop docking, and a 20-case Monte Carlo (20/20 hard mates, no aborts). Everything Phase 6 planned below was delivered here. Details: [PROJECT_OVERVIEW.md §14](../PROJECT_OVERVIEW.md#14-how-we-got-here).
+Unity was removed. The world is a NASA Trick simulation built on NASA JEOD (`sim/SIM_rpod`): both vehicles in a real orbit (GGM05C gravity, Sun/Moon, Earth rotation, MET drag, gravity-gradient torque), the ISS under CMG attitude control, Dragon's propellant as its own mass body, Draco valves with rise/tail-off and unit errors, sensors that report what real ones do (inertial star tracker with Sun/Earth exclusion, inertial gyro, GPS, the ISS state broadcast), and an IDSS-style docking system on JEOD's contact model (guide petals, attenuators, latches, retraction, hard mate). SimLink went to v6 with right-handed NASA frames; NAV, GNC and the tables were adapted to the more realistic world. A three.js viewer replaced the Unity scene. Verification: the v6 smoke test (13/13), closed-loop docking, and a 20-case Monte Carlo (20/20 hard mates, no aborts). Everything Phase 6 planned below was delivered here. Details: [ARCHITECTURE.md §14](../ARCHITECTURE.md#14-how-we-got-here).
 
 ---
 
@@ -309,7 +309,7 @@ Unity's `ThrusterAllocator` pseudo-inverse maps the wrench to physical thrusters
 This mirrors how real spacecraft GNC actually works: the guidance law computes desired `[Fx, Fy, Fz, Tx, Ty, Tz]`, a separate control allocator maps that wrench to individual thruster on-times, and each thruster inherently couples translation and rotation.
 
 ### 6-1 — Thruster Geometry Definition (complete)
-Define all 16 physical thrusters (T00–T15) as position + direction vectors in Dragon's body frame. See [RCS_THRUSTER_REFERENCE.md](RCS_THRUSTER_REFERENCE.md) for the full per-thruster table.
+Define all 16 physical thrusters (T00–T15) as position + direction vectors in Dragon's body frame. See [RCS_THRUSTER_REFERENCE.md](../RCS_THRUSTER_REFERENCE.md) for the full per-thruster table.
 
 **Touches:** `RCSModel.cs` (thruster data array)
 

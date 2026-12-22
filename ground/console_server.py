@@ -644,7 +644,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
         if ctype != "application/json":
             return 415, "Content-Type must be application/json"
-        # Browsers send these; a tool like curl or run-mac.sh sends neither
+        # Browsers send these; a tool like curl or run.sh sends neither
         site = self.headers.get("Sec-Fetch-Site")
         if site is not None and site not in ("same-origin", "none"):
             return 403, f"cross-site request ({site})"

@@ -48,7 +48,7 @@ Command authority:
 Usage (cFS running, SIM_IO DestHost resolving to this machine, CI_LAB on --ci-port):
     python3 tools/simlink_smoke.py [--host 127.0.0.1]
 
-Wire format: Docs/SIMLINK_ICD.md (mirrors fsw/apps/sim_io/fsw/inc/simlink_icd.h).
+Wire format: docs/SIMLINK_ICD.md (mirrors fsw/apps/sim_io/fsw/inc/simlink_icd.h).
 """
 import argparse
 import math
