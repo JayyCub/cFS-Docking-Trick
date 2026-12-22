@@ -1,10 +1,12 @@
 # Continuous integration: everything that runs without NASA Trick/JEOD.
 #
 #   ground  Python byte-compile, ground and tool unit tests (with the FSW
-#           parity checks), Markdown links, shellcheck
+#           parity checks) on Python 3.10 (Ubuntu 22.04, the fsw job's) and
+#           3.12; Markdown links and shellcheck once
 #   fsw     the flight software built exactly as docker/Dockerfile builds it,
 #           then run: the SimLink lock-step smoke test (14 scenarios, FDIR
-#           included) and the table-integrity check (CS + LC + MM)
+#           included), the table-integrity check (CS + LC + MM), MM memory
+#           reads, an FM listing and a CFDP downlink of the recorder files
 #   static  cppcheck on the four mission apps
 #
 # The closed loop and the Monte Carlo need the Trick/JEOD simulation and run
@@ -26,15 +28,18 @@ concurrency:
 
 jobs:
   ground:
-    name: Ground tools, tests and docs
+    name: Ground tools, tests and docs (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive   # the parity tests read NASA's headers
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - name: Byte-compile
         run: python -m compileall -q ground tools tests sim/SIM_rpod
       - name: Ground unit and parity tests
@@ -42,8 +47,10 @@ jobs:
       - name: Tool unit tests
         run: python -m unittest discover -s tests/tools -v
       - name: Markdown links
+        if: matrix.python == '3.12'
         run: python tools/check_docs_links.py
       - name: shellcheck
+        if: matrix.python == '3.12'
         run: >
           shellcheck -x run.sh scripts/*.sh tools/*.sh sim/build.sh
           ground/viewer/tools/*.sh fsw/rpod_defs/cpu1/container-start
@@ -67,7 +74,9 @@ jobs:
           submodules: recursive
       - name: Build (fsw/Makefile, -Werror)
         run: make -C fsw -j"$(nproc)"
-      - name: Run cFS; SimLink smoke test; table integrity check
+      - name: Run cFS; SimLink smoke test; table integrity; file downlink
+        env:
+          RPOD_TLM_DEST: 127.0.0.1     # cFS runs in this job's own container, not behind Docker
         run: |
           log="$GITHUB_WORKSPACE/cfs.log"
           (cd fsw/build/exe/cpu1 && exec ./core-cpu1) >"$log" 2>&1 &
@@ -81,6 +90,11 @@ jobs:
           sleep 4
           python3 tools/simlink_smoke.py
           python3 tools/table_integrity_check.py
+          python3 tools/mm.py lookup GNC_APP_Data
+          python3 tools/mm.py dump GNC_APP_Data 32
+          python3 tools/fm.py ls /cf
+          python3 tools/cfdp_get.py --close-ds --fdr --out "$GITHUB_WORKSPACE/downlink"
+          python3 tools/fdr_decode.py "$GITHUB_WORKSPACE"/downlink/fdr_gnc*.dat
       - name: cFS console log
         if: always()
         uses: actions/upload-artifact@v4

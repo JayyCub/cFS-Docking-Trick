@@ -528,11 +528,11 @@ The four mission apps fly the vehicle; NASA's standard apps do what every cFS sp
 | **CS** | Background CRC of the 20 tables that define the vehicle's behaviour (every mission-app table and the LC, SC, HS, DS, CF, FM, HK, SCH_LAB and TO_LAB tables), worked through a slice at a time on a 2 Hz background cycle. A miscompare raises an event and trips LC AP 6 (§10) | `cs_tablestbl.c` |
 | **HK** | Builds `RPOD_SUMMARY` (0x089C), a 104-byte, 1 Hz packet of the numbers a flight controller watches: phase, range, closing speed, lateral offset, NAV status and sigmas, link health, LC results, HS enables, CS and DS counters. One packet instead of ten for a thin downlink | `hk_cpy_tbl.c` (layout in `fsw/rpod_defs/inc/rpod_summary_tlm.h`, offsets checked at compile time) |
 | **MD** | Samples 16 `GNC_APP_Data` internals by symbol name at 1 Hz (phase, latches, hold-point arming, `HoldRange_m`, under-delivery streak, the mean motion NAV supplied, …): state that no telemetry packet carries. RTS 1 loads and activates the dwell table at boot | `md_dw01.c` |
-| **MM** | Ground peek and poke of memory, by address or by symbol (the PSP's RAM-direct mode is enabled for it). Used by `tools/table_integrity_check.py` to corrupt a live table on purpose | — |
-| **CF** | The CFDP file-transfer engine, ticked at 10 Hz | NASA's default configuration table |
-| **FM** | File management: directory listings, copy, move, delete, free space | NASA's default monitor table |
+| **MM** | Ground peek, poke and dump of memory, by address or by symbol (the PSP's RAM-direct mode is enabled for it). `tools/mm.py` is the ground front end; `tools/table_integrity_check.py` uses it to corrupt a live table on purpose | — |
+| **CF** | The CFDP file-transfer engine, ticked at 10 Hz. Downlinks the flight-recorder files to the ground as class 1 (unacknowledged) transfers, keeping the onboard copy; `tools/cfdp_get.py` is the receiving entity | NASA's default configuration table (spacecraft entity 25, ground 23) |
+| **FM** | File management: directory listings, file information, copy, move, delete, free space. `tools/fm.py` lists `/cf` and reports on a file | NASA's default monitor table |
 
-`ground/mission_db.py` decodes `RPOD_SUMMARY` and the MD dwell packet, and `tests/ground/test_fsw_parity.py` checks its formats against the C headers.
+`ground/mission_db.py` decodes `RPOD_SUMMARY` and the MD dwell packet and holds the MM, FM, CF, CS and TBL command layouts the ground tools use; `tests/ground/test_fsw_parity.py` checks all of them against the C headers. The tools share one command-and-telemetry link, `ground/cfs_link.py`, and the CFDP receiver is `ground/cfdp.py`.
 
 ---
 
@@ -635,8 +635,11 @@ A three.js page with no build step and no physics: it draws what the simulation 
 
 The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. Model alignment is in `ground/viewer/model_align.js`.
 
-### 11.4 Flight data recorder
-DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all housekeeping) and `/cf/fdr_evs<seq>.dat` (every event) next to `core-cpu1`. `tools/fdr_decode.py` turns them into CSVs (`.gnc_state.csv`, `.nav_solution.csv`, `.thruster_cmd.csv`, `.nav_hk.csv`, …) and an events text file.
+### 11.4 Flight data recorder and file downlink
+DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all housekeeping) and `/cf/fdr_evs<seq>.dat` (every event) next to `core-cpu1`. They come to the ground the way a spacecraft's would: `tools/fm.py ls` lists them with FM, and `tools/cfdp_get.py --close-ds --fdr` has DS close them and CF send each one over the telemetry link as a CFDP class 1 transfer; the ground reassembles each file and checks it against the sender's size and modular checksum. `tools/fdr_decode.py` turns them into CSVs (`.gnc_state.csv`, `.nav_solution.csv`, `.thruster_cmd.csv`, `.nav_hk.csv`, …) and an events text file.
+
+### 11.5 Diagnostics
+`tools/mm.py` reads flight-software memory through MM by symbol name: `lookup GNC_APP_Data`, `peek GNC_APP_Data+0x10`, `dump NAV_Data 64`, and, with `--confirm`, `poke`.
 
 ---
 
@@ -735,18 +738,19 @@ The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/disper
 
 Flight software keeps its nominal tables throughout, so every dispersion is a modelling error it has to absorb.
 
-**Results, 20 dispersed cases (December 2026, final build):**
+**Results, 20 dispersed cases (seeds 1–20, December 2026, current flight software):**
 
 | Metric | Result |
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
 | Closing speed at contact | 0.100 m/s mean (0.099–0.101) |
-| Lateral miss at contact | 1.1 cm mean, 1.9 cm worst |
-| Misalignment at contact | 0.64° mean, 0.92° worst |
+| Lateral miss at contact | 1.1 cm mean, 2.2 cm worst |
+| Misalignment at contact | 0.57° mean, 0.78° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.2 mm lateral and 0.57° worst |
-| Propellant, 25 m to contact | 18.8 kg mean, 21.4 kg worst |
-| Lock-step | no timeouts (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
+| Hard-mate alignment | 0.2 mm lateral and 0.53° worst |
+| Propellant, 25 m to contact | 18.8 kg mean, 21.1 kg worst |
+| Lock-step and link | no timeouts, no corrupt or rejected frames (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
+| Against the previous baseline | every metric's mean within 0.45 baseline sd, spread within 0.6–1.03× (`tools/mc_compare.py`) |
 
 ```bash
 tools/monte_carlo.sh 1 20                                      # seeds 1..20, ~2 minutes each
@@ -873,10 +877,12 @@ cFS-Docking-Trick/
 │   ├── viewer/                   three.js viewer: index.html, viewer.js, model_align.js, assets/*.glb
 │   ├── viewer_bridge.py          Trick variable server → viewer; hand controllers → sim
 │   ├── gnc_cmd.py                command uplink
+│   ├── cfs_link.py, cfdp.py      command/telemetry link for tools; CFDP class 1 receiver
 │   └── cmd_verify.py, sse.py, http_static.py, demo_tlm.py   console internals
 ├── tools/
 │   ├── simlink_smoke.py          cFS-only end-to-end test (Python world stand-in)
 │   ├── table_integrity_check.py  CS → LC chain test, with MM peek/poke
+│   ├── mm.py, fm.py, cfdp_get.py   memory diagnostics, file listings, CFDP file downlink
 │   ├── closed_loop.sh, auto_go.py   unattended cFS + sim run
 │   ├── monte_carlo.sh, run_summary.py, mc_compare.py   Monte Carlo, verdicts, regression gate
 │   ├── check_world.py            world-model checks (dynamics, momentum, sensor statistics)
@@ -910,4 +916,4 @@ Full detail is in [OPERATIONS.md](OPERATIONS.md).
 - **Navigation after capture.** Once the LIDAR is inside its minimum range, NAV falls back to relative GPS and goes invalid. Harmless when docked (GNC is in DOCKED, FDIR doesn't monitor it), but untidy; the mechanism switches could gate it.
 - **Mechanism trade studies** with the Monte Carlo: approach speed, attenuator tuning and latch windows against capture margin.
 - **UT-Assert unit tests** for the four mission apps, and requirements traceability with a verification report.
-- **CFDP downlink** of the flight-recorder files through CF, and an FM file panel on the console.
+- **Console panels** for the files onboard (FM), the vehicle summary (HK) and the GNC internals (MD).

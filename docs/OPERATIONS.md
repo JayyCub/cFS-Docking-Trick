@@ -310,12 +310,17 @@ The ground console's NAV panel shows validity, the σ's, LIDAR fixes used/reject
 ## Flight Data
 
 - **Ground console** (`python3 ground/console_server.py`, http://localhost:8080) writes every per-cycle STATE packet to `run_logs/gnc_state_<time>.csv`.
-- **Onboard recorder (DS)** writes `cf/fdr_gnc<seq>.dat` (STATE, NAV solution, valve commands, GNC/NAV/RCS/SIM_IO/LC/SC HK) and `cf/fdr_evs<seq>.dat` (all events) next to `core-cpu1`. Each run overwrites the previous one, so copy the files off first to keep them. Decode them with:
+- **Onboard recorder (DS)** writes `/cf/fdr_gnc<seq>.dat` (STATE, NAV solution, valve commands, GNC/NAV/RCS/SIM_IO/LC/SC HK) and `/cf/fdr_evs<seq>.dat` (all events). Each run overwrites the previous one, so fetch the files first to keep them. Downlink them the flight way, over the telemetry link with CFDP, then decode:
 
 ```bash
-python3 tools/fdr_decode.py fsw/build/exe/cpu1/cf/fdr_gnc00000001.dat
+python3 tools/fm.py ls                          # what is onboard (FM)
+python3 tools/cfdp_get.py --close-ds --fdr      # DS closes its files, CF sends each one -> run_logs/downlink/
+python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 # -> .gnc_state.csv, .nav_solution.csv, .thruster_cmd.csv, .gnc_hk.csv, .nav_hk.csv  (fdr_evs -> .events.txt)
 ```
+
+  The files are also visible on the host in `fsw/build/exe/cpu1/cf/`, since the container mounts `fsw/`.
+- **Flight-software memory** can be read by symbol through MM: `python3 tools/mm.py peek GNC_APP_Data+0x10`, `dump NAV_Data 64`, `lookup RCS_Data`. `poke` writes to the running flight software and needs `--confirm`.
 
 - **Vehicle summary and GNC internals.** TO_LAB also downlinks HK's 1 Hz `RPOD_SUMMARY` packet (0x089C) and MD's 1 Hz dwell of `GNC_APP_Data` internals (0x0891); `ground/mission_db.py` decodes both (`decode_md_gnc_dwell`).
 - **Simulation truth** goes to `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (Trick binary recording at 5 Hz: port-to-port state, attitude errors, RCS forces, sensor readings, ISS controller, propellant, link status). Read it with `tools/trk.py` (list channels, or dump chosen channels as CSV), or in Python with `from trk import read_trk`. `tools/run_summary.py <sim log>` prints a one-line JSON verdict for a run.
@@ -332,6 +337,7 @@ python3 tools/fdr_decode.py fsw/build/exe/cpu1/cf/fdr_gnc00000001.dat
 | World-model checks (no cFS): free drift vs closed-form CW, angular momentum vs predicted tidal torque, every sensor's bias and noise vs spec | `tools/check_world.py` | ~1 min |
 | SimLink smoke test (cFS + Python world stand-in, 14 FDIR / mode scenarios) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
 | Table integrity (CS → LC AP 6, with an MM poke into a live table) | start cFS, then `python3 tools/table_integrity_check.py` | ~1 min |
+| File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |
 | Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | 1–2 min |
 | Monte Carlo | `tools/monte_carlo.sh 1 20` | ~2 min per case |
 | Monte Carlo regression gate | `MC_BASELINE=<results.jsonl> tools/monte_carlo.sh 1 20`, or `python3 tools/mc_compare.py <baseline> <candidate>` | seconds after the run |
