@@ -13,13 +13,14 @@ import argparse
 import os
 import re
 import socket
-import struct
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ground"))
+import mission_db as db  # noqa: E402
 
 CI_ADDR = ("127.0.0.1", 1234)
-GNC_APP_CMD_MID = 0x1893
-GNC_GO_CC = 3
 
 READY = re.compile(r"relative nav VALID|INHIBITED — send GO|awaiting GO")
 DOCKED = re.compile(r"→ DOCKED|-> DOCKED|DOCKED \(")
@@ -27,13 +28,8 @@ ABORT = re.compile(r"\*\*\* ABORT \*\*\*")
 
 
 def send_go():
-    pkt = bytearray(struct.pack(">HHHBB", GNC_APP_CMD_MID, 0xC000, 1, GNC_GO_CC, 0))
-    cks = 0xFF
-    for b in pkt:
-        cks ^= b
-    pkt[7] = cks
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.sendto(bytes(pkt), CI_ADDR)
+        s.sendto(db.command("GNC_GO").build(), CI_ADDR)
 
 
 def main():
