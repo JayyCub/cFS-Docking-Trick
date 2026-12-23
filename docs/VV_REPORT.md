@@ -187,6 +187,45 @@ against the baseline in two situations:
 Every change to flight software behaviour or to the world model passes this
 gate before merge (CLAUDE.md).
 
+### 5.4 Flight software unit tests
+
+Each mission app has NASA UT-Assert unit tests against stubbed cFE and OSAL.
+They run in CI with NASA's own tests for cFE, OSAL, PSP and the NASA apps
+(194 test programs in all). The tests drive the apps through their public
+entry points: the main loop with scripted Software Bus messages, `NAV_Step`,
+and the SimLink receive task with scripted sockets. Flight code is never
+changed to make it testable. Fixtures `#include` the real flight tables, so
+the tests check the configuration that flies.
+
+| File | Tests | Lines covered | Branches taken |
+|---|---|---|---|
+| `gnc_app.c` | 163 | 99.9 % | 97.1 % |
+| `nav_filter.c`, `nav.c` | 94 | 100 %, 100 % | 97.7 %, 100 % |
+| `rcs_alloc.c`, `rcs.c` | 57 | 97.8 %, 100 % | 95.7 %, 97.7 % |
+| `sim_io_link.c`, `sim_io.c` | 67 | 100 %, 100 % | 95.7 %, 100 % |
+
+The lines not covered are defensive code that no input can reach. Examples:
+the 6×6 solve's singular branch, which regularisation keeps positive
+definite, and one assignment in DEPART.
+
+The tests found five defects. All were fixed in flight code, with tests,
+and passed through the Monte Carlo gate:
+
+- RCS accepted a thruster table with a NaN direction or infinite thrust.
+- A non-finite request left a NaN residual in RCS housekeeping.
+- SIM_IO counted the simulation's start-up resends as restarts.
+- NAV let a non-finite innovation through its chi-square gate.
+- NAV dropped a malformed GPS reading without reporting it.
+
+None was reachable with the simulation's sensors, which is why the closed
+loop never showed them.
+
+One requirement is verified only in part. FSW-GEN-004 asks that a rejected
+table image leave the previous table active. The unit tests show each app's
+validator rejecting a bad image with an event. Keeping the previous table
+active is the job of cFE's table service, which NASA's cFE tests verify and
+which is stubbed here.
+
 ## 6. Inspections
 
 Each record names what was inspected and what was found. Line numbers are
@@ -328,6 +367,21 @@ Trick and JEOD need a native installation, so CI runs neither the world-model
 checks, nor the closed loop, nor the Monte Carlo. They are run locally before
 any change that touches flight behaviour or the model, and the baseline is
 committed with the change.
+
+### F-6 GNC observability gaps
+
+**Status:** open, low.
+
+The GNC unit tests found two gaps in what the ground and LC can see; neither
+affects control.
+
+- **Phase changes by command.** A phase change made by command (GO, HOLD,
+  ABORT, the end of DEPART) sends that command's own event, not the
+  phase-change event. Only the cycle path sends the phase-change event.
+- **Skipped cycles.** On a cycle GNC skips (bad cycle length, unreadable
+  table), it answers with a zero request but publishes no STATE and asks LC
+  for no actionpoint sample. Thrust stays at zero, so the vehicle is safe,
+  but the cycle-rate fault monitors do not run on those cycles.
 
 ## 8. Credibility assessment
 

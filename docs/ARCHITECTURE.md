@@ -667,7 +667,7 @@ Every check below verifies requirements in [REQUIREMENTS.md](REQUIREMENTS.md). E
 ```mermaid
 flowchart BT
     L0["⓪ World-model checks<br/>dynamics vs closed form, momentum, sensor statistics"]
-    L1["① Compile gates<br/>-std=c99 -pedantic -Wall -Werror · _Static_assert layouts<br/>sim compiles the cFS ICD header itself"]
+    L1["① Compile gates and unit tests<br/>-std=c99 -pedantic -Wall -Werror · _Static_assert layouts<br/>sim compiles the cFS ICD header itself<br/>UT-Assert tests of every mission app"]
     L2["② SimLink smoke test + table integrity<br/>real cFS (all apps, LC/SC/CS/MM) + Python world stand-in, 14 steps, ~4 min"]
     L3["③ Closed loop<br/>real cFS + full Trick/JEOD world + stand-in operator, ~1 min per docking"]
     L4["④ Monte Carlo<br/>closed loop × N dispersed seeds, JSON verdict per case,<br/>compared statistically against a baseline"]
@@ -689,8 +689,10 @@ Runs `RUN_checks`, the Trick/JEOD world for 10 minutes with no flight software a
 
 The momentum check earned its keep: it showed that giving the ring a coarser gravity field than Dragon (a speed shortcut) put a spurious ~5e-3 N·m torque on the vehicle, so every body now uses the same field.
 
-### 13.1 Compile gates and static analysis
+### 13.1 Compile gates, static analysis and unit tests
 The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the build. Every interface struct has size asserts, and the Trick sim compiles the cFS SimLink header (the v6 GPS and ISS blocks also have offset asserts), so a mismatched layout can't build on either side. Mission tables that copy fields by offset (HK, MD, LC) are checked with `CompileTimeAssert`s on the structures they name. cppcheck and CodeQL run over the mission apps and tables in CI.
+
+Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 381 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
 Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v6: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
@@ -767,8 +769,9 @@ This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_
 
 | Job | Runs |
 |---|---|
-| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), shellcheck |
+| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), the verification-matrix check (`tools/trace_matrix.py --check`), shellcheck |
 | `fsw` | The full flight-software build in Ubuntu 22.04, then the SimLink smoke test and the table-integrity check against the real executable |
+| `unit-test` | The flight software built with UT-Assert, and every unit test run: NASA's and the four mission apps' |
 | `static` | cppcheck over the mission apps and tables |
 
 `codeql.yml` runs CodeQL's security-and-quality queries over the same code. Trick and JEOD are not built in CI (they need a native install), so the world-model checks, closed loop and Monte Carlo are run locally.
