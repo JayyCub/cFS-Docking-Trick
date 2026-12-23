@@ -32,6 +32,7 @@ from pathlib import Path
 import cmd_verify
 import http_static
 import mission_db as db
+import scenarios
 import sse
 import viewer_bridge
 
@@ -658,6 +659,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         elif self.path == "/defs.json":
             self._json(db.defs())
 
+        elif self.path == "/scenarios":
+            self._json(scenarios.state())
+
         elif self.path.lstrip("/").endswith((".js", ".css")):
             self._serve_console_file(self.path.lstrip("/"))
 
@@ -719,6 +723,15 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
 
         if viewer_bridge.handle_post(self, body):
+            return
+
+        if self.path == "/scenario":
+            try:
+                status = scenarios.request(json.loads(body).get("name"))
+            except (ValueError, AttributeError) as e:
+                status = f"ERROR: {e}"
+            print(f"[SCN] restart with {body[:80]!r}: {status}", flush=True)
+            self._json({"status": status})
             return
 
         if self.path != "/cmd":

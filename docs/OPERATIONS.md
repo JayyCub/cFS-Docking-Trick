@@ -75,6 +75,7 @@ The full map is in [ARCHITECTURE.md §15](ARCHITECTURE.md#15-repository-map).
 ```bash
 ./run.sh             # real time, for watching
 ./run.sh --fast      # as fast as cFS answers (~18x real time)
+./run.sh --scenario thruster_out    # another start or a failure (below)
 ```
 
 It runs, in order, waiting for a real signal from each stage:
@@ -85,6 +86,24 @@ It runs, in order, waiting for a real signal from each stage:
 4. Waits for **lock-step** and a **valid NAV solution**, then opens the console and the viewer.
 
 Guidance stays inhibited until you send GO. Ctrl+C stops everything. Logs: `run_logs/run_<stamp>_{cfs,console,sim,sim_build}.log`. `RPOD_NO_BROWSER=1` skips opening browser tabs.
+
+### Scenarios
+
+A scenario sets where Dragon starts and which hardware fails on the way in. Flight software is told nothing: it has to notice and cope, or abort.
+
+| Name | What happens | Expected |
+|---|---|---|
+| `nominal` | 25 m, everything working (the default) | Docks |
+| `far_start` | Starts 55 m out and 4 m to the side | Docks |
+| `thruster_out` | One of the four forward-pushing Dracos stops firing at 60 s | Docks |
+| `lidar_dropout` | LIDAR blind for 15 s during the approach | Docks |
+| `gps_outage` | Dragon's GPS receiver off from 60 s | Docks |
+| `star_tracker_outage` | No star tracker from 60 s to 180 s | Docks |
+| `imu_failure` | The inertial unit dies at 150 s | Aborts and retreats |
+
+`./run.sh --list-scenarios` prints this list. A console started by `run.sh` can also pick one: `run.sh` restarts the flight software and the simulation with it, and the console stays up. Each restart gets its own logs (`run_<stamp>_2_cfs.log` and so on).
+
+`tools/run_scenarios.py` flies them all unattended and checks each against its expected ending. To add a scenario, add an entry to `sim/SIM_rpod/Modified_data/scenarios.py`; every tool reads that file.
 
 ## Running by hand
 
@@ -110,6 +129,7 @@ Simulation switches (environment variables, see the top of `RUN_nominal/input.py
 | `RPOD_STOP=<s>` | Stop time (default 3600 s) |
 | `RPOD_NO_CFS=1` | Run the world without flight software (valves closed): dynamics checks, viewer work |
 | `RPOD_SEED=<n>` | Monte Carlo case: dispersed start, mass properties, orbit geometry, hardware errors |
+| `RPOD_SCENARIO=<name>` | Start pose and failures ([Scenarios](#scenarios)); combines with `RPOD_SEED` |
 | `RPOD_CFS_HOST`, `RPOD_VS_PORT` | Where SIM_IO is; variable-server port |
 
 **Rebuild the sim** with `sim/build.sh` after any change under `sim/`. It switches to a clean build by itself when a header or `S_define` changed (an incremental build would leave Trick's generated member offsets stale, and the sim would silently read and write the wrong memory). Input-file (`Modified_data/*.py`) changes need no rebuild. **Rebuild cFS** after C changes with `scripts/cfs-dev.sh make` (the flight build goes to `fsw/build/exe/cpu1`); table `.c` files are rebuilt the same way. `CFS_NO_PORTS=1 CFS_CONTAINER=cfs-build scripts/cfs-dev.sh make` builds next to a running cFS without fighting it for the ports.
