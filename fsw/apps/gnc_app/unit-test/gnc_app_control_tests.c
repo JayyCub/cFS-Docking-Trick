@@ -76,8 +76,9 @@ static void Test_Approach_TargetSpeedFollowsKpFloorCapAndEnvelope(void)
         {12.0f, 0.1728, "envelope 0.192 at 12 m x 0.9"},
         {10.0f, 0.135, "envelope 0.15 at 10 m x 0.9"},
         {5.0f, 0.10, "AxialKp x 5 m = 0.10 = floor, envelope 0.135"},
-        {1.0f, 0.10, "floor MinCloseSpeed (AxialKp x 1 m = 0.02)"},
-        {0.0f, 0.10, "floor at zero range"},
+        {4.0f, 0.08, "AxialKp x 4 m = 0.08 = floor"},
+        {1.0f, 0.08, "floor MinCloseSpeed (AxialKp x 1 m = 0.02)"},
+        {0.0f, 0.08, "floor at zero range"},
     };
     uint32 i;
 

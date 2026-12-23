@@ -20,6 +20,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **NAV:** the quaternion tolerance and the no-gyro rate sigma moved into the table. The quaternion helpers are shared with GNC.
 - **SIM_IO** copies its link configuration at init and releases the table.
 - Public `<app>_eventids.h` headers, ES performance markers around the NAV, GNC and RCS hot paths, the app version in each NOOP event, a README per mission app, and `CompileTimeAssert` layout checks.
+- **GNC: soft-capture speed 0.08 m/s** (was 0.10), mid-band of the IDSS 0.05–0.10 m/s contact limit. At 0.10 exactly, 4 of 20 Monte Carlo cases touched at up to 0.101 m/s; now all 20 contact at 0.079–0.081 m/s, with no other metric moving. The Monte Carlo baseline is replaced.
 - **Unit tests** (NASA UT-Assert) for all four mission apps, with near-complete line coverage. Defects they found are fixed:
   - RCS accepted a thruster table with a NaN direction or infinite thrust;
   - a non-finite request left a NaN residual in RCS housekeeping;
@@ -69,7 +70,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 
 - `docs/` reorganised: `ARCHITECTURE.md` (was `PROJECT_OVERVIEW.md`), the operations and developer guides brought up to date, and a known-limitations section added. The RCS thruster tables were regenerated in the right-handed body frame. The Unity-era documents and the project journal moved to `docs/history/`.
 - `docs/VV_REPORT.md`: a verification and validation report in the shape of NASA-STD-7009A. It covers intended use, results against the IDSS contact conditions, analyses, a credibility assessment and open findings. The closing rate at contact (4 of 20 cases at 0.1002–0.1010 m/s against the IDSS limit of 0.10) is finding F-1.
-- NAV accuracy restated from measurement: within 0.3 cm of truth inside 2 m, up to 6.4 cm at the 25 m start (was "1–3 cm over the whole approach"). The requirement scales with range.
+- NAV accuracy restated from measurement: within 0.4 cm of truth inside 2 m, up to 6.4 cm at the 25 m start (was "1–3 cm over the whole approach"). The requirement scales with range.
 - Licensing: Apache-2.0, with `NOTICE` and `THIRD_PARTY.md`. Each of the project's own source files carries an `SPDX-License-Identifier` line. NASA's files keep their own headers.
 
 ## 2026-12 — NASA Trick and JEOD

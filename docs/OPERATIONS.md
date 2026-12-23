@@ -132,7 +132,7 @@ GNC will:
 1. Enter **CORRECT**: drive the docking port onto the approach axis, holding range.
 2. Go to **APPROACH** once on the axis and steady; close at up to 0.3 m/s (0.1 m/s after the 20 m hold point).
 3. **HOLD** automatically at 20 m and 3 m and wait for `go`.
-4. Close to contact at about 0.1 m/s. The capture ring takes the load, the three latches catch (**soft capture**), and GNC goes **DOCKED** and stops firing.
+4. Close to contact at about 0.08 m/s. The capture ring takes the load, the three latches catch (**soft capture**), and GNC goes **DOCKED** and stops firing.
 5. The mechanism then settles, retracts the ring and closes the hooks (**hard mate**) on its own, about 80 s later. Watch it in the viewer: the `dock` badge goes CONTACT → SOFT CAPTURE → RETRACTING → HARD MATED.
 
 ### The viewer
