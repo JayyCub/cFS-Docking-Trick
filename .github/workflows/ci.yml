@@ -2,7 +2,8 @@
 #
 #   ground  Python byte-compile, ground and tool unit tests (with the FSW
 #           parity checks) on Python 3.10 (Ubuntu 22.04, the fsw job's) and
-#           3.12; Markdown links, requirements traceability and shellcheck once
+#           3.12; the viewer's Dragon model test, Markdown links, requirements
+#           traceability and shellcheck once
 #   fsw     the flight software built exactly as docker/Dockerfile builds it,
 #           then run: the SimLink lock-step smoke test (14 scenarios, FDIR
 #           included), the table-integrity check (CS + LC + MM), MM memory
@@ -49,6 +50,9 @@ jobs:
         run: python -m unittest discover -s tests/ground -v
       - name: Tool unit tests
         run: python -m unittest discover -s tests/tools -v
+      - name: Dragon model against the sim's geometry
+        if: matrix.python == '3.12'
+        run: node --test tests/viewer/crew_dragon.test.mjs
       - name: Markdown links
         if: matrix.python == '3.12'
         run: python tools/check_docs_links.py
