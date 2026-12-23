@@ -15,6 +15,10 @@ It only reads files. It sends nothing to cFS or Trick and uses none of their
 ports, so unlike the other ground tools it is safe to run during a Monte Carlo.
 With --lan, anyone on the network can read the results; there is nothing on
 the page that can change or stop a run.
+
+The ground console serves the same page under /montecarlo/, for reading past
+runs. Use this command during a Monte Carlo: the console listens on ports the
+run's flight software needs.
 """
 
 import argparse
@@ -327,6 +331,53 @@ def host_ok(host):
         return name in ("localhost", own, own.split(".")[0] + ".local")
 
 
+def _json(h, payload):
+    body = json.dumps(payload, separators=(",", ":")).encode()
+    h.send_response(200)
+    h.send_header("Content-Type", "application/json")
+    h.send_header("Content-Length", str(len(body)))
+    h.send_header("Cache-Control", "no-store")
+    h.end_headers()
+    h.wfile.write(body)
+
+
+def _state(h, q, run_logs):
+    runs = list_runs(run_logs)
+    name = q.get("run", [""])[0] or (runs[0] if runs else "")
+    if not runs:
+        _json(h, {"runs": [], "state": "none"})
+    elif name not in runs:
+        h.send_error(404)
+    else:
+        _json(h, dict(run_state(run_logs / name), runs=runs))
+
+
+def _case(h, q, run_logs):
+    name, seed = q.get("run", [""])[0], q.get("seed", [""])[0]
+    detail = None
+    if name in list_runs(run_logs) and re.fullmatch(r"[0-9]{1,9}", seed):
+        detail = case_detail(run_logs / name, int(seed))
+    if detail is None:
+        h.send_error(404)
+    else:
+        _json(h, detail)
+
+
+def handle_get(h, path, query, run_logs):
+    """Answer one GET of the dashboard through BaseHTTPRequestHandler h: the
+    page, its files and its JSON. path is relative to where the dashboard is
+    mounted ("/" for the page itself), so the ground console can serve it under
+    /montecarlo/. The caller checks the Host header first."""
+    if path == "/":
+        serve_file(h, WEB, "index.html")
+    elif path == "/api/state":
+        _state(h, parse_qs(query), run_logs)
+    elif path == "/api/case":
+        _case(h, parse_qs(query), run_logs)
+    else:
+        serve_file(h, WEB, path.lstrip("/"))
+
+
 class Handler(BaseHTTPRequestHandler):
     run_logs = RUN_LOGS
 
@@ -338,43 +389,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403, "Unknown host name")
             return
         url = urlsplit(self.path)
-        if url.path == "/":
-            serve_file(self, WEB, "index.html")
-        elif url.path == "/api/state":
-            self._state(parse_qs(url.query))
-        elif url.path == "/api/case":
-            self._case(parse_qs(url.query))
-        else:
-            serve_file(self, WEB, url.path.lstrip("/"))
-
-    def _state(self, q):
-        runs = list_runs(self.run_logs)
-        name = q.get("run", [""])[0] or (runs[0] if runs else "")
-        if not runs:
-            self._json({"runs": [], "state": "none"})
-        elif name not in runs:
-            self.send_error(404)
-        else:
-            self._json(dict(run_state(self.run_logs / name), runs=runs))
-
-    def _case(self, q):
-        name, seed = q.get("run", [""])[0], q.get("seed", [""])[0]
-        detail = None
-        if name in list_runs(self.run_logs) and re.fullmatch(r"[0-9]{1,9}", seed):
-            detail = case_detail(self.run_logs / name, int(seed))
-        if detail is None:
-            self.send_error(404)
-        else:
-            self._json(detail)
-
-    def _json(self, payload):
-        body = json.dumps(payload, separators=(",", ":")).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        handle_get(self, url.path, url.query, self.run_logs)
 
 
 class Server(ThreadingHTTPServer):
