@@ -49,6 +49,8 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **Console rebuilt** (`ground/console_server.py`, `ground/web/console/`). Every command is verified from the target app's counters and events. New panels for thrusters, SimLink, SC, HS and DS. Charts run on simulation time. Limits come from the flight software's own values. There is a `--demo` mode that pushes real packets through the real decoders.
 - **Console server:** local-only by default, and commands are accepted only from its own pages. One server-sent-events fan-out feeds both the console and the viewer.
 - **Viewer:** GNC phase names come from the mission database, stars turn at the orbit rate, there are no per-frame allocations, and it says when telemetry goes stale.
+- **New Dragon model, built in code** (`ground/viewer/crew_dragon.js`), replacing a mesh from a Kerbal Space Program mod that could not be redistributed. Capsule, trunk, hinged nose cone and docking mechanism; nozzles, port, ring, petals and latches come from the sim's geometry, and the ring's actuators and latches move with the simulated mechanism. `tests/viewer` checks it.
+- **Viewer:** the ISS port camera sits below the port, where Dragon's open nose cone does not block it, and Dragon's frame axes show only in the debug view.
 - `gnc_cmd.py` is generated from the command dictionary (`--list`).
 - The console relays every telemetry packet to a local tap port (2235), so the ground tools work while it runs, and shows CS's table-checksum state.
 

@@ -627,13 +627,13 @@ A three.js page with no build step and no physics: it draws what the simulation 
 | Feature | Detail |
 |---|---|
 | World frame | ISS LVLH; vehicle poses arrive as structural-origin positions and q_L_body quaternions |
-| Vehicles | Dragon and ISS models (converted from the old FBX files to meshopt/WebP GLB), the capture ring moving with the simulated ring displacement and retraction, a plume per Draco valve sized by its thrust level |
+| Vehicles | Dragon, built in code (`crew_dragon.js`): its Draco nozzles, port, soft-capture ring, petals and latches are placed from the sim's geometry, and the ring, its six actuators and the latches move with the simulated mechanism. The ISS model is NASA's (meshopt/WebP GLB). A plume per Draco valve is sized by its thrust level |
 | Scene | Approach corridor, Earth below at the right altitude, real Sun direction with eclipse |
 | Cameras | chase, Dragon's docking camera, ISS port camera, wide, free orbit (keys 1–5) |
 | Sticks | WASD/RF translate, arrows + Q/E rotate: sent to the sim, which passes them to cFS in `SIM_STATE` |
 | Debug (`G`) | The JEOD contact geometry the sim actually uses (petals, rims, hull capsules) |
 
-The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. Model alignment is in `ground/viewer/model_align.js`.
+The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry.
 
 ### 11.4 Flight data recorder and file downlink
 DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all housekeeping) and `/cf/fdr_evs<seq>.dat` (every event) next to `core-cpu1`. They come to the ground the way a spacecraft's would: `tools/fm.py ls` lists them with FM, and `tools/cfdp_get.py --close-ds --fdr` has DS close them and CF send each one over the telemetry link as a CFDP class 1 transfer; the ground reassembles each file and checks it against the sender's size and modular checksum. `tools/fdr_decode.py` turns them into CSVs (`.gnc_state.csv`, `.nav_solution.csv`, `.thruster_cmd.csv`, `.nav_hk.csv`, …) and an events text file.
@@ -770,7 +770,7 @@ This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_
 
 | Job | Runs |
 |---|---|
-| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), the verification-matrix check (`tools/trace_matrix.py --check`), shellcheck |
+| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), the viewer's Dragon model test (`tests/viewer`), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), the verification-matrix check (`tools/trace_matrix.py --check`), shellcheck |
 | `fsw` | The full flight-software build in Ubuntu 22.04, then the SimLink smoke test and the table-integrity check against the real executable |
 | `unit-test` | The flight software built with UT-Assert, and every unit test run: NASA's and the four mission apps' |
 | `static` | cppcheck over the mission apps and tables |
@@ -879,7 +879,7 @@ cFS-Docking-Trick/
 │   ├── mission_db.py             the mission database: MIDs, packet formats, commands, events
 │   ├── console_server.py         browser ground console (also serves the viewer)
 │   ├── web/console/              the console page
-│   ├── viewer/                   three.js viewer: index.html, viewer.js, model_align.js, assets/*.glb
+│   ├── viewer/                   three.js viewer: index.html, viewer.js, crew_dragon.js, model_align.js, assets/iss.glb
 │   ├── viewer_bridge.py          Trick variable server → viewer; hand controllers → sim
 │   ├── gnc_cmd.py                command uplink
 │   ├── cfs_link.py, cfdp.py      command/telemetry link for tools; CFDP class 1 receiver
@@ -899,7 +899,7 @@ cFS-Docking-Trick/
 │   ├── sim_set.py                set / read sim variables live (fault injection)
 │   ├── trk.py                    Trick recording reader
 │   └── fdr_decode.py             flight data recorder → CSV
-├── tests/                        ground/ and tools/ unit tests (python3 -m unittest); mc_baseline/, the Monte Carlo baseline
+├── tests/                        ground/ and tools/ unit tests (python3 -m unittest); viewer/, the Dragon model test (node --test); mc_baseline/, the Monte Carlo baseline
 └── .github/workflows/            CI and CodeQL
 ```
 
