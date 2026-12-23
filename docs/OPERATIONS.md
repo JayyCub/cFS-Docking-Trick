@@ -340,7 +340,7 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |
 | Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | 1–2 min |
 | Monte Carlo | `tools/monte_carlo.sh 1 20` | ~2 min per case |
-| Monte Carlo regression gate | `MC_BASELINE=<results.jsonl> tools/monte_carlo.sh 1 20`, or `python3 tools/mc_compare.py <baseline> <candidate>` | seconds after the run |
+| Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20`, or `python3 tools/mc_compare.py <baseline> <candidate>` | seconds after the run |
 | Profiling (Trick per-job timing) | `tools/closed_loop.sh RUN_profile 1100`, then read `RUN_profile/log_frame_userjobs_main.trk` | ~1 min |
 
 `closed_loop.sh` exits 0 when GNC reports DOCKED, 2 on an ABORT, 1 on a timeout. Monte Carlo results land in `run_logs/mc_<stamp>/results.jsonl`, with each case's logs and truth recording beside it. Closed-loop runs are not bit-for-bit repeatable (cFS's background schedule and the host's UDP timing interleave with the lock-step cycle), so compare Monte Carlo runs statistically with `mc_compare.py`, not case by case.
