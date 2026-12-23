@@ -64,6 +64,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - `tools/fdr_decode.py` runs on Python 3.10 again. Every Python tool answers `--help`, and checks its arguments before acting (`check_world.py --help` used to start the simulation).
 - Every shell script passes shellcheck. A single `run.sh` launches on macOS and Linux; the helpers live in `scripts/`, the image in `docker/`.
 - **Requirements and traceability.** `docs/REQUIREMENTS.md` (94 requirements; the docking contact conditions from the IDSS interface definition, Rev F) and a `Verifies:` tag on each test, smoke-test step, CI step and analysis that verifies one. `tools/trace_matrix.py` builds `docs/VERIFICATION_MATRIX.md` from them, and CI checks that it is current.
+- **Monte Carlo dashboard** (`tools/mc_dashboard.py`, `ground/web/montecarlo`): a run's progress, estimated finish, current case, per-seed results against the requirement limits, and comparison with the baseline so far, in a browser. `--lan` serves it to a phone on the same network. It only reads the run's files. `tools/monte_carlo.sh` now records its seed range and baseline in `run.json`.
 - `tools/mc_verify.py` checks every Monte Carlo case against the mission requirements. `tools/nav_accuracy.py` measures NAV against truth from a run's flight recorder. `tools/run_summary.py` adds lateral rate, pitch/yaw and roll misalignment, and their rates, at first contact, and the baseline carries them.
 
 ### Documentation

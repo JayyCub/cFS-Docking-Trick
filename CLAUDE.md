@@ -40,6 +40,7 @@ three.js viewer draws the scene.
 | One closed loop (docks or not) | `tools/closed_loop.sh` | ~4 min |
 | World-model checks | `python3 tools/check_world.py` | a few minutes |
 | Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20` | ~45 min |
+| Watch a Monte Carlo (read-only; `--lan` for a phone) | `python3 tools/mc_dashboard.py` | - |
 | Mission requirements over a Monte Carlo | `python3 tools/mc_verify.py run_logs/mc_<stamp>/results.jsonl` | seconds |
 | NAV against truth over a Monte Carlo | `python3 tools/nav_accuracy.py run_logs/mc_<stamp>` | ~1 min |
 | Verification matrix (write / CI check) | `python3 tools/trace_matrix.py` / `--check` | seconds |
@@ -84,9 +85,10 @@ the headers and tables. Add a parity test for anything new.
 **Ports: one cFS at a time.** Published ports: 1234 CI_LAB (commands), 5005
 SIM_STATE in; the host side uses 2234 TO_LAB telemetry, 2235 the console's
 telemetry tap, 5006 SimLink commands, 7777 Trick's variable server, 8080 the
-console. Only one cFS may publish ports. Parallel builds and unit tests use
+console, 8090 the Monte Carlo dashboard. Only one cFS may publish ports. Parallel builds and unit tests use
 `CFS_NO_PORTS=1` and a unique `CFS_CONTAINER` name. Never run ground tools
-against localhost while a closed loop or Monte Carlo is running.
+against localhost while a closed loop or Monte Carlo is running, except
+`tools/mc_dashboard.py`, which only reads files.
 
 **Running scripts.** Bash reads a script as it runs: never edit
 `tools/monte_carlo.sh`, `tools/closed_loop.sh` or `scripts/lib.sh` while one is

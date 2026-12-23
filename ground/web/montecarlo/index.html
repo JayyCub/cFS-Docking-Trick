@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#1b2025">
+<title>Monte Carlo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<header>
+  <h1>Monte Carlo</h1>
+  <span id="state" class="chip" role="status"></span>
+  <label class="pick"><span class="sr">Run</span><select id="run"></select></label>
+</header>
+<p id="lost" class="lost" role="alert" hidden></p>
+<main id="main" hidden>
+  <section id="progress" aria-label="Progress">
+    <div class="figures">
+      <div><b id="done"></b><span id="done-of"></span></div>
+      <div><b id="docked"></b><span id="docked-note"></span></div>
+      <div><b id="eta"></b><span id="eta-note"></span></div>
+    </div>
+    <div class="bar" aria-hidden="true"><i id="fill"></i></div>
+    <p id="problems" class="note"></p>
+    <div id="bad" class="seeds bad-seeds" role="group" aria-label="Seeds with problems"></div>
+  </section>
+
+  <section id="now" hidden>
+    <h2 id="now-title"></h2>
+    <ol id="now-events" class="events"></ol>
+  </section>
+
+  <section>
+    <h2>Results by seed</h2>
+    <p class="note">One dot per seed. Dashed lines are requirement limits. Select a dot for the seed's details.</p>
+    <div id="charts" class="charts"></div>
+  </section>
+
+  <section>
+    <h2>Against the baseline</h2>
+    <p id="base"></p>
+    <ul id="base-fails" class="list"></ul>
+  </section>
+
+  <section>
+    <h2>Requirements</h2>
+    <ul id="reqs" class="list"></ul>
+  </section>
+
+  <section>
+    <h2>Seeds</h2>
+    <div id="seeds" class="seeds"></div>
+    <p class="note key"><span class="k good">✓</span> docked cleanly <span class="k bad">✕</span> problem
+      <span class="k live">▸</span> flying <span class="k">·</span> waiting. Select a seed for its details.</p>
+  </section>
+
+  <details>
+    <summary>All results as a table</summary>
+    <div class="scroll"><table id="table"></table></div>
+  </details>
+</main>
+<p id="empty" class="empty" hidden>No Monte Carlo runs yet. Start one with <code>tools/monte_carlo.sh 1 20</code> and it appears here.</p>
+
+<dialog id="case" aria-labelledby="case-title">
+  <div class="case-head"><h2 id="case-title"></h2><button id="case-close" type="button">Close</button></div>
+  <div id="case-body"></div>
+</dialog>
+<div id="tip" class="tip" hidden></div>
+<script type="module" src="dashboard.js"></script>
+</body>
+</html>
