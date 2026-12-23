@@ -1,0 +1,108 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Monte Carlo dashboard. Colours are the mission console's; phone first. */
+:root {
+  color-scheme: dark;
+  --canvas:   #14181c;
+  --chrome:   #1b2025;
+  --tile:     #20262c;
+  --line:     #323a42;
+  --ink:      #eef1f4;
+  --ink-2:    #a9b4bf;
+  --accent:   #5aa9e6;
+  --green:    #6cc56a;
+  --yellow:   #f5c142;
+  --red:      #ff7a6e;
+  --s1:       #3987e5;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--canvas); color: var(--ink); font: 15px/1.45 var(--sans);
+       padding-bottom: env(safe-area-inset-bottom); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+         background: var(--chrome); border-bottom: 1px solid var(--line);
+         padding: calc(8px + env(safe-area-inset-top)) 16px 8px; }
+h1 { font-size: 16px; font-weight: 600; white-space: nowrap; }
+h2 { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+.chip { font-size: 13px; white-space: nowrap; color: var(--ink-2); }
+.chip::before { content: "●"; margin-right: 5px; color: var(--ink-2); }
+.chip[data-s="running"]::before, .chip[data-s="building"]::before { color: var(--accent); }
+.chip[data-s="finished"]::before { color: var(--green); }
+.chip[data-s="stopped"]::before { color: var(--yellow); }
+.pick { margin-left: auto; min-width: 0; }
+select, button { font: inherit; font-size: 16px; color: var(--ink); background: var(--tile);
+                 border: 1px solid var(--line); border-radius: 6px; min-height: 40px; padding: 0 10px; }
+select { width: 100%; max-width: 210px; text-overflow: ellipsis; }
+.lost { background: #3a2326; padding: 8px 16px; }
+
+main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 32px; }
+main > * { min-width: 0; }
+.note { color: var(--ink-2); font-size: 13px; }
+.empty { padding: 48px 16px; text-align: center; color: var(--ink-2); }
+code { font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
+
+.figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.figures b { display: block; font-size: clamp(24px, 7vw, 38px); font-weight: 600; line-height: 1.15; }
+.figures span { display: block; color: var(--ink-2); font-size: 13px; }
+.bar { height: 8px; border-radius: 4px; background: #24384c; margin: 16px 0 10px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; border-radius: 4px; background: var(--s1); transition: width .4s; }
+
+.events { list-style: none; font-size: 14px; }
+.events li { padding: 5px 0; border-top: 1px solid var(--line); color: var(--ink-2); overflow-wrap: anywhere; }
+.events li:first-child { border-top: 0; }
+#now-events li:first-child { color: var(--ink); }
+
+.seeds { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
+.seeds button { min-height: 44px; padding: 2px 0; border-color: transparent; line-height: 1.15; font-size: 13px; }
+.seeds button:disabled { background: none; border-color: var(--line); color: var(--ink-2); }
+.seeds i { display: block; font-style: normal; }
+.bad-seeds { margin-top: 10px; }
+.bad-seeds:empty { display: none; }
+.good { color: var(--green); }
+.bad { color: var(--red); }
+.live { color: var(--accent); }
+.key { margin-top: 10px; }
+.k { margin-left: 8px; }
+.k:first-child { margin-left: 0; }
+
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin-top: 12px; }
+.chart { background: var(--tile); border-radius: 8px; padding: 12px; min-width: 0; }
+.chart h3 { font-size: 14px; font-weight: 600; }
+.chart svg { display: block; width: 100%; height: 170px; margin-top: 6px; touch-action: pan-y; cursor: pointer; }
+.chart text { fill: var(--ink-2); font: 11px var(--sans); }
+.grid { stroke: var(--line); }
+.limit { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.dot { fill: var(--s1); stroke: var(--tile); stroke-width: 2; }
+.dense .dot { stroke-width: .5; }
+.dot.out { fill: var(--red); }
+.dot.on { stroke: var(--ink); }
+.tip { position: fixed; z-index: 3; pointer-events: none; background: var(--chrome); border: 1px solid var(--line);
+       border-radius: 6px; padding: 6px 9px; font-size: 13px; max-width: 240px; }
+
+.list { list-style: none; }
+.list li { display: grid; grid-template-columns: 20px minmax(0, 1fr); padding: 8px 0; border-top: 1px solid var(--line); }
+.list small { display: block; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+summary { cursor: pointer; font-weight: 600; min-height: 44px; display: list-item; padding: 10px 0; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+th, td { text-align: right; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); }
+th { color: var(--ink-2); font-weight: 500; }
+th:nth-child(2), td:nth-child(2) { text-align: left; }
+
+dialog { margin: auto; width: min(600px, calc(100vw - 24px)); max-height: 85vh; overflow-y: auto; color: var(--ink);
+         background: var(--chrome); border: 1px solid var(--line); border-radius: 10px; padding: 0 16px 16px; }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+.case-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between;
+             background: var(--chrome); padding: 12px 0; }
+.case-head h2 { margin: 0; }
+#case-body h3 { font-size: 14px; margin: 18px 0 4px; }
+#case-body dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; font-size: 14px; }
+#case-body dt { color: var(--ink-2); padding: 4px 12px 4px 0; }
+#case-body dd { text-align: right; padding: 4px 0; font-variant-numeric: tabular-nums; }
+pre { font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
