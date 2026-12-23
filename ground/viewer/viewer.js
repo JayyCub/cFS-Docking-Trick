@@ -13,6 +13,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ALIGN } from './model_align.js';
+import { buildCrewDragon } from './crew_dragon.js';
 
 const params = new URLSearchParams(location.search);
 const EARTH_R = 6371000;
@@ -93,6 +94,7 @@ scene.add(debugGroup);
 let G = null;               // vehicle geometry from the sim (/viewer/geometry.json)
 const plumes = [];          // one per Draco thruster
 let corridor = null;
+let craft = null;           // the Dragon model (crew_dragon.js)
 
 function m4FromRT(R, t, s = 1) {
   return new THREE.Matrix4().set(
@@ -170,19 +172,20 @@ function buildFromGeometry(g) {
   });
   issDbg.add(new THREE.AxesHelper(5));
   iss.add(issDbg);
-  dragon.add(new THREE.AxesHelper(2));
-  for (const grp of [ringDbg, dragonDbg, issDbg]) grp.userData.debug = true;
+  const axes = new THREE.AxesHelper(2);
+  dragon.add(axes);
+  for (const grp of [ringDbg, dragonDbg, issDbg, axes]) grp.userData.debug = true;
   setDebug(debugGroup.visible);
 }
 
 function setDebug(on) {
   debugGroup.visible = on;
-  scene.traverse(o => { if (o.userData.debug || o.isAxesHelper) o.visible = on; });
+  scene.traverse(o => { if (o.userData.debug) o.visible = on; });
 }
 
 // Models
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-function loadModel(cfg, parent, onReady) {
+function loadModel(cfg, parent) {
   loader.load(cfg.url, (gltf) => {
     const holder = new THREE.Group();
     holder.matrixAutoUpdate = false;
@@ -190,20 +193,15 @@ function loadModel(cfg, parent, onReady) {
     holder.add(gltf.scene);
     parent.add(holder);
     gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
-    onReady && onReady(gltf.scene, holder);
   }, undefined, (e) => console.error('model load failed', cfg.url, e));
 }
 
 fetch('geometry.json').then(r => r.json()).then(g => {
   if (g.error) throw new Error(g.error);
   buildFromGeometry(g);
-  loadModel(ALIGN.dragon, dragon, (model) => {
-    // Hand the model's ring to the ring group so it moves with the simulated ring.
-    model.updateMatrixWorld(true);
-    dragon.updateMatrixWorld(true);
-    const node = model.getObjectByName(ALIGN.dragon.ringNode);
-    if (node) ring.attach(node);
-  });
+  craft = buildCrewDragon(g);
+  dragon.add(craft.body);
+  ring.add(craft.ring);       // moves with the simulated ring
   loadModel(ALIGN.iss, iss);
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
 
@@ -259,6 +257,10 @@ function updateRing(d) {
   // T(r0 + disp) * R * T(-r0)
   ring.matrix.makeTranslation(r0.x + disp.x, r0.y + disp.y, r0.z + disp.z)
     .multiply(R).multiply(ringBack.makeTranslation(-r0.x, -r0.y, -r0.z));
+  if (craft) {
+    craft.setRing(ring.matrix);
+    craft.setLatches(d.latched);
+  }
 }
 
 function updateScene() {
@@ -325,9 +327,10 @@ function updateCamera() {
   } else if (camMode === 'iss') {
     const T = G.ISS_PORT_T, P = G.ISS_PORT_POS;
     const at = (k) => [0, 1, 2].map(i => P[i] + T[i][0] * k[0] + T[i][1] * k[1] + T[i][2] * k[2]);
-    camera.position.copy(local(iss, at([0, 1.6, 0.6])));
+    // below the port: Dragon's open nose cone comes in above it
+    camera.position.copy(local(iss, at([0, -1.6, 0.6])));
     camera.up.copy(localDir(iss, [T[0][1], T[1][1], T[2][1]]));
-    camera.lookAt(local(iss, at([0, 1.6, 40])));
+    camera.lookAt(local(iss, at([0, 0, 5])));
   } else if (camMode === 'wide') {
     const mid = dragon.position.clone().lerp(local(iss, G.ISS_PORT_POS), 0.5);
     camera.position.copy(mid).add(new THREE.Vector3(10, 45, -18));
