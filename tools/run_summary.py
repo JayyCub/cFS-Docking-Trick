@@ -7,7 +7,8 @@ truth recording:
     tools/run_summary.py <sim log> [sim/SIM_rpod/RUN_nominal/log_rpod.trk]
 
 Fields: docked (hard mate reached), first-contact conditions (closing speed,
-lateral miss, angle), soft-capture and hard-mate times, hard-mate alignment,
+lateral miss, angle; and lateral rate, pitch/yaw and roll misalignment and
+rates, the rest of the IDSS initial contact conditions), soft-capture and hard-mate times, hard-mate alignment,
 propellant used, peak ring load, aborts seen, lock-step timeouts, link and
 actuator health (rx_bad: corrupt frames from cFS, rx_stale: answers to an
 older cycle, commands_rejected: invalid valve on-times; link_ok is false if
@@ -69,6 +70,26 @@ def _mech_from_trk(d, out):
                    mate_angle_deg=math.degrees(last["docking.mech.mate_angle_rad"]))
 
 
+def _contact_state(d, out):
+    """The IDSS initial contact conditions (IDSS IDD Rev F, Table 3.3.1.1-2) at
+    first contact, from the truth channels' last record at or before it:
+    lateral rate of the chaser port in the ISS port frame, and the attitude
+    error and relative angular rate in chaser-port axes, split into pitch/yaw
+    (the vector sum about X and Y) and roll (about the docking axis, Z)."""
+    t = d.get("sys.exec.out.time")
+    if not t or "contact_t" not in out or "hw.truth.rel_rate_cp[2]" not in d:
+        return
+    i = max(0, max((k for k, tk in enumerate(t) if tk <= out["contact_t"] + 1e-9), default=0))
+    v = [d["hw.truth.cp_vel_tp[%d]" % k][i] for k in range(3)]
+    e = [d["hw.truth.att_err[%d]" % k][i] for k in range(3)]
+    w = [d["hw.truth.rel_rate_cp[%d]" % k][i] for k in range(3)]
+    out.update(contact_lateral_rate_mps=math.hypot(v[0], v[1]),
+               contact_pitchyaw_deg=math.degrees(math.hypot(e[0], e[1])),
+               contact_roll_deg=math.degrees(abs(e[2])),
+               contact_pitchyaw_rate_dps=math.degrees(math.hypot(w[0], w[1])),
+               contact_roll_rate_dps=math.degrees(abs(w[2])))
+
+
 def summarize(sim_log, trk_path):
     text = Path(sim_log).read_text(errors="replace")
     out = {"docked": False}
@@ -83,6 +104,8 @@ def summarize(sim_log, trk_path):
         _mech_from_trk(d, out)
     else:
         _mech_from_log(text, out)
+    if d is not None:
+        _contact_state(d, out)
     out["sim_errors"] = len(re.findall(r"Traceback \(most recent call last\)", text)) + len(
         re.findall(r"DIAGNOSTIC: (?!Reached termination)", text))
 
