@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-// Checks the pure parts of the viewer's scenery: the Earth's noise tile and ground track (earth.js).
+// Checks the pure parts of the viewer's scenery: the Earth's noise tile and ground track (earth.js)
+// and the ISS finishes against the model's material names (iss_materials.js).
 // Needs Node 20+; nothing to install.
 //
 //   node --test tests/viewer/scene.test.mjs
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { describe, it } from 'node:test';
 
@@ -21,7 +23,9 @@ export async function resolve(spec, context, next) {
 }`;
 register(`data:text/javascript,${encodeURIComponent(hook)}`);
 
+const THREE = await import('three');
 const { groundAngle, noiseTile } = await import(`${viewer}earth.js`);
+const { ISS_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
 
 describe('Earth', () => {
   const size = 128, tile = noiseTile(size);
@@ -56,5 +60,23 @@ describe('Earth', () => {
     const n = 0.00113, turn = 2 * Math.PI;
     assert.ok(Math.abs((groundAngle(n, 100) - groundAngle(n, 0) + turn) % turn - 0.113) < 1e-9);
     for (const t of [0, 5000, 1e7]) assert.ok(groundAngle(n, t) >= 0 && groundAngle(n, t) < turn);
+  });
+});
+
+describe('ISS finishes', () => {
+  const glb = readFileSync(new URL(`${viewer}assets/iss.glb`));
+  const gltf = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+
+  it('names exactly the materials of the model', () => {
+    assert.deepEqual(Object.keys(ISS_FINISH).sort(), gltf.materials.map((m) => m.name).sort());
+  });
+
+  it('adds the panel tint to three.js\'s standard shader', () => {
+    const { vertexShader, fragmentShader } = THREE.ShaderLib.physical;
+    const shader = { uniforms: {}, vertexShader, fragmentShader };
+    tintPanels(shader, 13, 0.1);
+    assert.ok(shader.vertexShader.includes('vPanel = position'));
+    assert.ok(shader.fragmentShader.includes('diffuseColor.rgb *= 1.0 + uPanelTint'));
+    assert.equal(shader.uniforms.uPanelTint.value, 0.1);
   });
 });

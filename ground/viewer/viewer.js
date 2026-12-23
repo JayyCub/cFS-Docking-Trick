@@ -15,6 +15,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ALIGN } from './model_align.js';
 import { buildCrewDragon } from './crew_dragon.js';
 import { buildEarth } from './earth.js';
+import { paintIss } from './iss_materials.js';
 
 const params = new URLSearchParams(location.search);
 const EARTH_R = 6371000;
@@ -89,7 +90,10 @@ scene.add(stars);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  stars.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false })));
+  const points = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false,
+    depthWrite: false }));
+  points.renderOrder = -1;    // first, so the Earth is painted over them
+  stars.add(points);
 }
 
 // Earth below (nadir = +Z), generated in code (earth.js).
@@ -203,7 +207,7 @@ function setDebug(on) {
 
 // Models
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-function loadModel(cfg, parent) {
+function loadModel(cfg, parent, paint) {
   loader.load(cfg.url, (gltf) => {
     const holder = new THREE.Group();
     holder.matrixAutoUpdate = false;
@@ -211,6 +215,7 @@ function loadModel(cfg, parent) {
     holder.add(gltf.scene);
     parent.add(holder);
     gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+    paint?.(gltf.scene);
   }, undefined, (e) => console.error('model load failed', cfg.url, e));
 }
 
@@ -221,7 +226,7 @@ fetch('geometry.json').then(r => r.json()).then(g => {
   dragon.add(craft.body);
   craft.nozzles.forEach(([pos], i) => plumes[i].position.copy(pos));
   ring.add(craft.ring);       // moves with the simulated ring
-  loadModel(ALIGN.iss, iss);
+  loadModel(ALIGN.iss, iss, paintIss);
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
 
 // ---------------------------------------------------------------------------
