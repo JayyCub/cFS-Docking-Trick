@@ -30,6 +30,7 @@ python3 - "$FIRST" "$LAST" "$$" "${MC_BASELINE:-}" >"$OUT/run.json" <<'EOF'
 import json, os, sys, time
 first, last, pid, baseline = sys.argv[1:]
 print(json.dumps({"first": int(first), "last": int(last), "pid": int(pid), "started": time.time(),
+                  "container": os.environ.get("RPOD_NATIVE_CFS") == "1",
                   "baseline": os.path.abspath(baseline) if baseline else None}))
 EOF
 

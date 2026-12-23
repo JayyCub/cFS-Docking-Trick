@@ -49,8 +49,9 @@ BASELINE = ROOT / "tests" / "mc_baseline" / "seeds_1_20.jsonl"
 PORT = 8090
 
 RUN_NAME = re.compile(r"mc_[\w-]+")
-# A run without a run.json (made before monte_carlo.sh wrote one) counts as
-# running while its files keep changing.
+# A run whose process can't be looked up counts as running while its files keep
+# changing: one flown in a container (docker/sim.Dockerfile), whose pid means
+# nothing out here, or one without a run.json (from before monte_carlo.sh wrote it).
 QUIET_S = 15 * 60
 # Below this many cases a mean or spread says too little to compare.
 MIN_COMPARE = 10
@@ -225,6 +226,8 @@ def baseline_check(meta, rows, complete):
     the baseline is cut to the same seeds, so both sides flew the same
     dispersions; the complete run is judged as the gate itself judges it."""
     path = Path(meta.get("baseline") or BASELINE)
+    if meta.get("container"):       # the container's path; the same file is here
+        path = BASELINE.parent / path.name
     base = read_rows(path)
     out = {"name": path.name, "cases": len(base), "min": MIN_COMPARE}
     if not base:
@@ -258,14 +261,14 @@ def run_state(run, now=None, alive=is_monte_carlo):
     complete = bool(meta) and len(rows) >= len(seeds)
     if complete:
         live = False
-    elif meta:
+    elif meta and not meta.get("container"):
         live = alive(meta.get("pid"))
     else:
         times = [mtime(p) for p in (run, run / "results.jsonl", *run.glob("closed_loop_*.out"),
                                     *(q for s in open_seeds for q in (run / f"seed_{s}").glob("*.log")))]
         live = now - max((t for t in times if t), default=0) < QUIET_S and bool(open_seeds or not rows)
         # Total unknown: a quiet run with every started case finished is complete
-        complete = not live and bool(rows) and not open_seeds
+        complete = not meta and not live and bool(rows) and not open_seeds
     if complete:
         state = "finished"
     elif live:

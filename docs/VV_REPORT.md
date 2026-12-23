@@ -368,14 +368,14 @@ specification. It is not validated against Dragon or ISS flight data, which is
 not public at the detail needed. The vehicle parameters are approximations.
 §1 limits use to match.
 
-### F-5 Closed loop not in CI
+### F-5 Monte Carlo not in CI
 
 **Status:** accepted for v1.0.
 
-Trick and JEOD need a native installation, so CI runs neither the world-model
-checks, nor the closed loop, nor the Monte Carlo. They are run locally before
-any change that touches flight behaviour or the model, and the baseline is
-committed with the change.
+CI builds the simulator in its container and flies one unattended docking
+(`closed-loop.yml`). The world-model checks and the Monte Carlo take too long
+for it. They are run locally before any change that touches flight behaviour or
+the model, and the baseline is committed with the change.
 
 ### F-6 GNC observability gaps
 

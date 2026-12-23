@@ -72,6 +72,15 @@ class State(RunDir):
         self.fly(BASE[:5], current=6)
         self.assertEqual(self.state(alive=False)["state"], "stopped")
 
+    def test_container_run_is_judged_by_its_files(self):
+        # its pid is the container's: never looked up here
+        self.fly(BASE[:5], current=6)
+        meta = self.run_dir / "run.json"
+        meta.write_text(json.dumps(dict(json.loads(meta.read_text()), container=True)))
+        now = max(p.stat().st_mtime for p in self.run_dir.iterdir())
+        self.assertEqual(self.state(now=now + 60, alive=False)["state"], "running")
+        self.assertEqual(self.state(now=now + 3600, alive=True)["state"], "stopped")
+
     def test_run_from_before_run_json(self):
         self.fly(BASE, meta=False)
         s = dash.run_state(self.run_dir)

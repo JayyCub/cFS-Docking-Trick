@@ -45,12 +45,13 @@ three.js viewer draws the scene.
 | NAV against truth over a Monte Carlo | `python3 tools/nav_accuracy.py run_logs/mc_<stamp>` | ~1 min |
 | Verification matrix (write / CI check) | `python3 tools/trace_matrix.py` / `--check` | seconds |
 | Everything, interactively | `./run.sh` | - |
+| Everything in one container (no Trick needed) | `docker compose up`; `docker compose run --rm rpod tools/closed_loop.sh` | first build 30+ min |
 
 CI (`.github/workflows/ci.yml`) runs the ground tests on Python 3.10 and 3.12,
 the link check and shellcheck; builds the FSW and runs the smoke test, table
 integrity, MM/FM tools and a CFDP downlink inside an Ubuntu 22.04 container;
-cppcheck; and CodeQL. Trick/JEOD is not in CI: the closed loop and the Monte
-Carlo run locally.
+cppcheck; and CodeQL. `closed-loop.yml` builds the all-in-one image and flies one
+docking in it. The Monte Carlo runs locally.
 
 ## Rules
 

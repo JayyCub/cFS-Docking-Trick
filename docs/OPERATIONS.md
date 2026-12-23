@@ -4,6 +4,26 @@ How to install, build, run and operate the cFS + NASA Trick/JEOD docking simulat
 
 ---
 
+## Everything in Docker
+
+`compose.yaml` runs the whole simulator from one image (`docker/sim.Dockerfile`), with no Trick or JEOD install:
+
+```bash
+docker compose up                                                   # fly it: http://localhost:8080
+docker compose run --rm rpod tools/closed_loop.sh                   # one unattended docking
+docker compose run --rm -e MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl rpod tools/monte_carlo.sh 1 20
+```
+
+- The first command builds the image: Trick at a pinned commit, JEOD 5.4.2, the sim and the flight software, all from source. It needs about 10 GB of free disk. Every core compiles at once by default; `docker compose build --build-arg JOBS=4` leaves some for you.
+- After a source change, `docker compose build` again. A ground or docs edit rebuilds no simulator code.
+- Logs and results land in `run_logs/` on the host, and `python3 tools/mc_dashboard.py` on the host shows a Monte Carlo flown in the container.
+- Inside the image cFS is a plain process beside the sim (`RPOD_NATIVE_CFS=1`), and the build scripts do nothing (`RPOD_PREBUILT=1`): there is no compiler in it.
+- The console is published to this machine only. Don't run the container next to a native `./run.sh`: both want port 8080.
+
+The rest of this guide covers the native install.
+
+---
+
 ## Prerequisites
 
 | Tool | Purpose |

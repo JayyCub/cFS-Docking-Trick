@@ -81,7 +81,17 @@ The full tour is in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ## Getting Started
 
-### Prerequisites
+### With Docker only
+
+```bash
+git clone --recurse-submodules https://github.com/JayyCub/cFS-Docking-Trick.git
+cd cFS-Docking-Trick
+docker compose up        # then open http://localhost:8080 and press GO
+```
+
+Everything runs in one container: the flight software, Trick and JEOD, the console and the viewer. The first start builds the image, which compiles Trick and JEOD from source; allow a while and about 10 GB of disk for it. Later starts take seconds. To work on the simulation, or for the fastest runs, install natively instead:
+
+### Prerequisites for a native install
 
 - macOS (Intel or Apple silicon) with the Xcode command-line tools, or Linux
 - **Docker** (cFS runs in a container)

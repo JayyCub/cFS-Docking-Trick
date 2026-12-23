@@ -1,0 +1,23 @@
+# Build context of docker/sim.Dockerfile: source only, nothing built on the host
+.git
+**/.git
+.claude
+.playwright-mcp
+.vscode
+**/.DS_Store
+**/__pycache__
+**/node_modules
+run_logs
+fsw/build
+fsw/build-ut
+sim/SIM_*/build
+sim/SIM_*/.trick
+sim/SIM_*/DP_Product
+sim/SIM_*/S_main_*.exe
+sim/SIM_*/S_source.hh
+sim/SIM_*/S_sie.resource
+sim/SIM_*/trick.zip
+sim/SIM_*/makefile
+sim/SIM_*/RUN_*/*
+!sim/SIM_*/RUN_*/input.py
+sim/SIM_*/MONTE_*
