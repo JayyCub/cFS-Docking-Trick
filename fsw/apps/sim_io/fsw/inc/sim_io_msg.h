@@ -69,4 +69,7 @@ typedef struct
     float                     LastSimTime_s;
 } SIM_IO_HkTlm_t;
 
+/* The ground (ground/mission_db.py) decodes housekeeping with a fixed struct format. */
+CompileTimeAssert(sizeof(SIM_IO_HkTlm_t) == 64, SIM_IO_HkLayoutChanged);
+
 #endif /* SIM_IO_MSG_H */
