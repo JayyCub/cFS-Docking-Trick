@@ -8,6 +8,8 @@ A spacecraft rendezvous-and-docking simulator in which a Crew Dragon–style cha
 
 The rule that governs everything: **the simulation is only the physical world. All decision-making is flight software.** The sim produces noisy sensor readings and opens valves; cFS has to work out where it is, decide what to do, pick thrusters, and notice when something is wrong.
 
+**[Watch a recorded docking in your browser](https://jayycub.github.io/cFS-Docking-Trick/)**: a flight from a Monte Carlo run, played back in the 3D viewer on a desktop or a phone, with nothing to install.
+
 ![Dragon retracting onto the ISS forward port, with simulation truth and flight-software belief side by side](docs/img/Viewer_Wide_Retracting.png)
 
 ---
