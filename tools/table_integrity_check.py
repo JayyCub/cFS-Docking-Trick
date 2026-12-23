@@ -114,6 +114,7 @@ def main():
     pump_cs(8.0)                              # one CS housekeeping period
     err_before = cs_tables_err()
 
+    # Verifies: FSW-SVC-005 (table integrity: MM reads and writes flight memory)
     # 3. Read the byte, then flip every bit of it
     L.send(db.MM_CMD_MID, db.MM_PEEK_CC, db.mm_peek_payload(8, offset=addr))
     m = L.wait_event("MM", "Peek Command", 5.0)
@@ -127,6 +128,7 @@ def main():
     L.send(db.MM_CMD_MID, db.MM_POKE_CC, db.mm_poke_payload(8, orig ^ 0xFF, offset=addr))
     check(L.wait_event("MM", "Poke Command", 5.0) is not None, f"MM poke 0x{orig:02X} -> 0x{orig ^ 0xFF:02X}")
 
+    # Verifies: FSW-FDP-007, FSW-SVC-001 (table integrity: CS detects a corrupted table, LC alerts)
     # 4-5. CS miscompare and the LC alert
     try:
         m = L.wait_event("CS", "Checksum Failure", a.timeout)

@@ -25,6 +25,7 @@ class Config(unittest.TestCase):
                     os.environ.pop(k, None)
             return cs.parse_args(argv)
 
+    # Verifies: GND-004
     def test_defaults(self):
         c = self.parse([])
         self.assertEqual((c.http_host, c.http_port, c.tlm_port, c.ci_host, c.ci_port, c.tlm_dest, c.tlm_enable),

@@ -130,6 +130,7 @@ def main():
         x = vec("hw.truth.chaser_cm_L", i)
         worst = max(worst, math.dist(p, x))
         drift = max(drift, math.dist(x, x0))
+    # Verifies: SIM-001 (world check: free drift vs Clohessy-Wiltshire)
     check("free drift vs Clohessy-Wiltshire", worst < 0.5,
           "max difference %.3f m over %.0f s (drift itself %.2f m)" % (worst, t[-1] - t[0], drift))
 
@@ -186,10 +187,12 @@ def main():
         actual_end = math.hypot(*dH)
         worst_res = max(worst_res, math.dist(dH, pred))
     Hm = math.hypot(*H0)
+    # Verifies: SIM-002 (world check: angular momentum vs tidal torque)
     check("angular momentum, Dragon + ring (vs tidal torque)", worst_res / Hm < 1e-4,
           "|H| %.1f N m s; change %.2f, unexplained %.2e (%.1e relative)" % (Hm, actual_end, worst_res,
                                                                             worst_res / Hm))
 
+    # Verifies: SIM-003 (world check: sensor bias and noise statistics vs the spec)
     # ---- 3. sensors --------------------------------------------------------------------
     valid = d["hw.sensors.valid"]
     # gyro

@@ -29,6 +29,7 @@ def needs(*paths):
     return unittest.skipIf(missing, f"submodule not checked out: {', '.join(missing)}")
 
 
+# Verifies: IF-004 (parity: message IDs)
 class MessageIds(unittest.TestCase):
 
     def test_mission_app_mids(self):
@@ -78,6 +79,7 @@ class MessageIds(unittest.TestCase):
                 self.assertEqual(defines(path)[name], mid & 0xFF)
 
 
+# Verifies: IF-004 (parity: command and function codes)
 class CommandCodes(unittest.TestCase):
 
     def test_gnc_codes(self):
@@ -117,6 +119,7 @@ class CommandCodes(unittest.TestCase):
         self.assertEqual(d["DOCK_RTS_REARM"], db.RTS_FDIR_REARM)
 
 
+# Verifies: IF-004 (parity: enumerations, phases, flags, FDIR numbering)
 class Enumerations(unittest.TestCase):
 
     def test_phases(self):
@@ -190,6 +193,7 @@ class Enumerations(unittest.TestCase):
         self.assertIn("MD.DWELL_TABLE1", dw)
         self.assertIn(d["RTS1_MD_DWELL_FILE"].rsplit("/", 1)[1], dw)
 
+    # Verifies: FSW-SVC-007
     def test_md_gnc_dwell(self):
         """mission_db decodes dwell table 1 field for field, with each field's
         C type size, and MD sends the table as one 1 Hz snapshot."""
@@ -209,6 +213,7 @@ class Enumerations(unittest.TestCase):
                 self.assertIsNotNone(m, field)
                 self.assertEqual(sizes[m.group(1)], fmt)
 
+    # Verifies: FSW-FDP-007, FSW-FDP-008
     def test_monitor_aps_restored_by_rearm(self):
         """RTS 4 sets every AP ACTIVE, then each monitor-only AP back to PASSIVE."""
         d = defines(TABLES / "dock_fdir.h")
@@ -218,8 +223,10 @@ class Enumerations(unittest.TestCase):
         self.assertIn("Payload.NewAPState = LC_APSTATE_PASSIVE", text)
 
 
+# Verifies: IF-004 (parity: packet layouts)
 class PacketLayouts(unittest.TestCase):
 
+    # Verifies: FSW-GEN-002
     def test_size_asserts(self):
         """Totals against the CompileTimeAsserts in the mission headers."""
         cases = [(GNC_INC / "gnc_app_msg.h", "GNC_APP_HkTlm_t", db.GNC_HK),
@@ -245,6 +252,7 @@ class PacketLayouts(unittest.TestCase):
                 fmt = struct_format(path, ctype, consts)
                 self.assertTrue(same_layout(fmt, pkt.struct.format), f"{ctype}: C {fmt} vs ground {pkt.struct.format}")
 
+    # Verifies: FSW-SVC-006
     def test_mission_hk_layouts(self):
         cases = [(SIM_IO_INC / "sim_io_msg.h", "SIM_IO_HkTlm_t", db.SIM_IO_HK),
                  (RCS_INC / "rcs_msg.h", "RCS_HkTlm_t", db.RCS_HK),
@@ -297,6 +305,7 @@ class PacketLayouts(unittest.TestCase):
         m = re.search(r"CFE_EVS_HousekeepingTlm_Payload\s*\{\s*uint8\s+(\w+);\s*uint8\s+(\w+);", text)
         self.assertEqual(m.groups(), ("CommandCounter", "CommandErrorCounter"))
 
+    # Verifies: FSW-FDP-010
     def test_hs_monitored_apps(self):
         """AppMonEnables bits the console names: the hs_amt.c entries with an action."""
         text = strip_comments(read(TABLES / "hs_amt.c"))
@@ -304,6 +313,7 @@ class PacketLayouts(unittest.TestCase):
         acting = {i: name for i, (name, act) in enumerate(entries) if act != "HS_AMTActType_NOACT"}
         self.assertEqual(acting, db.HS_MONITORED_APPS)
 
+    # Verifies: IF-001
     def test_thruster_cmd_layout(self):
         """SIM_IO_ThrusterCmdMsg_t = Seq, Spare, SIMLINK_ThrusterCmd_t, achieved impulse."""
         n = {"SIMLINK_NUM_THRUSTERS": db.N_THRUSTERS}
@@ -336,6 +346,7 @@ def c_numbers(text):
     return [c_number(x) for x in text.strip("{} ").split(",") if x.strip()]
 
 
+# Verifies: IF-004 (parity: limits and table values)
 class Limits(unittest.TestCase):
     """mission_db.LIMITS against the tables and headers the FSW flies with."""
 
@@ -398,6 +409,7 @@ def enum_values(path):
             for m in re.finditer(r"\b(\w+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\s*[,}]", strip_comments(read(path)))}
 
 
+# Verifies: IF-004 (parity: onboard-service commands and telemetry)
 @needs(APPS / "mm" / "fsw", APPS / "fm" / "fsw", APPS / "cf" / "fsw", APPS / "cs" / "fsw", APPS / "ds" / "fsw",
        FSW / "cfe" / "modules", FSW / "osal" / "src")
 class OnboardServices(unittest.TestCase):

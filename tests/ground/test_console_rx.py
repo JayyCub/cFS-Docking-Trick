@@ -21,6 +21,7 @@ def tlm(mid: int, payload: bytes) -> bytes:
     return hdr + payload
 
 
+# Verifies: GND-001 (console receive path)
 class Rx(unittest.TestCase):
     def setUp(self):
         self.sent = []

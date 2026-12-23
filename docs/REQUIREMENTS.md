@@ -1,0 +1,187 @@
+# Requirements
+
+What the simulator and its flight software must do, each requirement with an
+ID, a source and a verification method. [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md)
+traces every requirement to the tests and analyses that verify it, and
+[VV_REPORT.md](VV_REPORT.md) assesses how far the results can be trusted.
+
+## Conventions
+
+- **Shall** marks a requirement that is verified. Rationale and notes are not requirements.
+- **IDs** are `<area>-<nnn>` and are never reused. Areas: `MSN` mission performance,
+  `SAF` safety, `FSW-SIO`, `FSW-NAV`, `FSW-GNC`, `FSW-RCS` the mission apps, `FSW-FDP` fault
+  protection, `FSW-SVC` spacecraft services, `FSW-GEN` all flight software, `IF` interfaces,
+  `GND` ground segment, `SIM` simulation (the world model).
+- **Method:** **T** test (an automated check with a pass/fail verdict), **A** analysis
+  (computation or review of recorded results), **I** inspection (of code, tables or
+  configuration), **D** demonstration (operation observed by a person).
+- **Source:** the standard or design decision the requirement comes from. *IDSS* is the
+  International Docking System Standard Interface Definition Document, Revision F (NASA,
+  July 2022). *Design* is a decision of this project, explained in [ARCHITECTURE.md](ARCHITECTURE.md).
+- **Tracing:** a test or analysis declares what it verifies with a `Verifies: <ID>, <ID>` tag
+  next to it. `tools/trace_matrix.py` collects the tags into the verification matrix and
+  fails if a tag names an unknown ID or if a requirement has no evidence.
+- **Dispersed conditions** means the 20 seeds of the Monte Carlo (`tools/monte_carlo.sh 1 20`,
+  dispersions in `sim/SIM_rpod/Modified_data/dispersions.py`): start offset, start attitude,
+  vehicle mass and propellant, orbit geometry, every sensor's bias and noise stream, each
+  thruster's thrust and pointing error.
+
+## Mission performance (MSN)
+
+The first-contact limits are IDSS Table 3.3.1.1-2, *Initial Contact Conditions*: the envelope
+an IDSS-compatible passive interface is designed to capture. They apply simultaneously, at the
+moment the guide petals first touch.
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| MSN-001 | Under dispersed conditions, the system shall fly the chaser from its start pose (about 25 m from the ISS forward port, IDA-2, on +V-bar) to hard mate, with no operator action other than GO at each hold point. | Design | T |
+| MSN-002 | The closing (axial) rate at first contact shall be between 0.05 and 0.10 m/s. | IDSS | T |
+| MSN-003 | The lateral (radial) rate at first contact shall not exceed 0.04 m/s. | IDSS | T |
+| MSN-004 | The pitch/yaw rate at first contact (vector sum) shall not exceed 0.20 °/s. | IDSS | T |
+| MSN-005 | The roll rate at first contact shall not exceed 0.20 °/s. | IDSS | T |
+| MSN-006 | The lateral (radial) misalignment at first contact shall not exceed 0.10 m. | IDSS | T |
+| MSN-007 | The pitch/yaw misalignment at first contact (vector sum) shall not exceed 4.0°. | IDSS | T |
+| MSN-008 | The roll misalignment at first contact shall not exceed 4.0°. | IDSS | T |
+| MSN-009 | Soft capture (all three latches) shall follow first contact without a second approach. | Design | T |
+| MSN-010 | The approach from the start pose to first contact shall use no more than 30 kg of propellant. | Design: final-approach allocation; the vehicle carries 1000 kg | T |
+
+## Safety (SAF)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| SAF-001 | After boot, flight software shall command no thrust until the first GO. | Design: guidance inhibited at power-on | T |
+| SAF-002 | ABORT, from the ground or from fault protection, shall start a collision-avoidance retreat (DEPART) from any undocked phase. | Design | T |
+| SAF-003 | DEPART shall end only when at least 0.10 m/s of retreat has been delivered and the predicted free drift stays at least 10 m from the ISS port from 120 s after the end of the manoeuvre to one orbit, or, when the relative navigation solution is invalid, after 0.30 m/s has been delivered. | Design: passive safety | T |
+| SAF-004 | After an abort, flight software shall command no approach thrust until GO; a HOLD received in that state shall be recorded and inhibited until GO. | Design: abort latch | T |
+| SAF-005 | Once soft capture is sensed, flight software shall command no thrust. | Design | T |
+| SAF-006 | A hand-controller deflection beyond the takeover threshold in any undocked phase shall put flight software in crew manual control. | Design | T |
+| SAF-007 | Flight software shall publish, every cycle, the closest approach to the ISS port of a free drift starting now. | Design | T |
+
+## Flight software: device interface, `sim_io` (FSW-SIO)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| FSW-SIO-001 | `sim_io` shall be the only flight application that exchanges data with the simulation. | Design: hardware boundary | I |
+| FSW-SIO-002 | `sim_io` shall discard, count and never apply a received frame with a bad sync word, version, type, length or CRC. | Design | T |
+| FSW-SIO-003 | `sim_io` shall publish each valid `SIM_STATE` frame on the Software Bus exactly once. | Design | T |
+| FSW-SIO-004 | `sim_io` shall send each `THRUSTER_CMD` to the simulation, echoing the sequence number and simulation time it answers. | ICD | T |
+| FSW-SIO-005 | `sim_io` housekeeping shall report good frames, bad frames, CRC errors, sequence gaps, restarts and stale answers. | Design | T |
+| FSW-SIO-006 | `sim_io` shall reject a configuration table with invalid ports or addresses. | Design | T |
+
+## Flight software: navigation, `nav` (FSW-NAV)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| FSW-NAV-001 | NAV shall publish exactly one `NAV_SOLUTION` for each `SIM_STATE`, valid or not, echoing its sequence number. | Design: lock-step | T |
+| FSW-NAV-002 | NAV shall build LVLH from the ISS state broadcast propagated over its age, and shall declare the solution invalid when the broadcast is older than `IssLinkMaxAge_s` (30 s) or absent. | Design | T |
+| FSW-NAV-003 | NAV shall estimate inertial attitude and gyro bias from the gyro, star tracker and LIDAR pose, and shall flag attitude valid only while its 1σ is at most 0.005 rad. | Design | T |
+| FSW-NAV-004 | NAV shall estimate the chaser's position and velocity relative to the ISS in LVLH, with the accelerometer bias, and shall flag relative navigation valid only while position 1σ ≤ 0.5 m and velocity 1σ ≤ 5 mm/s. | Design | T |
+| FSW-NAV-005 | NAV shall reject any fix outside a 6σ chi-square gate, and shall re-initialise a filter after 10 consecutive rejections. | Design | T |
+| FSW-NAV-006 | NAV shall use relative GPS only on cycles without a LIDAR fix. | Design | T |
+| FSW-NAV-007 | NAV shall discard non-finite or malformed sensor readings and shall never publish a non-finite estimate. | Design | T |
+| FSW-NAV-008 | NAV shall output, in the docking frame, the chaser-port position, the port point velocity (v + ω×r), range, closing speed, lateral offset and the attitude error to the docking attitude. | Design | T |
+| FSW-NAV-009 | In the closed loop, while NAV declares relative navigation and attitude valid and before first contact, NAV's docking-port position shall agree with truth to within 1 cm + 0.3 % of range on each docking-frame axis, and its attitude error to within 0.1°. | Design: a relative sensor's error grows with range; MSN-006 needs centimetres at contact | A |
+| FSW-NAV-010 | NAV shall report each validity transition (relative nav, attitude, LIDAR, filter initialisation) with one event. | Design | T |
+| FSW-NAV-011 | NAV shall reject a configuration table with any field out of range. | Design | T |
+
+## Flight software: guidance and control, `gnc_app` (FSW-GNC)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| FSW-GNC-001 | GNC shall boot in IDLE with the abort latch set. | Design | T |
+| FSW-GNC-002 | GO shall move GNC from IDLE or HOLD to CORRECT. | Design | T |
+| FSW-GNC-003 | GNC shall move from CORRECT to APPROACH only after the port is within 5 cm of the docking axis, lateral velocity below 0.01 m/s, body rates below 0.01 rad/s and relative navigation valid, all for 15 consecutive cycles. | Design | T |
+| FSW-GNC-004 | GNC shall return from APPROACH to CORRECT when the port leaves 90 % of the approach cone or an attitude error exceeds 6°. | Design | T |
+| FSW-GNC-005 | In APPROACH, GNC shall command a closing speed of `AxialKp` × range, bounded below by `MinCloseSpeed` and above by 0.30 m/s before hold point 1 and 0.10 m/s after it, and never above 90 % of the approach envelope. | Design | T |
+| FSW-GNC-006 | GNC shall stop in HOLD at hold point 1 (20 m) and hold point 2 (3 m), each at most once per approach, beginning to brake early enough to stop at the point. | Design | T |
+| FSW-GNC-007 | In HOLD, GNC shall station-keep at the range captured on entry; if relative navigation is invalid on entry, it shall capture the range once navigation becomes valid. | Design | T |
+| FSW-GNC-008 | While relative navigation is invalid, GNC shall command no translation and continue attitude control. | Design | T |
+| FSW-GNC-009 | GNC shall send exactly one impulse request per `NAV_SOLUTION`, echoing its sequence number, including a zero request when the cycle length is out of range or the parameter table cannot be read. | Design: lock-step | T |
+| FSW-GNC-010 | Every impulse request shall be finite. | Design | T |
+| FSW-GNC-011 | GNC shall detect axial under-delivery (accelerometer below 50 % of the commanded Δv), approach-envelope overspeed and corridor exits inside 20 m (15° cone), and shall publish each as a consecutive-cycle streak. | Design | T |
+| FSW-GNC-012 | GNC shall publish the seconds since the last `SIM_STATE` in its housekeeping. | Design | T |
+| FSW-GNC-013 | GNC shall ask LC to sample its cycle-rate actionpoints once per control cycle. | Design | T |
+| FSW-GNC-014 | GNC shall accept NOOP, RESET_COUNTERS, HOLD, GO and ABORT, shall refuse GO and HOLD during DEPART, and shall reject commands with an invalid function code or length, counting and reporting each. | Design | T |
+| FSW-GNC-015 | GNC shall reject a parameter table with any field non-finite, out of range or out of order. | Design | T |
+
+## Flight software: actuator management, `rcs` (FSW-RCS)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| FSW-RCS-001 | RCS shall allocate each impulse request to non-negative thrusts of the enabled thrusters only, returning the closest achievable impulse when the request cannot be met. | Design | T |
+| FSW-RCS-002 | RCS shall limit every valve on-time to 0.19 s by scaling the whole solution, preserving its direction. | Design | T |
+| FSW-RCS-003 | RCS shall round a pulse shorter than the 20 ms minimum impulse bit up to it when at least half of it, and drop it otherwise. | Design | T |
+| FSW-RCS-004 | RCS shall publish one `THRUSTER_CMD` per impulse request, with the valve on-times, the achieved impulse and the request's sequence number. | Design | T |
+| FSW-RCS-005 | RCS shall reject a thruster table with any invalid field. | Design | T |
+
+## Flight software: fault protection (FSW-FDP)
+
+Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md §10](ARCHITECTURE.md#10-fault-protection)).
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| FSW-FDP-001 | Loss of `SIM_STATE` for 2 s or more while undocked and not aborted shall command ABORT. | Design | T |
+| FSW-FDP-002 | Axial under-delivery for 3 consecutive cycles in APPROACH shall command HOLD. | Design | T |
+| FSW-FDP-003 | An invalid relative navigation solution for 10 consecutive cycles in APPROACH shall command ABORT. | Design | T |
+| FSW-FDP-004 | Five or more consecutive rejected LIDAR fixes in APPROACH shall command HOLD. | Design | T |
+| FSW-FDP-005 | Closing faster than the approach envelope for 5 consecutive cycles in APPROACH or HOLD shall command HOLD. | Design | T |
+| FSW-FDP-006 | Being outside the approach cone inside 20 m for 5 consecutive cycles shall command ABORT. | Design | T |
+| FSW-FDP-007 | A miscompare of a checksummed table shall alert the ground and command nothing. | Design | T |
+| FSW-FDP-008 | After a response fires, its actionpoint shall not fire again until fault protection is re-armed by RTS 4. | Design | T |
+| FSW-FDP-009 | At boot, RTS 1 shall enable LC and RTS 2–4. | Design | T |
+| FSW-FDP-010 | HS shall monitor the four mission apps, LC, SC, DS and the lab I/O apps, and raise an event if one stops running. | Design | I |
+
+## Flight software: spacecraft services (FSW-SVC)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| FSW-SVC-001 | CS shall checksum, in the background, the 20 tables that define the vehicle's behaviour. | Design | T |
+| FSW-SVC-002 | DS shall record GNC STATE, the NAV solution, valve commands, housekeeping and all events to onboard files. | Design | T |
+| FSW-SVC-003 | The recorder files shall be downlinkable by CFDP class 1 and verifiable on the ground by size and checksum. | Design | T |
+| FSW-SVC-004 | FM shall list onboard files and report a file's state and CRC on command. | Design | T |
+| FSW-SVC-005 | MM shall read and write flight-software memory by symbol name on ground command. | Design | T |
+| FSW-SVC-006 | HK shall publish a 104-byte vehicle summary (`RPOD_SUMMARY`) at 1 Hz. | Design | T |
+| FSW-SVC-007 | MD shall sample the GNC internals listed in its dwell table at 1 Hz, starting at boot. | Design | T |
+
+## Flight software: general (FSW-GEN)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| FSW-GEN-001 | The mission apps shall compile without warnings under `-std=c99 -pedantic -Wall -Werror`. | Design | T |
+| FSW-GEN-002 | Every structure that crosses an interface shall have a compile-time size check. | Design | I |
+| FSW-GEN-003 | NASA's cFS components shall be used unmodified; mission behaviour shall be configured through `fsw/rpod_defs`. | Design | I |
+| FSW-GEN-004 | Every mission table shall be validated before it becomes active, and an image that fails shall be rejected with an event, leaving the previous table active. | Design | T |
+| FSW-GEN-005 | Each mission app shall report its version in its NOOP event. | Design | T |
+
+## Interfaces (IF)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| IF-001 | The simulation and flight software shall exchange SimLink v6 frames as defined in [SIMLINK_ICD.md](SIMLINK_ICD.md), built from one shared C header. | ICD | T |
+| IF-002 | The simulation shall hold its integration at each cycle until flight software answers; an answer later than 500 ms of real time shall close all valves, and the link shall re-engage by itself. | ICD | I |
+| IF-003 | Under dispersed conditions, the closed loop shall complete with no lock-step timeouts, corrupt frames or rejected commands. | Design | T |
+| IF-004 | The ground's message IDs, packet layouts, command codes, events and limits shall match the flight software's headers and tables. | Design | T |
+
+## Ground segment (GND)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| GND-001 | The console shall decode every mission telemetry packet and drop, without failing, a packet that is short or unknown. | Design | T |
+| GND-002 | The console shall verify each command it sends against the target app's counters and events and report it accepted, rejected or unverified. | Design | T |
+| GND-003 | Every command the ground builds shall match its reference bytes, with a valid checksum. | Design | T |
+| GND-004 | The console shall serve only this machine by default. | Design | T |
+| GND-005 | The ground shall receive CFDP class 1 transfers, detect gaps and checksum mismatches, and reassemble complete files. | Design | T |
+| GND-006 | The ground shall decode the flight recorder files into per-packet CSV files and an event log. | Design | T |
+| GND-007 | The viewer shall pass the operator's hand-controller deflections to the simulation, and centre a deflection that stops being refreshed. | Design | T |
+
+## Simulation: the world model (SIM)
+
+| ID | Requirement | Source | Method |
+|---|---|---|---|
+| SIM-001 | A chaser coasting near the ISS shall agree with the Clohessy-Wiltshire solution to within 0.5 m over 10 minutes. | Design: dynamics sanity | T |
+| SIM-002 | The chaser and capture ring's angular momentum shall change only by the integrated gravity-gradient torque, to 1 part in 10⁴. | Design | T |
+| SIM-003 | Each simulated sensor's bias and noise shall match its specification ([ARCHITECTURE.md §8](ARCHITECTURE.md#8-the-sensors)). | Design | T |
+| SIM-004 | Truth shall never be sent to flight software; flight software shall receive only sensor readings, switches and hand controllers. | Design: hardware boundary | I |
+| SIM-005 | The simulation's and flight software's vehicle models shall agree on thruster count, order, enables and directions, link ports, cycle timing and the ISS broadcast period; their mass properties, geometry and sensor models shall be separate copies. | Design | T |
+| SIM-006 | Each Draco thruster shall deliver its commanded impulse with its own thrust-scale and pointing error, and the propellant used shall be removed from the vehicle's mass. | Design | I |
+| SIM-007 | The docking mechanism shall latch only when a striker is within 12 mm axially and 20 mm radially and moving slower than 0.2 m/s, and hard-mate only within 6 mm and 0.6°. | Design | I |
