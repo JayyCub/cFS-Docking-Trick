@@ -36,6 +36,7 @@ three.js viewer draws the scene.
 | Markdown links | `python3 tools/check_docs_links.py` | seconds |
 | Sim vs FSW model check | `python3 tools/check_consistency.py` | seconds |
 | shellcheck, as CI's 0.9.0 | `docker run --rm -v "$PWD":/mnt -w /mnt --entrypoint sh koalaman/shellcheck-alpine:v0.9.0 -c 'shellcheck -x run.sh scripts/*.sh tools/*.sh sim/build.sh ground/viewer/tools/*.sh fsw/rpod_defs/cpu1/container-start'` | seconds |
+| Repeated cFS starts in one container | `docker compose run --rm rpod tools/reboot_check.sh` | 1 min |
 | Build the sim | `sim/build.sh` (`--clean` after header layout changes; it detects most itself) | 1-5 min |
 | One closed loop (docks or not) | `tools/closed_loop.sh` | ~4 min |
 | World-model checks | `python3 tools/check_world.py` | a few minutes |

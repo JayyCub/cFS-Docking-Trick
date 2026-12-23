@@ -56,7 +56,8 @@ jobs:
         run: |
           docker compose run --rm rpod bash -c '
             tools/closed_loop.sh RUN_nominal 1100 &&
-            python3 tools/run_summary.py run_logs/closed_loop_*_sim.log | tee run_logs/summary.json'
+            python3 tools/run_summary.py run_logs/closed_loop_*_sim.log | tee run_logs/summary.json &&
+            tools/reboot_check.sh 2'
           python3 - <<'EOF'
           import json
           r = json.load(open("run_logs/summary.json"))
