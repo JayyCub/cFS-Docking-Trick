@@ -627,13 +627,13 @@ A three.js page with no build step and no physics: it draws what the simulation 
 | Feature | Detail |
 |---|---|
 | World frame | ISS LVLH; vehicle poses arrive as structural-origin positions and q_L_body quaternions |
-| Vehicles | Dragon, built in code (`crew_dragon.js`): its Draco nozzles, port, soft-capture ring, petals and latches are placed from the sim's geometry, and the ring, its six actuators and the latches move with the simulated mechanism. `surface_paint.js` paints its textures at start-up. The ISS model is NASA's (meshopt/WebP GLB). A plume per Draco valve is sized by its thrust level |
+| Vehicles | Dragon, built in code (`crew_dragon.js`): its forward Draco nozzles, port, soft-capture ring, petals and latches are placed from the sim's geometry, and the ring, its six actuators and the latches move with the simulated mechanism. `surface_paint.js` paints its textures at start-up. The ISS model is NASA's (meshopt/WebP GLB). A plume per Draco valve, at the drawn nozzle, is sized by its thrust level |
 | Scene | Approach corridor, Earth below at the right altitude, real Sun direction with eclipse, shadows on both vehicles, and reflections of Earth and space |
 | Cameras | chase, Dragon's docking camera, ISS port camera, wide, free orbit (keys 1–5) |
 | Sticks | WASD/RF translate, arrows + Q/E rotate: sent to the sim, which passes them to cFS in `SIM_STATE` |
 | Debug (`G`) | The JEOD contact geometry the sim actually uses (petals, rims, hull capsules) |
 
-The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry.
+The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree, with one known exception: the 12 side Dracos are drawn where photographs show them (`SIDE_DRACO` in `crew_dragon.js`), 0.26–0.50 m from the positions in `geometry.py`. The sim and the flight software still use the `geometry.py` positions, and the firing directions are the same. Correcting them means changing the sim's table and the RCS thruster table together and re-running the Monte Carlo. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry.
 
 ### 11.4 Flight data recorder and file downlink
 DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all housekeeping) and `/cf/fdr_evs<seq>.dat` (every event) next to `core-cpu1`. They come to the ground the way a spacecraft's would: `tools/fm.py ls` lists them with FM, and `tools/cfdp_get.py --close-ds --fdr` has DS close them and CF send each one over the telemetry link as a CFDP class 1 transfer; the ground reassembles each file and checks it against the sender's size and modular checksum. `tools/fdr_decode.py` turns them into CSVs (`.gnc_state.csv`, `.nav_solution.csv`, `.thruster_cmd.csv`, `.nav_hk.csv`, …) and an events text file.

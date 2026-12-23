@@ -11,9 +11,11 @@
 // Coordinates are the Dragon structural frame of
 // sim/SIM_rpod/Modified_data/geometry.py: +Z out the docking port, +Y crew up,
 // +X crew left, metres. Whatever the simulation defines is taken from its
-// geometry (the argument of buildCrewDragon), not repeated here: the 16 Draco
-// nozzles, the docking port, and the soft-capture ring with its petals and
-// latches. So what is drawn is what the contact and thruster models use.
+// geometry (the argument of buildCrewDragon), not repeated here: the forward
+// Draco nozzles, the docking port, and the soft-capture ring with its petals and
+// latches. The side Dracos are the exception: they are drawn where photographs
+// show them (SIDE_DRACO), up to 0.5 m from the sim's positions, and fire along
+// the sim's directions. buildCrewDragon returns the drawn nozzles for the plumes.
 //
 // Angles around the hull ("az") are measured from +X toward +Y. The nose hinge
 // is at +Y (zenith at the ISS forward port), the side hatch at -Y.
@@ -39,9 +41,17 @@ export const DIM = {
   hatchZ: -0.72,                    // forward hatch, down the tunnel
 };
 const POD_AZ = [27, 153, 207, 333];      // SuperDraco pods
-const DRACO_AZ = [58, 122, 238, 302];    // side Draco clusters
-const ALCOVE = { top: -2.46, bottom: -3.80 };   // the recess below each pod's engines
+const DRACO_AZ = [59, 121, 239, 301];    // side Draco clusters
+// One cluster's three openings, forward to aft: degrees from the +Y or -Y line,
+// height, and the opening's half length and half width on the skin
+const SIDE_DRACO = [
+  { off: 27.9, z: -2.63, a: 0.135, b: 0.062 },
+  { off: 29.9, z: -2.86, a: 0.105, b: 0.068 },
+  { off: 34.8, z: -3.16, a: 0.125, b: 0.060 },
+];
+const ALCOVE = { top: -2.40, bottom: -3.80 };   // the hollow each SuperDraco pair fires down
 
+// 0 at a, 1 at b
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { const d = (a - b) % TAU; return d > Math.PI ? d - TAU : d < -Math.PI ? d + TAU : d; };
 const gauss = (x, s) => Math.exp(-0.5 * (x / s) ** 2);
@@ -52,27 +62,32 @@ const gauss = (x, s) => Math.exp(-0.5 * (x / s) ** 2);
 const coneRadius = (z) => DIM.rimR + (DIM.shoulderR - DIM.rimR) * (DIM.rimZ - z) / (DIM.rimZ - DIM.shoulderZ);
 export function skinRadius(az, z) {
   const f = (DIM.rimZ - z) / (DIM.rimZ - DIM.shoulderZ), cone = coneRadius(z);
-  let r = cone;
   // SuperDraco pods: straight out from the rim to just past half way, then
   // parallel to the axis until the cone catches up
   const left = 1 - f / 0.55, bend = (left + Math.sqrt(left * left + 0.012)) / 2;
-  const pod = Math.max(0, 1.97 - (1.97 - DIM.rimR) * bend - cone);
-  const half = (16.5 + 7 * smooth(0.45, 1, f)) * RAD;      // they broaden aft, round the alcoves
+  const pod = Math.max(0, 1.99 - (1.99 - DIM.rimR) * bend - cone);
+  const half = (16.5 + 7 * smooth(0.45, 1, f)) * RAD;      // they broaden aft, round the hollows
+  let r = cone;
   for (const a of POD_AZ) r += pod * Math.exp(-(Math.abs(angDiff(az, a * RAD) / half) ** 6));
-  // the housings that carry the side Dracos
-  for (const a of DRACO_AZ) r += 0.11 * gauss(angDiff(az, a * RAD), 11 * RAD) * gauss(z + 3.18, 0.30);
+  // the hollows below the engines, moulded in: a steep roof, then a floor that
+  // runs out to the base
+  if (z < ALCOVE.top) {
+    const floor = cone - 0.05 * (1 - smooth(-3.0, ALCOVE.bottom, z));
+    for (const a of POD_AZ) {
+      const inside = alcoveInside(angDiff(az, a * RAD), a * RAD, z);
+      if (inside > 0) r += (Math.min(r, floor) - r) * ease(inside / 0.19) * smooth(ALCOVE.top, ALCOVE.top - 0.22, z);
+    }
+  }
   return r;
 }
-// Half-width in azimuth of a SuperDraco alcove: an arch, widening aft, and more
-// so on the side away from the other pod of the pair (outer = 1)
-const outerSide = (az) => Math.sign(Math.sin(2 * az));
-function alcoveHalf(z, outer) {
-  const t = (ALCOVE.top - z) / (ALCOVE.top - ALCOVE.bottom);
-  if (t <= 0) return 0;
-  const q = Math.min(1, t / 0.2);
-  return (14 + (outer ? 10 : 6) * t) * RAD * Math.sqrt(1 - (1 - q) ** 2);
+const ease = (x) => { const t = clamp01(x); return t * t * t * (t * (6 * t - 15) + 10); };   // no crease at either end
+// Metres inside the edge of a SuperDraco hollow: an arch that widens aft, more
+// so on the side away from the other pod of the pair
+function alcoveInside(da, az, z) {
+  const t = (ALCOVE.top - z) / (ALCOVE.top - ALCOVE.bottom), q = Math.min(1, t / 0.22);
+  const half = (da * Math.sign(Math.sin(2 * az)) > 0 ? 15 + 11 * t : 12 + 8 * t) * RAD * Math.sqrt(1 - (1 - q) ** 2);
+  return (half - Math.abs(da)) * coneRadius(z);
 }
-const alcoveFloor = (z) => coneRadius(z) - 0.05 * (1 - smooth(-3.0, ALCOVE.bottom, z)) - 0.004;
 
 // Forward bulkhead height above the rim plane at radius r
 function domeZ(r) {
@@ -107,9 +122,11 @@ function gridSurface(nu, nv, at, normalAt) {
     uv.push(s, t);
     if (normalAt) { const n = normalAt(s, t); nor.push(n.x, n.y, n.z); }
   }
+  const span = (a, b) => Math.hypot(pos[3 * a] - pos[3 * b], pos[3 * a + 1] - pos[3 * b + 1], pos[3 * a + 2] - pos[3 * b + 2]);
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
     const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 1, d = c + 1;
-    idx.push(a, b, d, a, d, c);
+    // split along the shorter diagonal, so steep folds do not saw-tooth
+    if (span(a, d) <= span(b, c)) idx.push(a, b, d, a, d, c); else idx.push(a, b, c, b, d, c);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -208,14 +225,19 @@ const ellipseRing = (az, z, a, b, w, rot, lift) =>
 // ---------------------------------------------------------------------------
 // Textures, painted once and shared by every copy of the model
 // ---------------------------------------------------------------------------
-// Each side Draco's opening: where it is, and its shape on the skin, stretched
-// along the exhaust where that leaves the skin at a shallow angle
-function dracoPort([p, dir]) {
-  const az = Math.atan2(p[1], p[0]), fr = skinFrame(az, p[2]);
-  const ex = new THREE.Vector3(-dir[0], -dir[1], -dir[2]).normalize();
-  return { az, z: p[2], ex, a: 0.066 / Math.max(0.4, Math.abs(ex.dot(fr.n))), b: 0.058, rot: Math.atan2(ex.dot(fr.v), ex.dot(fr.u)) };
+// Where each side Draco is drawn, and its opening on the skin, turned to the
+// exhaust. n is a [force position, force direction] row of the sim's table, whose
+// clusters list the aft, middle and forward nozzle in that order.
+function dracoPorts(DRACO) {
+  return DRACO.filter(isSide).map(([p, dir], i) => {
+    const { off, z, a, b } = SIDE_DRACO[2 - Math.floor(i / 4)];
+    const az = Math.atan2(Math.sign(p[1]) * Math.cos(off * RAD), Math.sign(p[0]) * Math.sin(off * RAD));
+    const fr = skinFrame(az, z), ex = new THREE.Vector3(-dir[0], -dir[1], -dir[2]).normalize();
+    return { az, z, a, b, ex, rot: Math.atan2(ex.dot(fr.v), ex.dot(fr.u)) };
+  });
 }
-const WINDOW = { az: 29, z: -2.0, a: 0.135, b: 0.235 };
+const isSide = ([, dir]) => dir[2] >= -0.99;
+const WINDOW = { az: 29, z: -2.0, a: 0.145, b: 0.250 };
 
 function flagPixel(u, v) {              // u, v in 0..1, v up
   const row = Math.min(12, Math.floor((1 - v) * 13));
@@ -261,13 +283,34 @@ function paintSkin(ports) {
 
   // Hatch side (-Y): hatch, its frame, the panels above and below, windows
   const Y = 270 * RAD;
-  line(Y, -2.0, 0.93, 1.20, 0.15, 0.010);
-  line(Y, -2.0, 1.16, 1.42, 0.10, 0.006, 0.35);
-  line(Y, -1.0, 1.10, 0.58, 0.20, 0.010);
-  line(Y, -3.2, 1.10, 0.98, 0.10, 0.008);
-  rivets(Y, -2.0, 1.05, 1.31, 9, 11);
-  rivets(Y, -3.2, 1.02, 0.90, 9, 7);
-  line(Y + 0.17, -2.1, 0.17, 0.17, 0.02, 0.005);
+  const shape = (az, z, hw, hh, sd, wd, tone = 0.08) => win(az, z, hw, hh, (x, y, p) => {
+    const d = sd(x, y);
+    if (d < 0) t.tint(p, [178, 178, 176], tone);
+    t.groove(p, d, wd, 0.0015);
+  });
+  const seam = (pts, wd = 0.009) => {           // an open joint through [metres from the hatch line, z]
+    for (const m of [-1, 1]) for (let i = 1; i < pts.length; i++) {
+      const [[p0, z0], [p1, z1]] = [pts[i - 1], pts[i]], R = coneRadius((z0 + z1) / 2), dy = (z1 - z0) / slope;
+      const x0 = p0 * R / coneRadius(z0), x1 = p1 * R / coneRadius(z1);
+      win(Y + m * (x0 + x1) / 2 / R, (z0 + z1) / 2, Math.abs(x1 - x0) / 2 + 0.03, Math.abs(z1 - z0) / 2 + 0.03, (x, y, p) => {
+        const ux = m * (x1 - x0), k = Math.max(-0.5, Math.min(0.5, (x * ux + y * dy) / (ux * ux + dy * dy)));
+        t.groove(p, Math.hypot(x - k * ux, y - k * dy), wd, 0.0015);
+      });
+    }
+  };
+  shape(Y, -2.0, 0.55, 0.70, (x, y) => sdRoundRect(x, y, 0.88, 1.18, 0.15), 0.012);
+  // the panel over the hatch: broad shoulders curving in to the hatch frame
+  shape(Y, -1.05, 0.85, 0.55, (x, y) => smoothMin(sdRoundRect(x, y - 0.14, 1.30, 0.44, 0.17), sdRoundRect(x, y + 0.14, 0.92, 0.44, 0.06), 0.22), 0.010, 0.05);
+  shape(Y, -3.22, 0.65, 0.65, (x, y) => (y > 0 ? sdRoundRect(x, y, 1.08, 1.10, 0.30) : sdRoundRect(x, y, 1.08, 1.10, 0.12)), 0.009, 0.05);
+  seam([[0.50, -1.42], [0.50, -2.50], [0.53, -2.62], [0.57, -2.75], [0.57, -3.02]]);
+  seam([[0.93, -2.16], [0.84, -2.26], [0.73, -2.345], [0.64, -2.44], [0.57, -2.55], [0.54, -2.66]]);
+  rivets(Y, -2.0, 1.00, 1.31, 9, 11);
+  for (const m of [-1, 1]) {
+    const q = Y + m * 0.68 / 1.90;               // service plates beside the lower panel
+    line(q, -3.27, 0.21, 0.36, 0.05, 0.008); rivets(q, -3.27, 0.14, 0.28, 2, 4);
+    for (const z of [-2.72, -3.60]) { line(Y + m * 0.50 / 1.8, z, 0.07, 0.13, 0.02, 0.005); rivets(Y + m * 0.50 / 1.8, z, 0.035, 0.09, 1, 3); }
+  }
+  line(Y + 0.17, -2.1, 0.17, 0.17, 0.03, 0.007);
   for (const [x, y] of [[-0.24, 0.42], [0.24, 0.42], [0, 0], [-0.3, -0.45], [0.3, -0.45]]) dot(Y, -2.0, x, y, 0.010, dark);
   for (const s of [-1, 1]) {
     const az = Y + s * WINDOW.az * RAD;
@@ -283,13 +326,13 @@ function paintSkin(ports) {
   line(T, -1.35, 1.0, 1.25, 0.12, 0.008);
   line(T, -2.85, 1.45, 1.45, 0.12, 0.008);
   rivets(T, -1.35, 1.10, 1.36, 8, 10);
-  for (const s of [-1, 1]) { line(T + s * 0.34, -3.1, 0.24, 0.42, 0.04, 0.007); rivets(T + s * 0.34, -3.1, 0.17, 0.35, 2, 4); }
+  for (const s of [-1, 1]) { line(T + s * 0.36, -3.28, 0.24, 0.42, 0.04, 0.008); rivets(T + s * 0.36, -3.28, 0.17, 0.35, 2, 5); }
   // Between the pods: small service panels
   for (const az of [0, Math.PI]) { line(az, -3.15, 0.36, 0.5, 0.05, 0.007); rivets(az, -3.15, 0.29, 0.43, 3, 4); }
   // Fastener rows along the frames, and the long seams
   for (const a of [44.5, 135.5, 224.5, 315.5]) {
-    for (let z = -0.75; z > -3.7; z -= 0.088) dot(a * RAD, z, 0, 0);
-    for (let r = Math.ceil(row(-3.72)); r < row(-0.62); r++) {
+    for (let z = -0.75; z > -2.35; z -= 0.088) dot(a * RAD, z, 0, 0);
+    for (let r = Math.ceil(row(-2.35)); r < row(-0.62); r++) {
       const c = Math.round(col((a + 1.6) * RAD));
       for (let k = -2; k <= 2; k++) t.groove(r * W + c + k, k * t.mx(r), 0.006, 0.0012, undefined, 0.35);
     }
@@ -297,38 +340,48 @@ function paintSkin(ports) {
   for (const z of [-0.56, -3.70]) for (let i = 0; i < 96; i++) dot(i * TAU / 96, z, 0, 0, 0.010, dark, 0.7);
   for (let r = Math.round(row(-0.615)) - 1, e = r + 2; r <= e; r++) for (let c = 0; c < W; c++) t.groove(r * W + c, 0, 1, 0.001, undefined, 0.4);
 
-  // Draco clusters: three openings in one gasketed plate
+  // Draco clusters: scarfed openings, taped off as a pair and a single, with a
+  // scorched streak down each exhaust
   for (const a of DRACO_AZ) {
-    const az = a * RAD, own = ports.filter(q => Math.abs(angDiff(q.az, az)) < 12 * RAD), R = skinRadius(az, -3.2);
-    win(az, -3.2, 0.5, 0.5, (x, y, p) => {
-      let hull = 1;
-      for (const q of own) {
-        const dx = x - angDiff(q.az, az) * R, dy = y - (q.z + 3.2) / slope, c = Math.cos(q.rot), s = Math.sin(q.rot);
-        const d = sdEllipse(c * dx + s * dy, c * dy - s * dx, q.a, q.b);
-        t.cut(p, d);
-        t.tint(p, [120, 112, 104], 0.55 * clamp01(1 - d / 0.03));       // a little soot round each
-        hull = smoothMin(hull, d, 0.16);
-      }
-      if (hull < 0.055) t.tint(p, [158, 156, 152], 0.6);                 // the plate is bare metal
-      t.groove(p, hull - 0.055, 0.012, 0.003, [74, 70, 68], 0.85);
-    });
-    for (let i = 0; i < 22; i++) dot(az, -3.2, 0.34 * Math.cos(i * TAU / 22), 0.36 * Math.sin(i * TAU / 22), 0.010, dark, 0.7);
-  }
-  // SuperDraco alcoves
-  for (const a of POD_AZ) {
-    const az = a * RAD, mid = (ALCOVE.top + ALCOVE.bottom) / 2;
-    win(az, mid, 0.85, 0.95, (x, y, p) => {
-      const z = zAt(Math.floor(p / W)), c = p % W, da = angDiff(c / W * TAU, az);
-      if (z < ALCOVE.bottom || z > ALCOVE.top + 0.1) return;
-      const h = alcoveHalf(z, da * outerSide(az) > 0), d = z > ALCOVE.top ? Math.hypot(z - ALCOVE.top, da * skinRadius(az, z)) : (Math.abs(da) - h) * skinRadius(az, z);
+    const az = a * RAD, own = ports.filter(q => Math.abs(angDiff(q.az, az)) < 14 * RAD);
+    const zc = (own[1].z + own[2].z) / 2, ac = (own[1].az + own[2].az) / 2;
+    shape(ac, zc, 0.30, 0.36, (x, y) => sdRoundRect(x, y, 0.40, 0.52, 0.01), 0.006, 0.0);
+    shape(own[0].az, own[0].z, 0.2, 0.25, (x, y) => sdRoundRect(x, y, 0.27, 0.32, 0.01), 0.006, 0.0);
+    for (const q of own) win(q.az, q.z, 0.55, 0.55, (x, y, p) => {
+      const c = Math.cos(q.rot), n = Math.sin(q.rot), u = c * x + n * y, v = c * y - n * x, d = sdEllipse(u, v, q.a, q.b);
       t.cut(p, d);
-      t.tint(p, [128, 124, 120], 0.6 * clamp01(1 - Math.abs(d) / 0.025));
+      t.tint(p, [128, 112, 92], 0.55 * clamp01(1 - d / 0.03));
+      if (u > 0) t.tint(p, [146, 134, 116], 0.30 * gauss(v, 0.045 + 0.10 * u) * clamp01(1 - (u - q.a) / 0.34) * (0.5 + noise(u * 200, v * 900)));
     });
+  }
+  // SuperDracos: two covers flush in the roof of each hollow, a fastener line
+  // round it, and a trace of soot down the floor
+  for (const a of POD_AZ) {
+    const az = a * RAD;
+    for (const m of [-1, 1]) win(az + m * 4.1 * RAD, ALCOVE.top - 0.155, 0.2, 0.12, (x, y, p) => {
+      const d = sdEllipse(x, y, 0.112, 0.052);
+      t.tint(p, [126, 123, 118], 0.42 * clamp01(0.5 - d / 0.006));
+      t.groove(p, d, 0.008, 0.002, [52, 50, 48], 0.9);
+      t.groove(p, d + 0.020, 0.005, 0.001, [84, 82, 78], 0.5);
+    });
+    win(az, -3.0, 0.75, 0.75, (x, y, p) => {
+      const z = -3.0 + y * slope, e = alcoveInside(x / coneRadius(-3.0), az, z);
+      if (z < ALCOVE.top - 0.2 && e > 0) t.tint(p, [150, 143, 133], 0.30 * smooth(0, 0.2, e) * clamp01((z - ALCOVE.bottom) / 1.2) * (0.5 + noise(x * 170, y * 14)));
+    });
+    for (let z = ALCOVE.top - 0.3; z > -3.7; z -= 0.12) for (const m of [-1, 1]) {
+      let da = 0; while (alcoveInside(m * da, az, z) > -0.035) da += 0.003;
+      dot(az + m * da, z, 0, 0);
+    }
   }
   // Navigation light windows, either side of the lights at +X and -X
   for (const az of [0, Math.PI]) for (const s of [-1, 1]) {
     win(az + s * 9 * RAD, -0.84, 0.12, 0.14, (x, y, p) => { const d = sdEllipse(x, y, 0.045, 0.062); t.tint(p, [18, 18, 20], clamp01(0.5 - d / 0.004)); t.groove(p, d - 0.012, 0.006); });
   }
+  win(T, -0.555, 0.17, 0.07, (x, y, p) => {        // slot the nose hinge works through
+    const d = sdRoundRect(x, y, 0.27, 0.075, 0.025);
+    t.tint(p, [26, 27, 30], clamp01(0.5 - d / 0.004));
+    t.groove(p, d - 0.012, 0.007);
+  });
   for (const az of [27, 207]) win(az * RAD, -1.55, 0.125, 0.24, (x, y, p) => {      // canton toward the nose
     if (Math.abs(y) < 0.23 && Math.abs(x) < 0.121) t.tint(p, flagPixel(0.5 - y / 0.46, x / 0.242 + 0.5), 0.92);
   });
@@ -355,6 +408,11 @@ function paintBulkhead(fwd) {
     t.tint(i, [22, 20, 18], clamp01(0.5 - d / 0.004));
     t.groove(i, d - 0.012, 0.008);
   });
+  at2(0, 0.90, 0.2, (u, v, i) => {              // the well the nose hinge folds into
+    const d = sdRoundRect(u, v, 0.31, 0.27, 0.03);
+    t.cut(i, d);
+    t.groove(i, d - 0.010, 0.006);
+  });
   const at3 = (r, a, h, fn) => at2(r * Math.cos(a * RAD), r * Math.sin(a * RAD), h, fn);
   for (const [r, a, q] of [[0.80, 117, 0.042], [0.90, 124, 0.026], [0.80, 126, 0.024], [0.88, 114, 0.018]]) {
     at3(r, a, q + 0.03, (u, v, i) => { const d = Math.hypot(u, v) - q; t.tint(i, [16, 16, 18], clamp01(0.5 - d / 0.004)); t.groove(i, d - 0.010, 0.006); });
@@ -378,7 +436,7 @@ function paintNose() {
     t.height[p] = 0.003 * n;
   }
   // v runs rim (0) to tip (1)
-  for (let k = 0; k < 48; k++) t.fastener((k + 0.5) * W / 48, 12, 0.009);
+  for (const [n, r, f] of [[48, 12, 0], [20, 120, 0.3], [20, 215, 0.8], [12, 330, 0.1]]) for (let k = 0; k < n; k++) t.fastener((k + f) * W / n, r, 0.011);
   t.window(W * 0.75, H * 0.10, 0.18, 0.10, (x, y, p) => {    // vent in its frame, opposite the hinge
     const d = sdRoundRect(x, y, 0.17, 0.034, 0.016), f = sdRoundRect(x, y, 0.27, 0.115, 0.02);
     t.tint(p, [12, 12, 13], clamp01(0.5 - d / 0.005));
@@ -414,22 +472,9 @@ function paintRadiator() {
   return { map: t.colorMap({ wrapS: THREE.RepeatWrapping }), normalMap: t.normalMap({ wrapS: THREE.RepeatWrapping }) };
 }
 
-// Alcove floor: bare metal, sooted from the engines (v = 1) down
-function paintScorch() {
-  const W = 256, H = 256, t = new Paint(W, H, () => 1.1 / W, 1.6 / H, [170, 169, 167]);
-  for (let r = 0, p = 0; r < H; r++) for (let c = 0; c < W; c++, p++) {
-    const v = r / H, x = c / W * 2 - 1, n = noise(c * 1.5, r / 5) - 0.5, m = noise(c / 3, r / 3) - 0.5;
-    const plume = Math.exp(-(((Math.abs(x) - 0.30) / 0.26) ** 2));
-    t.tint(p, [38, 34, 31], clamp01(0.04 + 0.66 * v ** 1.3 * (0.45 + 0.6 * plume) + 0.5 * n * v + 0.16 * m + 0.18 * (noise(c / 30, r * 3) - 0.5)));
-    t.height[p] = 0.002 * m;
-  }
-  for (let j = 1; j < 7; j++) for (let i = 1; i < 10; i++) t.fastener(i * W / 10, j * H / 7, 0.007, [120, 118, 116], 0.4);
-  return { map: t.colorMap(), normalMap: t.normalMap() };
-}
-
 // Base band: brushed metal in 16 sections, one long seam, a row of bolts
 function paintBand() {
-  const W = 4096, H = 96, t = new Paint(W, H, () => TAU * 2.0 / W, 0.39 / H, [171, 170, 168]);
+  const W = 4096, H = 96, t = new Paint(W, H, () => TAU * 2.0 / W, 0.39 / H, [186, 186, 185]);
   for (let r = 0, p = 0; r < H; r++) for (let c = 0; c < W; c++, p++) {
     const k = 1 + 0.10 * (noise(c / 60, r * 2.5) - 0.5) + 0.22 * (noise(c / 14, r / 12) - 0.5) + 0.06 * (hash(Math.floor(c / 256), 7) - 0.5);
     for (let q = 0; q < 3; q++) t.rgba[4 * p + q] *= k;
@@ -460,13 +505,12 @@ function makeMaterials(g) {
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
   const white = 0xffffff, both = { side: THREE.DoubleSide };
   shared = {
-    skin: std(white, 0.40, 0, { ...paintSkin(g.DRACO.filter(([, d]) => d[2] >= -0.99).map(dracoPort)), alphaTest: 0.5 }),
+    skin: std(white, 0.40, 0, { ...paintSkin(dracoPorts(g.DRACO)), alphaTest: 0.5 }),
     bulkhead: std(white, 0.38, 0, { ...paintBulkhead(g.DRACO.filter(([, d]) => d[2] < -0.99)), alphaTest: 0.5 }),
     noseSkin: std(white, 0.42, 0, paintNose()),
     solar: std(white, 0.16, 0.2, paintSolar()),
     radiator: std(white, 0.45, 0, paintRadiator()),
-    scorch: std(white, 0.42, 0.5, paintScorch()),
-    band: std(white, 0.38, 0.55, paintBand()),
+    band: std(white, 0.40, 0.35, paintBand()),
     blanket: std(white, 0.38, 0.25, { ...paintBlanket(), ...both }),
     white: std(0xd9dadb, 0.45),
     plate: std(0xc9cac8, 0.5),
@@ -519,8 +563,18 @@ class Builder {
 // ---------------------------------------------------------------------------
 function buildCapsule(b, g) {
   const D = DIM, len = D.rimZ - D.shoulderZ;
-  b.add('skin', gridSurface(288, 72, (s, t) => skinPoint(s * TAU, D.shoulderZ + t * len),
-    (s, t) => skinFrame(s * TAU, D.shoulderZ + t * len).n));
+  // Mesh lines, packed where the hollows fold: [from, to, steps] runs
+  const runs = (list) => list.flatMap(([a, c, n]) => Array.from({ length: n }, (_, i) => a + (c - a) * i / n)).concat(list.at(-1)[1]);
+  const zs = runs([[D.shoulderZ, -3.05, 22], [-3.05, -2.36, 54], [-2.36, D.rimZ, 34]]);
+  const as = runs([[-7, 7, 6], [7, 55, 76], [55, 125, 22], [125, 173, 76], [173, 187, 6], [187, 235, 76], [235, 305, 22], [305, 353, 76]]).map(a => a * RAD);
+  const nu = as.length - 1, nv = zs.length - 1, pick = (s, t) => [as[Math.round(s * nu)], zs[Math.round(t * nv)]];
+  const skin = gridSurface(nu, nv, (s, t) => skinPoint(...pick(s, t)), (s, t) => skinFrame(...pick(s, t)).n);
+  const su = skin.attributes.uv;
+  for (let i = 0; i < su.count; i++) {
+    const [a, z] = pick(su.getX(i), su.getY(i));
+    su.setXY(i, a / TAU, (z - D.shoulderZ) / len);
+  }
+  b.add('skin', skin);
   // Metal base band, and the heat shield seen down the open trunk
   const band = [[D.shoulderR, D.shoulderZ], [2.022, -3.86], [2.03, -3.93], [2.015, -4.01], [1.965, -4.08], [D.baseR, D.baseZ]];
   b.add('band', flipV(lathe(band, 192)));
@@ -530,7 +584,6 @@ function buildCapsule(b, g) {
 
   // Forward bulkhead: a dome, open over the four forward Dracos
   const fwd = g.DRACO.filter(([, dir]) => dir[2] < -0.99);
-  const side = g.DRACO.filter(([, dir]) => dir[2] >= -0.99);
   const top = gridSurface(128, 20, (s, t) => {
     const r = D.bulkheadR + t ** 1.6 * (0 - D.bulkheadR + D.tunnelRo - 0.01);
     return polar(r, s * TAU, domeZ(r));
@@ -551,35 +604,14 @@ function buildCapsule(b, g) {
   }
 
   // Side Dracos: a scarfed cup behind each opening, narrowing to the throat
-  for (const n of side) {
-    const q = dracoPort(n), c = skinPoint(q.az, q.z), throat = c.clone().addScaledVector(q.ex, -0.17);
+  for (const q of dracoPorts(g.DRACO)) {
+    const c = skinPoint(q.az, q.z), throat = c.clone().addScaledVector(q.ex, -0.17);
+    throat.addScaledVector(skinFrame(q.az, q.z).n, -0.04);
     const edge = (s) => onSkin(q.az, q.z, 1.03 * q.a * Math.cos(-s * TAU), 1.03 * q.b * Math.sin(-s * TAU), q.rot, -0.001);
     const cup = (s, t) => { const e = edge(s); return throat.clone().addScaledVector(e.clone().sub(c), 0.38).lerp(e, t); };
     b.add('nozzle', gridSurface(28, 3, cup));
+    b.add('steel', gridSurface(28, 1, (s, t) => cup(s, 0.40 + 0.07 * t).lerp(throat, 0.02)));    // the nozzle's lip
     b.add('cavity', gridSurface(28, 1, (s, t) => throat.clone().lerp(cup(s, 0.02), t)));
-    b.add('darkMetal', ellipseRing(q.az, q.z, q.a - 0.004, q.b - 0.004, 0.009, q.rot, 0.002));
-  }
-
-  // SuperDraco alcoves: floor, walls up to the pod's skin, and two engines
-  for (const a of POD_AZ) {
-    const az = a * RAD, z0 = ALCOVE.bottom, zl = ALCOVE.top - z0;
-    b.add('scorch', gridSurface(18, 16, (s, t) => {
-      const z = z0 + t * (zl + 0.02);
-      return polar(alcoveFloor(z), az + (2 * s - 1) * 26 * RAD, z);
-    }));
-    const n = 60, edge = (s) => {               // up one side, over the arch, down the other
-      const u = 2 * s - 1, z = ALCOVE.top - zl * u * u, h = alcoveHalf(z, u * outerSide(az) > 0);
-      return [az + Math.sign(u) * h, z];
-    };
-    b.add('nozzle', gridSurface(n, 3, (s, t) => {
-      const [e, z] = edge(s);
-      return polar(alcoveFloor(z) + t * (skinRadius(e, z) - alcoveFloor(z)), e, z);
-    }));
-    for (const s of [-1, 1]) {
-      const bell = lathe([[0.045, 0.20], [0.075, 0.12], [0.105, 0.02], [0.115, -0.04]], 28);
-      const tilt = new THREE.Matrix4().makeRotationX(-20 * RAD);
-      b.add('bell', bell.applyMatrix4(tilt).applyMatrix4(polarFrame(1.79, az + s * 5.2 * RAD, -2.66)));
-    }
   }
 
   // Hatch-side windows, set back in their frames
@@ -587,14 +619,23 @@ function buildCapsule(b, g) {
     const az = (270 + s * WINDOW.az) * RAD, { z, a, b: h } = WINDOW;
     b.add('glass', ellipsePatch(az, z, a, h, 0, -0.030));
     b.add('steel', gridSurface(40, 1, (u, t) => onSkin(az, z, a * Math.cos(-u * TAU), h * Math.sin(-u * TAU), 0, -0.032 + 0.034 * t)));
-    b.add('steel', ellipseRing(az, z, a - 0.002, h - 0.002, 0.030, 0, 0.003));
+    b.add('steel', ellipseRing(az, z, a - 0.002, h - 0.002, 0.022, 0, 0.003));
   }
 
   // Navigation lights: +X is crew left, so red there and green at -X
   b.add('navRed', ellipsePatch(0, -0.84, 0.016, 0.016, 0, 0.006, 16));
   b.add('navGreen', ellipsePatch(Math.PI, -0.84, 0.016, 0.016, 0, 0.006, 16));
   // Umbilical fairing between capsule and trunk
-  b.add('white', box(0.32, 0.30, 0.44, polarFrame(1.96, 290 * RAD, -3.86), 0.05));
+  // a rounded slab from the skin, over the base band, to the trunk
+  const hug = (z) => (z > -3.8 ? skinRadius(292 * RAD, z) - 0.02 : 1.84);
+  const face = (z) => 1.95 + 0.18 * smooth(-3.36, -3.80, z) - 0.10 * smooth(-4.12, -4.42, z);
+  const slab = gridSurface(48, 48, (s, t) => {
+    const pack = (q) => Math.sign(q) * (1 - (1 - Math.abs(q)) ** 2.4), u = pack(2 * s - 1), v = pack(2 * t - 1), z = -3.88 + 0.50 * v;
+    const rise = Math.pow(Math.max(0, 1 - Math.abs(u) ** 16), 0.4) * Math.pow(Math.max(0, 1 - Math.abs(v) ** 16), 0.4);
+    const w = 0.35 * (1 - 0.14 * Math.abs(v) ** 14), r = hug(z) + Math.max(0, face(z) - hug(z)) * rise;
+    return polar(r, 292 * RAD + u * w / 4, z);
+  });
+  b.add('white', slab);
 }
 
 function buildTrunk(b) {
@@ -604,13 +645,22 @@ function buildTrunk(b) {
   b.add('seal', lathe([[R - 0.02, z0 + 0.045], [R + 0.012, z0 + 0.035], [R + 0.012, z0 + 0.005], [R - 0.02, z0]], 128));
   b.add('steel', lathe([[R + 0.014, z1 + 0.05], [R + 0.014, z1], [R + 0.014, z1], [R - 0.09, z1], [R - 0.09, z1], [R - 0.09, z1 + 0.09]], 128));
   // Solar cells on the zenith half (+Y), white radiator on the other
-  const nAz = 10, nZ = 4, zTop = z0 - 0.02, zEnd = z1 + 0.06;
-  for (let i = 0; i < nAz; i++) {
-    const a0 = Math.PI * (i + 0.012) / nAz, a1 = Math.PI * (i + 0.988) / nAz;
+  const cols = [0, 9, 24, 41, 60, 80, 100, 120, 139, 156, 171, 180], nZ = 4, zTop = z0 - 0.02, zEnd = z1 + 0.06;
+  const h = (zTop - zEnd) / nZ;
+  for (let i = 1; i < cols.length; i++) {
+    const a0 = (cols[i - 1] + 0.25) * RAD, a1 = (cols[i] - 0.25) * RAD, share = (a1 - a0) / (20 * RAD);
     for (let k = 0; k < nZ; k++) {
-      const h = (zTop - zEnd) / nZ, gap = k === 1 ? 0.03 : 0.008;     // a wider joint half way
-      b.add('solar', flipV(lathe([[R + 0.012, zTop - k * h], [R + 0.012, zTop - (k + 1) * h + gap]], 6, a0, a1)));
+      const gap = k === 1 ? 0.03 : 0.010;     // a wider joint half way
+      const panel = flipV(lathe([[R + 0.012, zTop - k * h], [R + 0.012, zTop - (k + 1) * h + gap]], 6, a0, a1)), uv = panel.attributes.uv;
+      for (let j = 0; j < uv.count; j++) uv.setX(j, uv.getX(j) * share);    // cells stay one size
+      b.add('solar', panel);
     }
+  }
+  b.add('plate', lathe([[R + 0.009, zTop - 2 * h + 0.022], [R + 0.009, zTop - 2 * h + 0.008]], 64, 0, Math.PI));
+  for (const a of [45, 135]) {              // connector bays at the forward edge
+    b.add('black', lathe([[R + 0.022, zTop], [R + 0.022, zTop - 0.24], [R + 0.022, zTop - 0.24], [R, zTop - 0.24]], 8, (a - 5.5) * RAD, (a + 5.5) * RAD));
+    b.add('steel', box(0.10, 0.03, 0.15, polarFrame(R + 0.022, a * RAD, zTop - 0.11), 0.008));
+    b.add('black', box(0.05, 0.03, 0.09, polarFrame(R + 0.030, a * RAD, zTop - 0.11)));
   }
   for (let i = 0; i < 5; i++) b.add('radiator', flipV(lathe([[R + 0.012, zTop], [R + 0.012, zEnd]], 12, Math.PI * (1 + i / 5), Math.PI * (1 + (i + 1) / 5))));
   for (const a of [0, Math.PI]) b.add('steel', box(0.03, 0.03, len, polarFrame(R + 0.004, a, (z0 + z1) / 2)));
@@ -628,16 +678,19 @@ function buildTrunk(b) {
     b.add('white', turn(fin.translate(0, 0, -half / 2).rotateX(Math.PI / 2)));
     const e = [[R, zf + rootC], [D.finTipR + 0.01, zf + tipC], [D.finTipR + 0.01, zf]].map(([x, z]) => new THREE.Vector3(x, 0, z));
     b.add('black', turn(bar(e[0], e[1], 0.036)), turn(bar(e[1], e[2], 0.036)));
-    // blended root, with a rounded nose
-    b.add(i === 3 ? 'white' : 'black', box(0.15, 0.07, rootC + 0.05, polarFrame(R + 0.02, i * Math.PI / 2, zf + rootC / 2), 0.03));
-    if (i !== 3) for (const f of [-1, 1]) {   // cells on the fins of the solar half
-      const quad = gridSurface(4, 4, (u, v) => {
-        const r = R + 0.09 + u * (D.finTipR - R - 0.14);
-        const lead = zf + rootC - (r - R) / (D.finTipR - R) * (rootC - tipC) - 0.09;
-        return new THREE.Vector3(r, f * (half + 0.003), zf + 0.05 + v * (lead - zf - 0.05));
-      });
-      const q = quad.attributes.uv;           // same cell size as the trunk's panels
-      for (let k = 0; k < q.count; k++) q.setXY(k, q.getX(k) * 0.95, (quad.attributes.position.getZ(k) - zf) / 2.05);
+    // fairing along the root: hollow flanks, and a pointed nose ahead of the fin
+    const zn = zf + rootC + 0.42;
+    b.add(i === 3 ? 'white' : 'black', turn(gridSurface(20, 30, (u, v) => {
+      const x = 2 * u - 1, z = zf + v * (zn - zf), n = Math.sqrt(clamp01((zn - z) / 0.62) * (2 - clamp01((zn - z) / 0.62)));
+      return polar(R + 0.008 + 0.17 * n * (1 - Math.abs(x)) ** 1.7, x * n * 0.21 / R, z);
+    })));
+    if (i !== 3) for (const f of [-1, 1]) for (let c = 0; c < 4; c++) {   // cells, stepped along the leading edge
+      const r0 = R + 0.13 + c * 0.118, r1 = r0 + 0.114, cell = 0.118;
+      const lead = zf + rootC - (r1 - R) / (D.finTipR - R) * (rootC - tipC) - 0.06;
+      const z0c = zf + 0.05, n = Math.floor((lead - z0c) / cell);
+      const quad = gridSurface(1, n, (u, v) => new THREE.Vector3(r0 + u * (r1 - r0), f * (half + 0.003), z0c + v * n * cell));
+      const q = quad.attributes.uv;
+      for (let k = 0; k < q.count; k++) q.setXY(k, 0.02 + (c % 4 + q.getX(k)) * 0.24, q.getY(k) * n / 5 % 1.0001);
       if (f > 0) for (let j = 0, ix = quad.index.array; j < ix.length; j += 3) [ix[j], ix[j + 1]] = [ix[j + 1], ix[j]];
       quad.computeVertexNormals();
       b.add('solar', turn(quad));
@@ -646,8 +699,8 @@ function buildTrunk(b) {
 }
 
 // The nose cone, in a frame whose origin is the hinge line; +Z forward when closed.
-const HINGE = { y: 1.125, z: DIM.rimZ + 0.02 };
-const HINGE_FOOT = { y: 1.00, z: -0.27 };   // where the links pivot on the bulkhead
+const HINGE = { y: 1.00, z: DIM.rimZ + 0.02 };
+const HINGE_FOOT = { y: 0.90, z: -0.36 };   // where the links pivot, down in the bulkhead's well
 function buildNose(b) {
   const D = DIM, prof = [], inner = [], n = 28;
   for (let i = 0; i <= n; i++) {
@@ -669,24 +722,29 @@ function buildNose(b) {
   b.add('metal', shift(new THREE.TorusGeometry(0.70, 0.014, 8, 80).translate(0, 0, zi)));
   for (let i = 0; i < 24; i++) b.add('darkMetal', shift(box(0.05, 0.03, 0.02, polarFrame(0.77, i * TAU / 24, zi - 0.008))));
   for (const az of [25, 155]) b.add('gold', shift(box(0.16, 0.10, 0.11, polarFrame(0.86, az * RAD, zi - 0.05), 0.02)));
-  // Hinge arms
-  for (const x of [-0.10, 0.10]) {
-    b.add('darkMetal', bar(new THREE.Vector3(x, 0, 0), new THREE.Vector3(x, -0.16, 0.02), 0.042),
-      bar(new THREE.Vector3(x, -0.16, 0.02), new THREE.Vector3(x * 0.8, -0.32, 0.12), 0.036));
+  // Hinge arms, inside the cone from the hinge line to the inner ring
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  for (const x of [-0.085, 0.085]) {
+    b.add('darkMetal', bar(V(x, 0, 0), V(x, -0.09, 0.05), 0.026), bar(V(x, -0.09, 0.05), V(x, -0.19, 0.155), 0.024));
+    b.add('steel', new THREE.CylinderGeometry(0.030, 0.030, 0.045, 16).rotateZ(Math.PI / 2).translate(x, 0, 0));
   }
-  b.add('darkMetal', bar(new THREE.Vector3(-0.17, 0, 0), new THREE.Vector3(0.17, 0, 0), 0.03, 14));
-  b.add('metal', bar(new THREE.Vector3(-0.09, -0.19, 0.09), new THREE.Vector3(0.09, -0.19, 0.09), 0.014));
+  b.add('metal', bar(V(-0.10, 0, 0), V(0.10, 0, 0), 0.014), bar(V(-0.085, -0.12, 0.08), V(0.085, -0.12, 0.08), 0.010));
 }
 
 function buildHinge(b) {
-  // The bracket in the bulkhead that carries the links
+  // The well in the bulkhead, and the bracket at the bottom of it
   const { y, z } = HINGE_FOOT;
-  b.add('black', box(0.34, 0.36, 0.10, at(0, 0.90, domeZ(0.90) - 0.02), 0.012));
-  for (const x of [-0.12, 0.12]) {
-    b.add('darkMetal', box(0.045, 0.30, 0.13, at(x, 0.93, domeZ(0.93) + 0.03), 0.010));
-    b.add('steel', new THREE.CylinderGeometry(0.04, 0.04, 0.07, 18).rotateZ(Math.PI / 2).translate(x, y, z));
+  const wall = (s) => {
+    const a = -s * TAU, k = 1 / Math.max(Math.abs(Math.cos(a)) / 0.158, Math.abs(Math.sin(a)) / 0.138);
+    return [k * Math.cos(a), 0.90 + k * Math.sin(a)];
+  };
+  b.add('black', gridSurface(48, 1, (s, t) => { const [x, v] = wall(s); return new THREE.Vector3(x, v, t ? domeZ(Math.hypot(x, v)) : -0.68); }),
+    gridSurface(48, 1, (s, t) => { const [x, v] = wall(s); return new THREE.Vector3(x * t, 0.90 + (v - 0.90) * t, -0.68); }));
+  for (const x of [-0.115, 0.115]) {
+    b.add('darkMetal', box(0.03, 0.12, 0.20, at(x, y, z - 0.09), 0.006));
+    b.add('steel', new THREE.CylinderGeometry(0.026, 0.026, 0.05, 18).rotateZ(Math.PI / 2).translate(x, y, z));
   }
-  b.add('steel', bar(new THREE.Vector3(0, 0.79, domeZ(0.79) + 0.06), new THREE.Vector3(0, 1.0, domeZ(1.0) + 0.09), 0.018));
+  b.add('steel', bar(new THREE.Vector3(-0.11, y, z), new THREE.Vector3(0.11, y, z), 0.012));
 }
 
 // The part of the docking system fixed to the capsule. Port frame: the
@@ -746,33 +804,40 @@ function buildSoftCaptureRing(b, segs) {
   b.add('seal', new THREE.TorusGeometry(R + 0.006, 0.003, 6, 120).translate(0, 0, z + rt));
   for (let i = 0; i < 36; i++) b.add('black', new THREE.CylinderGeometry(0.006, 0.006, 0.004, 8).rotateX(Math.PI / 2).applyMatrix4(polarFrame(R - 0.016, (i + 0.5) * TAU / 36, z + rt)));
 
+  // Petals: pieces of a cone standing on the ring. The foot follows the ring's
+  // inner wall, the shell leans in along the sim's two straight guides, and the
+  // tip is cut to an arc about the port axis.
+  const inner = R - rt - 0.002, foot = z - 0.012, th = 0.014;
   for (let i = 0; i < guides.length; i += 2) {
-    // One petal: a broad plate whose edges run along the sim's two guides, with
-    // cut corners and a blunt nose just short of the point where they meet
-    const p = guides[i].p0, q = guides[i + 1].p0, tip = guides[i].p1;
-    const u = q.clone().sub(p), W = u.length();
-    u.normalize();
-    const foot = p.clone().add(q).multiplyScalar(0.5), v = tip.clone().sub(foot), L = v.length();
-    v.normalize();
-    const n = u.clone().cross(v);               // toward the port axis and forward
-    const frame = new THREE.Matrix4().makeBasis(u, v, n).setPosition(foot);
-    const th = 0.012, w0 = W / 2, wt = 0.085;   // half-widths at the foot and at the cut corners
-    const s = new THREE.Shape();
-    s.moveTo(-w0 - 0.03, -0.045).lineTo(w0 + 0.03, -0.045).lineTo(w0 + 0.012, 0.0).lineTo(wt + 0.022, 0.60 * L)
-      .lineTo(0.045, 0.86 * L).lineTo(-0.045, 0.86 * L).lineTo(-wt - 0.022, 0.60 * L).lineTo(-w0 - 0.012, 0.0).closePath();
-    const plate = new THREE.ExtrudeGeometry(s, { depth: th - 0.004, bevelSize: 0.002, bevelThickness: 0.002, bevelSegments: 2 });
-    b.add('petal', plate.translate(0, 0, -th + 0.002).applyMatrix4(frame));
-    const put = (mat, geo) => b.add(mat, geo.applyMatrix4(frame));
-    // Capture latch striker: a black block with its plunger, on the plate's face
-    put('black', box(0.052, 0.120, 0.016, at(0, 0.070, 0.008), 0.003));
-    put('darkMetal', box(0.030, 0.034, 0.012, at(0, 0.074, 0.021), 0.003));
-    put('steel', new THREE.CylinderGeometry(0.005, 0.005, 0.040, 10).rotateZ(Math.PI / 2).translate(0, 0.074, 0.026));
-    const bolt = (x, y, r = 0.0055) => put('steel', new THREE.CylinderGeometry(r, r, 0.006, 8).rotateX(Math.PI / 2).translate(x, y, 0.002));
-    for (let k = -4; k <= 4; k++) bolt(k * W / 9, -0.024);
-    for (const x of [-0.055, 0.055]) for (const y of [0.030, 0.052, 0.098, 0.116]) bolt(x, y, 0.004);
-    // Stiffeners on the back, and the foot that bolts it to the ring
-    for (const x of [-0.075, 0.075]) put('darkMetal', box(0.012, 0.52 * L, 0.030, at(x, 0.24 * L, -th - 0.013), 0.002));
-    put('darkMetal', box(W * 0.9, 0.030, 0.050, at(0, -0.030, -th - 0.022), 0.004));
+    const tip = guides[i].p1, mid = Math.atan2(tip.y, tip.x), top = tip.z - 0.012, rTip = Math.hypot(tip.x, tip.y) + 0.055;
+    // v: 0 at the foot, 1 at the tip; a short upright skirt, then the cone
+    const skirt = 0.13, half = (v) => (v < skirt ? 27.5 : 27.5 - 14.5 * (v - skirt) / (1 - skirt)) * RAD;
+    const lean = (v) => Math.max(0, v - skirt) / (1 - skirt);
+    const shell = (u, v, lift = 0) => {
+      const k = lean(v), soft = smooth(0, 0.12, k) * 0.77;        // lift is along the shell's outward normal
+      return polar(inner - th - (inner - th - rTip) * k + lift * (1 - 0.36 * soft), mid + u * half(v), foot + (top - foot) * v + lift * soft);
+    };
+    const nu = 24, nv = 14;
+    b.add('petal', gridSurface(nu, nv, (s, t) => shell(2 * s - 1, t, th)),            // the outward face
+      gridSurface(nu, nv, (s, t) => shell(1 - 2 * s, t)),                               // the back
+      gridSurface(nu, 1, (s, t) => shell(2 * s - 1, 1, th * (1 - t))));                 // tip edge
+    for (const m of [-1, 1]) b.add('petal', gridSurface(1, nv, (s, t) => shell(m, t, m > 0 ? th * (1 - s) : th * s)));
+    // Things fixed to the face stand in its frame: x along the arc, y to the tip
+    const fix = (mat, u, v, geo) => {
+      const p = shell(u, v, th), y = shell(u, v + 0.02, th).sub(shell(u, v - 0.02, th)).normalize();
+      const x = shell(u + 0.02, v, th).sub(shell(u - 0.02, v, th)).normalize(), n = x.clone().cross(y).normalize();
+      b.add(mat, geo.applyMatrix4(new THREE.Matrix4().makeBasis(y.clone().cross(n), y, n).setPosition(p)));
+    };
+    // Capture latch striker, in its slot down the middle
+    fix('black', 0, 0.52, box(0.050, 0.130, 0.010, at(0, 0, 0.002), 0.003));
+    fix('darkMetal', 0, 0.55, box(0.034, 0.040, 0.020, at(0, 0, 0.012), 0.004));
+    fix('steel', 0, 0.55, new THREE.CylinderGeometry(0.005, 0.005, 0.044, 10).rotateZ(Math.PI / 2).translate(0, 0, 0.022));
+    const bolt = (u, v, r = 0.0055) => fix('steel', u, v, new THREE.CylinderGeometry(r, r, 0.005, 8).rotateX(Math.PI / 2).translate(0, 0, 0.001));
+    for (let k = -5; k <= 5; k++) bolt(k / 5.6, 0.23);
+    for (const m of [-1, 1]) for (const v of [0.36, 0.44, 0.64, 0.72]) bolt(m * 0.24, v, 0.0045);
+    // Stiffening ribs behind, from the ring to near the tip
+    for (const m of [-0.36, 0.36]) b.add('darkMetal', gridSurface(1, 8, (s, t) => shell(m, 0.14 + 0.72 * t, -0.030 * s * Math.sin(Math.PI * t))),
+      gridSurface(1, 8, (s, t) => shell(m, 0.14 + 0.72 * t, -0.030 * (1 - s) * Math.sin(Math.PI * t))));
   }
 }
 
@@ -786,6 +851,7 @@ function buildSoftCaptureRing(b, segs) {
  *   body     everything fixed to the capsule, and the nose cone
  *   ring     the soft-capture ring at its extended rest position. Move its
  *            parent, then call setRing() with the parent's matrix.
+ *   nozzles  [position, exhaust direction] of each Draco as drawn, in the sim's order
  *   setRing(matrix)      stretch the ring's six actuators to follow it
  *   setLatches(flags)    close (true) or open each capture latch
  *   setNose(fraction)    0 closed, 1 open (as built)
@@ -810,7 +876,7 @@ export function buildCrewDragon(g) {
     mesh.scale.set(r, len, r);
   };
   const beam = new THREE.BoxGeometry(1, 1, 1);
-  const links = [-0.12, 0.12].map((x, i) => {
+  const links = [-0.085, 0.085].map((x, i) => {
     const m = new THREE.Mesh(beam, mats.darkMetal);
     m.name = `nose_link${i}`;
     body.add(m);
@@ -818,9 +884,9 @@ export function buildCrewDragon(g) {
   });
   const setNose = (f) => {
     nose.rotation.x = -f * DIM.noseOpenDeg * RAD;
-    nose.position.set(0, HINGE.y + 0.07 * f, HINGE.z + 0.17 * f);
+    nose.position.set(0, HINGE.y + 0.254 * f, HINGE.z + 0.28 * f);     // the links lift it clear as it turns
     for (const { x, m } of links) {
-      place(m, new THREE.Vector3(x, HINGE_FOOT.y, HINGE_FOOT.z), new THREE.Vector3(x, nose.position.y, nose.position.z), 0.055);
+      place(m, new THREE.Vector3(x, HINGE_FOOT.y, HINGE_FOOT.z), new THREE.Vector3(x, nose.position.y, nose.position.z), 0.036);
     }
   };
   setNose(1);
@@ -837,8 +903,9 @@ export function buildCrewDragon(g) {
   // Capture latches on the ring
   const latches = g.CHASER_LATCH_DEG.map((deg, i) => {
     const latch = part(`latch${i}`, b => {
-      b.add('gold', box(0.07, 0.022, 0.05, at(0, 0, 0.02), 0.005));
-      b.add('gold', box(0.07, 0.045, 0.014, at(0, 0.018, 0.042)));
+      for (const x of [-0.017, 0.017]) b.add('steel', box(0.013, 0.020, 0.052, at(x, 0, 0.022), 0.003));   // a forked hook
+      b.add('steel', box(0.047, 0.036, 0.011, at(0, 0.012, 0.045), 0.003));
+      b.add('darkMetal', new THREE.CylinderGeometry(0.011, 0.011, 0.060, 14).rotateZ(Math.PI / 2));
     });
     const mount = new THREE.Group();
     mount.applyMatrix4(polarFrame(g.LATCH_RADIUS, deg * RAD, -0.015));
@@ -882,5 +949,12 @@ export function buildCrewDragon(g) {
 
   for (const o of [body, ring]) o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; });
 
-  return { body, ring, nose, setRing, setLatches, setNose };
+  const ports = dracoPorts(g.DRACO);
+  let k = 0;
+  const nozzles = g.DRACO.map((n) => {
+    if (!isSide(n)) return [new THREE.Vector3(...n[0]), new THREE.Vector3(...n[1]).negate()];
+    const q = ports[k++];
+    return [skinPoint(q.az, q.z), q.ex];
+  });
+  return { body, ring, nose, nozzles, setRing, setLatches, setNose };
 }

@@ -96,11 +96,12 @@ export class Paint {
     this.rgba[4 * p + 3] = Math.min(this.rgba[4 * p + 3], 255 * clamp01(0.5 + d / this.my));
   }
 
-  fastener(col, row, r = 0.010, rgb = [132, 130, 127], a = 0.65) {
+  // A painted-over screw head: a low dome with dirt round its edge
+  fastener(col, row, r = 0.010, rgb = [118, 114, 108], a = 0.6) {
     this.window(col, row, 2.2 * r, 2.2 * r, (x, y, p) => {
       const d = Math.hypot(x, y) / r;
-      this.height[p] += 0.0016 * clamp01(1.4 - d);
-      this.tint(p, rgb, a * clamp01(1.6 - d));
+      this.height[p] += 0.0022 * clamp01(1.4 - d);
+      this.tint(p, rgb, a * clamp01(1 - Math.abs(d - 1.05) / 0.5));
     });
   }
 

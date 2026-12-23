@@ -226,6 +226,8 @@ fetch('geometry.json').then(r => r.json()).then(g => {
   buildFromGeometry(g);
   craft = buildCrewDragon(g);
   dragon.add(craft.body);
+  // plumes leave the nozzles as drawn; the sim applies the force at its own positions
+  craft.nozzles.forEach(([pos], i) => plumes[i].position.copy(pos));
   ring.add(craft.ring);       // moves with the simulated ring
   loadModel(ALIGN.iss, iss);
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
