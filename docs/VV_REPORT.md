@@ -189,9 +189,94 @@ gate before merge (CLAUDE.md).
 
 ## 6. Inspections
 
-<!-- Inspection records for FSW-SIO-001, SIM-004, SIM-006, SIM-007 and IF-002 are added here, each with the files and lines inspected. -->
+Each record names what was inspected and what was found. Line numbers are
+as of December 2026.
 
-*In progress.*
+### 6.1 Only `sim_io` talks to the simulation
+
+<!-- Verifies: FSW-SIO-001 -->
+
+**Searched for:** socket calls (`OS_Socket*`, `socket(`, `sendto`, `recvfrom`) in
+`fsw/apps/{gnc_app,nav,rcs,sim_io}` and `fsw/rpod_defs`.
+
+**Found:** they appear only in `fsw/apps/sim_io/fsw/src/sim_io_link.c`. The
+other mission apps reach the simulation's data only through Software Bus
+messages that `sim_io` publishes. CI_LAB and TO_LAB (NASA) open sockets for
+the ground link, not for the simulation.
+
+### 6.2 No truth reaches flight software
+
+<!-- Verifies: SIM-004 -->
+
+**Inspected:** `SIM_STATE` as the simulation builds it
+(`sim/models/rpod/simlink/src/simlink_bridge.cc`, `send_state`) and as the
+interface header defines it (`fsw/apps/sim_io/fsw/inc/simlink_icd.h`).
+
+**Found:** every payload field comes from one of three sources:
+
+- `ChaserSensors` readings, each formed as truth plus the device's bias and
+  noise (`sim/models/rpod/sensors/src/chaser_sensors.cc`);
+- the hand controllers;
+- the docking mechanism's switch flags.
+
+`ChaserSensors` keeps truth copies for its own logging (`true_dv_B`,
+`true_range`, `true_az`, `true_el`). They are not copied into the frame, and
+the frame has no `RpodTruth` field.
+
+### 6.3 Thruster errors and propellant use
+
+<!-- Verifies: SIM-006 -->
+
+**Inspected:** `sim/models/rpod/rcs/src/draco_rcs.cc`, `sim/SIM_rpod/S_define`
+and `Modified_data/hardware.py`.
+
+**Found:**
+
+- Each thruster draws its own thrust scale (σ 2 %) and pointing tilt (σ 0.3°)
+  when the model is set up. Both are applied to its force.
+- The Monte Carlo reseeds the draws for each case.
+- Propellant flow is thrust / (Isp · g₀). Each GNC cycle, it is drained from a
+  separate propellant body attached at the tank centroid, so the mass and the
+  centre of mass both move.
+
+### 6.4 Latch and hard-mate thresholds
+
+<!-- Verifies: SIM-007 -->
+
+**Inspected:** `sim/SIM_rpod/Modified_data/docking.py` and
+`sim/models/rpod/docking/src/docking_mechanism.cc`.
+
+**Found:**
+
+- **Input file:** a 12 mm axial and 20 mm radial latch window, a 0.20 m/s latch
+  speed limit, and 6 mm lateral, 6 mm axial and 0.6° hard-mate tolerances.
+- **Latching:** a latch closes only with its striker inside both windows and
+  below the speed limit, and only while the ring is compliant or in soft
+  capture.
+- **Soft capture:** needs all three latches.
+- **Hard mate:** needs the ring retracted and all three tolerances met.
+- **Defaults:** the model's built-in default angle (0.0105 rad, 0.602°) is
+  overridden by the input file.
+
+### 6.5 Lock-step hold and timeout
+
+<!-- Verifies: IF-002 -->
+
+**Inspected:** `sim/models/rpod/simlink/src/simlink_bridge.cc`,
+`sim/models/rpod/rcs/src/draco_rcs.cc` and `Modified_data/hardware.py`.
+
+**Found:**
+
+- **Hold:** each cycle sends `SIM_STATE` and blocks the simulation until the
+  matching answer, or for at most `timeout_ms` (500 ms; also in
+  [SIMLINK_ICD.md](SIMLINK_ICD.md)).
+- **Timeout:** with no answer, the link disengages, counts a timeout and
+  closes every valve (`close_all` truncates each scheduled opening at the
+  current time).
+- **While disengaged:** the simulation keeps sending, waits 50 ms each cycle,
+  and re-engages on the first cycle answered with the current sequence number.
+- **Late answers:** an answer to an older sequence number is counted as stale
+  and never applied.
 
 ## 7. Findings and open items
 

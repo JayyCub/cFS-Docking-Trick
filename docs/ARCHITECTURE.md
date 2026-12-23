@@ -319,8 +319,8 @@ Port-to-port position and rate in the ISS port frame, attitude error to the dock
 
 | Sensor | Model (truth → reading) | Error model | Limits |
 |---|---|---|---|
-| **Gyro** | Structural angular velocity relative to **inertial** space + bias + noise. Holding still in LVLH reads orbit rate | 1e-5 rad/s per sample; bias ~0.3–0.4 °/h | none |
-| **Accelerometer** | Non-gravitational acceleration **at the IMU** (0.5 m from the CoM, so ω×(ω×r) and α×r show up), integrated over the cycle + bias·dt + noise | 1e-5 m/s per cycle; bias 2–3 µg | gravity is not sensed; after hard mate it senses the stack |
+| **Gyro** | Structural angular velocity relative to **inertial** space + bias + noise. Holding still in LVLH reads orbit rate | 1e-5 rad/s per sample; bias 0.2–0.4 °/h per axis | none |
+| **Accelerometer** | Non-gravitational acceleration **at the IMU** (0.5 m from the CoM, so ω×(ω×r) and α×r show up), integrated over the cycle + bias·dt + noise | 1e-5 m/s per cycle; bias 1.5–3 µg per axis | gravity is not sensed; after hard mate it senses the stack |
 | **Star tracker** | Inertial attitude q_I_B × a small rotation, from the first unblinded of two heads | 5e-5 rad across the boresight, 4e-4 rad about it | a head is blind with the Sun within 26° or the Earth's limb within 20° of its boresight |
 | **LIDAR range/bearing** | Sensor → ISS port reflector, from both bodies' JEOD states → range, az, el + noise | 5 mm + 0.1 % of range; 0.5 mrad | 0.3–250 m, 35° half-angle |
 | **LIDAR pose** | ISS port axes in the sensor frame × a small rotation | 3e-3 rad | inside 30 m |
