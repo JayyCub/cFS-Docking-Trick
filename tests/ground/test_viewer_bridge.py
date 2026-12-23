@@ -32,6 +32,7 @@ class FakeHandler:
         pass
 
 
+# Verifies: GND-007 (hand-controller relay)
 class HandControllers(unittest.TestCase):
     def setUp(self):
         self.sim, ours = socket.socketpair()

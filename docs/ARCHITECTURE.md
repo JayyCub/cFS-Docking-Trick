@@ -432,7 +432,7 @@ flowchart TB
 
 **Outputs, in the docking frame D.** Chaser-port position, **port point velocity** (v + ω×r, which matters because the port is 3.9 m from the CoM), range, closing speed, lateral offset, and the **quaternion attitude error** to the docking attitude. Also the measured Δv, σ's, consecutive LIDAR rejections, and the docking-frame quaternion so GNC can rotate its commands.
 
-**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): 1–3 cm on every axis over the whole approach; attitude error matches truth to within 0.05°.
+**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within 0.3 cm on every axis inside 2 m, growing with range to 6.4 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1°, the worst during filter start-up. `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
 
 ### 9.5 `gnc_app`: guidance, navigation-use and control
 
@@ -662,7 +662,7 @@ Every custom table has a load-time **validator**. An image that fails it (a non-
 
 ## 13. Testing
 
-Testing happens in layers, from fast and narrow to slow and complete:
+Every check below verifies requirements in [REQUIREMENTS.md](REQUIREMENTS.md). Each carries a `Verifies:` tag, and [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) is built from those tags. [VV_REPORT.md](VV_REPORT.md) weighs the evidence. Testing happens in layers, from fast and narrow to slow and complete:
 
 ```mermaid
 flowchart BT
@@ -723,7 +723,7 @@ python3 tools/table_integrity_check.py                                      # CS
 ### 13.3 Closed loop: `tools/closed_loop.sh`
 Starts cFS in Docker and the full Trick/JEOD sim, with `tools/auto_go.py` standing in for the operator (GO once NAV is valid and at each hold point). The sim runs as fast as cFS answers, so a docking from 25 m (approach, two holds, contact, soft capture, retraction, hard mate) takes one to two minutes. Logs land in `run_logs/closed_loop_<stamp>_{cfs,sim,auto_go}.log` and the truth recording in `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (read it with `tools/trk.py`). `tools/run_summary.py` turns a run into a JSON verdict: docked or not, contact conditions, capture and mate times, mate alignment, propellant, aborts.
 
-Nominal result: contact at 0.100 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. NAV's docking-port estimate stays within 1–3 cm of truth for the whole approach.
+Nominal result: contact at 0.100 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. NAV's docking-port estimate stays within a few centimetres of truth at 25 m and a few millimetres at contact.
 
 ### 13.4 Monte Carlo: `tools/monte_carlo.sh`
 The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/dispersions.py`:
@@ -837,7 +837,8 @@ cFS-Docking-Trick/
 │   └── cfs-dev.sh                run a command in the flight-software container
 ├── docker/Dockerfile             the flight-software build and runtime image
 ├── docs/                         this guide, OPERATIONS, DEV_REFERENCE, SIMLINK_ICD, RCS geometry,
-│                                 GNC tuning log, img/, history/ (the Unity era)
+│                                 GNC tuning log, REQUIREMENTS, VERIFICATION_MATRIX, VV_REPORT,
+│                                 img/, history/ (the Unity era)
 ├── fsw/                          the flight software
 │   ├── Makefile                  wrapper around the cFE mission build (build/exe/cpu1/core-cpu1)
 │   ├── cfe, osal, psp            NASA cFS framework (submodules)
@@ -885,6 +886,8 @@ cFS-Docking-Trick/
 │   ├── mm.py, fm.py, cfdp_get.py   memory diagnostics, file listings, CFDP file downlink
 │   ├── closed_loop.sh, auto_go.py   unattended cFS + sim run
 │   ├── monte_carlo.sh, run_summary.py, mc_compare.py   Monte Carlo, verdicts, regression gate
+│   ├── mc_verify.py, nav_accuracy.py   mission requirements over a Monte Carlo; NAV against truth
+│   ├── trace_matrix.py           requirements → evidence matrix (docs/VERIFICATION_MATRIX.md)
 │   ├── check_world.py            world-model checks (dynamics, momentum, sensor statistics)
 │   ├── check_consistency.py      flight tables vs the sim's as-built values
 │   ├── check_docs_links.py       Markdown link check

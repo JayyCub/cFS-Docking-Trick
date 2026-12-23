@@ -53,10 +53,14 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **CI** (`.github/workflows/ci.yml`): ground tests on Python 3.10 and 3.12, link check and shellcheck; a flight-software build that then runs the smoke test, the integrity check, MM reads, an FM listing and a CFDP downlink of the recorder files; cppcheck; and a separate CodeQL workflow.
 - `tools/fdr_decode.py` runs on Python 3.10 again. Every Python tool answers `--help`, and checks its arguments before acting (`check_world.py --help` used to start the simulation).
 - Every shell script passes shellcheck. A single `run.sh` launches on macOS and Linux; the helpers live in `scripts/`, the image in `docker/`.
+- **Requirements and traceability.** `docs/REQUIREMENTS.md` (94 requirements; the docking contact conditions from the IDSS interface definition, Rev F) and a `Verifies:` tag on each test, smoke-test step, CI step and analysis that verifies one. `tools/trace_matrix.py` builds `docs/VERIFICATION_MATRIX.md` from them, and CI checks that it is current.
+- `tools/mc_verify.py` checks every Monte Carlo case against the mission requirements. `tools/nav_accuracy.py` measures NAV against truth from a run's flight recorder. `tools/run_summary.py` adds lateral rate, pitch/yaw and roll misalignment, and their rates, at first contact, and the baseline carries them.
 
 ### Documentation
 
 - `docs/` reorganised: `ARCHITECTURE.md` (was `PROJECT_OVERVIEW.md`), the operations and developer guides brought up to date, and a known-limitations section added. The RCS thruster tables were regenerated in the right-handed body frame. The Unity-era documents and the project journal moved to `docs/history/`.
+- `docs/VV_REPORT.md`: a verification and validation report in the shape of NASA-STD-7009A. It covers intended use, results against the IDSS contact conditions, analyses, a credibility assessment and open findings. The closing rate at contact (4 of 20 cases at 0.1002–0.1010 m/s against the IDSS limit of 0.10) is finding F-1.
+- NAV accuracy restated from measurement: within 0.3 cm of truth inside 2 m, up to 6.4 cm at the 25 m start (was "1–3 cm over the whole approach"). The requirement scales with range.
 - Licensing: Apache-2.0, with `NOTICE` and `THIRD_PARTY.md`. Each of the project's own source files carries an `SPDX-License-Identifier` line. NASA's files keep their own headers.
 
 ## 2026-12 — NASA Trick and JEOD

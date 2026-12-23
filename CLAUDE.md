@@ -40,6 +40,9 @@ three.js viewer draws the scene.
 | One closed loop (docks or not) | `tools/closed_loop.sh` | ~4 min |
 | World-model checks | `python3 tools/check_world.py` | a few minutes |
 | Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20` | ~45 min |
+| Mission requirements over a Monte Carlo | `python3 tools/mc_verify.py run_logs/mc_<stamp>/results.jsonl` | seconds |
+| NAV against truth over a Monte Carlo | `python3 tools/nav_accuracy.py run_logs/mc_<stamp>` | ~1 min |
+| Verification matrix (write / CI check) | `python3 tools/trace_matrix.py` / `--check --allow-gaps` | seconds |
 | Everything, interactively | `./run.sh` | - |
 
 CI (`.github/workflows/ci.yml`) runs the ground tests on Python 3.10 and 3.12,
@@ -107,6 +110,10 @@ does not work under Docker Desktop (documented).
 - New source files start with an `SPDX-License-Identifier: Apache-2.0` line
   (after the shebang, before a Trick header comment).
 - Every Python tool uses argparse, with the module docstring as its help.
+- A test, smoke step, CI step or analysis that verifies a requirement in
+  `docs/REQUIREMENTS.md` carries a `Verifies: <ID>` tag (`#`, `/* */` or
+  `<!-- -->`); regenerate `docs/VERIFICATION_MATRIX.md` with
+  `tools/trace_matrix.py` in the same commit.
 - Record user-visible changes in `CHANGELOG.md` under `[Unreleased]`, and keep
   ARCHITECTURE / OPERATIONS / DEV_REFERENCE true to the code in the same change.
 - Commits: a short imperative subject naming the area (`gnc:`, `CI:`,

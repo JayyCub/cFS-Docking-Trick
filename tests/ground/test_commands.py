@@ -51,6 +51,7 @@ def xor_all(pkt):
     return x
 
 
+# Verifies: GND-003 (command golden bytes)
 class GoldenBytes(unittest.TestCase):
 
     def test_every_fixed_command_has_a_golden(self):
@@ -84,6 +85,7 @@ class GoldenBytes(unittest.TestCase):
                 self.assertIs(owner.setdefault(n.lower(), c), c, n)
 
 
+# Verifies: GND-003 (command packet headers and checksums)
 class PacketProperties(unittest.TestCase):
 
     def packets(self):
