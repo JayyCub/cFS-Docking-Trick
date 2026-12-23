@@ -17,11 +17,16 @@ import { buildCrewDragon } from './crew_dragon.js';
 import { buildEarth } from './earth.js';
 import { paintIss } from './iss_materials.js';
 import { buildPlumes } from './plumes.js';
+import { CAMERAS, routeKey } from './keys.js';
 
 const params = new URLSearchParams(location.search);
 // A static replay page (tools/make_replay.py) names its recording here. It has
 // no console or sim behind it, so nothing live is requested or sent.
 const REPLAY = document.querySelector('meta[name="rpod-replay"]')?.content;
+// ?embed=1: the view as a box inside the console page (web/console/view3d.js).
+// The page around it already shows navigation and the flight software's numbers.
+const EMBED = !REPLAY && params.has('embed');
+document.body.classList.toggle('embed', EMBED);
 const EARTH_R = 6371000;
 const ZENITH = new THREE.Vector3(0, 0, -1);
 // GNC phase names from the ground's mission database (ground/mission_db.py,
@@ -243,8 +248,10 @@ if (REPLAY) {
     lastTruthWall = performance.now();
     hudDirty = true;
   });
-  const fswSrc = new EventSource('../events');
-  fswSrc.addEventListener('gnc', (e) => {
+  // embedded, the console shows this telemetry itself; a second stream would
+  // also use up one of the few connections a browser allows to one server
+  const fswSrc = EMBED ? null : new EventSource('../events');
+  fswSrc?.addEventListener('gnc', (e) => {
     const d = JSON.parse(e.data);
     Object.assign(fsw, d);
     // GNC HK/STATE carry the console's receive time (the snapshot on connect may be old)
@@ -388,9 +395,10 @@ function updateHud() {
   // FSW column: the values held are the last telemetry received; dim them once it stops
   const fswAge = fswSeenAt === null ? null : (performance.now() - fswSeenAt) / 1000;
   const fswStale = fswAge === null || fswAge > 3;
-  setText('f_link', fswAge === null ? 'no tlm' : fswStale ? `stale ${fswAge.toFixed(0)} s` : 'live',
-    fswAge === null ? 'bad' : fswStale ? 'warn' : 'ok');
-  document.getElementById('fsw').classList.toggle('stale', fswStale);
+  // during a scenario change what is held is still the previous flight's
+  setText('f_link', fsw.restart ? 'restarting' : fswAge === null ? 'no tlm' : fswStale ? `stale ${fswAge.toFixed(0)} s` : 'live',
+    fsw.restart ? 'warn' : fswAge === null ? 'bad' : fswStale ? 'warn' : 'ok');
+  document.getElementById('fsw').classList.toggle('stale', fswStale || !!fsw.restart);
 
   const stale = !truth || (!REPLAY && performance.now() - lastTruthWall > 3000);
   if (stale) {
@@ -441,14 +449,22 @@ function updateHud() {
 // Body axes: +Z forward (out the docking port), +Y up, +X = Y x Z (crew left).
 // ---------------------------------------------------------------------------
 const keys = new Set();
+// Embedded, the sticks do nothing until taken (keys.js), and nothing at all is
+// sent to the sim before that.
+let armed = false, hcUsed = !EMBED;
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
-  if (e.key.length === 1 && e.key >= '1' && e.key <= '5') setCam(['chase', 'dock', 'iss', 'wide', 'free'][+e.key - 1]);
-  else if (e.key === 'g' || e.key === 'G') setDebug(!debugGroup.visible);
-  keys.add(e.code);
+  const to = routeKey(e, { embed: EMBED, armed });
+  if (to === 'camera') setCam(CAMERAS[+e.key - 1]);
+  else if (to === 'debug') setDebug(!debugGroup.visible);
+  else if (to === 'release') release();
+  else if (to === 'console') window.parent.consoleShortcut?.(e);
+  if (to === 'console' || to === 'ignore' || to === 'release') return;
+  if (EMBED && e.key.startsWith('Arrow')) e.preventDefault();   // would scroll the console
+  if (armed || !EMBED) keys.add(e.code);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { if (EMBED) release(); else keys.clear(); });
 
 // A deflection must never outlive the key press. The sim holds the last
 // value set, so: a stick counts as sent only once the bridge answers OK
@@ -478,8 +494,8 @@ if (!REPLAY) {
     keys.clear();
     postHc(HC_CENTRED, true);   // keepalive: still delivered as the page unloads
   }
-  addEventListener('pagehide', centreSticks);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) centreSticks(); });
+  addEventListener('pagehide', () => { if (hcUsed) centreSticks(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && hcUsed) centreSticks(); });
 
   setInterval(() => {
     const thc = [axis('KeyA', 'KeyD'), axis('KeyR', 'KeyF'), axis('KeyW', 'KeyS')];
@@ -487,6 +503,7 @@ if (!REPLAY) {
     const s = JSON.stringify({ thc, rhc });
     setText('hc_t', thc.join(' / '));
     setText('hc_r', rhc.join(' / '));
+    if (!hcUsed) return;
     const now = performance.now();
     if (hcInFlight || now < hcRetryAt) return;
     if (s !== hcSent || (s !== HC_CENTRED && now - hcSentAt > HC_HEARTBEAT_MS)) postHc(s);
@@ -494,6 +511,42 @@ if (!REPLAY) {
 }
 
 // ---------------------------------------------------------------------------
+// Embedded: taking and giving back the hand controllers
+// ---------------------------------------------------------------------------
+function showArmed() {
+  document.body.classList.toggle('armed', armed);
+  const b = document.getElementById('arm');
+  b.setAttribute('aria-pressed', String(armed));
+  b.textContent = armed ? 'Release hand controls (Esc)' : 'Take hand controls';
+  window.parent.view3dArmed?.(armed);
+}
+
+// Centre the sticks at once and give the letter keys back to the console
+function release() {
+  keys.clear();
+  if (!armed) return;
+  armed = false;
+  showArmed();
+  postHc(HC_CENTRED, true);
+}
+
+if (EMBED) {
+  document.getElementById('arm').addEventListener('click', () => {
+    if (armed) return release();
+    armed = hcUsed = true;
+    showArmed();
+  });
+  const truthBtn = document.getElementById('truth-btn');
+  const showTruth = (on) => {
+    document.body.classList.toggle('show-truth', on);
+    truthBtn.setAttribute('aria-pressed', String(on));
+  };
+  truthBtn.addEventListener('click', () => showTruth(!document.body.classList.contains('show-truth')));
+  showTruth(innerWidth >= 700 && innerHeight >= 380);
+  // the console calls this before it removes the view
+  window.rpodEmbed = { release };
+}
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
