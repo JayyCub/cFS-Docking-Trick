@@ -111,6 +111,11 @@ class Baseline(RunDir):
         self.fly(BASE[:dash.MIN_COMPARE - 1], current=dash.MIN_COMPARE)
         self.assertEqual(self.state()["baseline"]["state"], "early")
 
+    def test_short_finished_run_is_not_judged(self):
+        self.fly([dict(r, contact_speed_mps=r["contact_speed_mps"] + 0.01) for r in BASE[:2]], last=2)
+        s = self.state(alive=False)
+        self.assertEqual((s["state"], s["baseline"]["state"]), ("finished", "early"))
+
     def test_partial_run_is_compared_on_its_own_seeds(self):
         self.fly(BASE[:12], current=13)
         b = self.state()["baseline"]
