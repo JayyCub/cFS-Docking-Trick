@@ -19,6 +19,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SIM_DIR="$ROOT/sim/SIM_rpod"
 
+# Inside the shipped image (docker/sim.Dockerfile) the sim is already built,
+# and there is no compiler
+if [ "${RPOD_PREBUILT:-0}" = 1 ]; then
+    echo "build.sh: using the prebuilt simulation"
+    exit 0
+fi
+
 GENERATED=(build .trick trick.zip S_source.hh S_sie.resource makefile)
 
 CLEAN=0
