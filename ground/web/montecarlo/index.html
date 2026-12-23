@@ -13,9 +13,13 @@
 <body>
 <header>
   <h1>Monte Carlo</h1>
+  <!-- shown only when the ground console serves this page (dashboard.js) -->
+  <nav id="nav" aria-label="Pages" hidden><a href="/">Fly</a><a href="/viewer/">3D view</a><a href="/montecarlo/" aria-current="page">Monte Carlo</a></nav>
   <span id="state" class="chip" role="status"></span>
   <label class="pick"><span class="sr">Run</span><select id="run"></select></label>
 </header>
+<p id="served" class="served" hidden>Served by the ground console, for reading past runs. Do not leave the console
+running during a Monte Carlo, which needs the same ports: stop it and use <code>tools/mc_dashboard.py</code>.</p>
 <p id="lost" class="lost" role="alert" hidden></p>
 <main id="main" hidden>
   <section id="progress" aria-label="Progress">

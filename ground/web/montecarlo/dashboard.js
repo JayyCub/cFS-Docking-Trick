@@ -343,6 +343,12 @@ async function poll() {
   timer = setTimeout(poll, POLL_MS);
 }
 
+// Under the console (/montecarlo/) the other pages exist; on its own they do not
+if (location.pathname.startsWith("/montecarlo/")) {
+  $("nav").hidden = false;
+  $("served").hidden = false;
+}
+
 $("run").onchange = (ev) => { chosen = ev.target.value; poll(); };
 // A phone suspends the page while locked: catch up as soon as it is back
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });

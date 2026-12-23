@@ -38,6 +38,12 @@ h2 { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
 select, button { font: inherit; font-size: 16px; color: var(--ink); background: var(--tile);
                  border: 1px solid var(--line); border-radius: 6px; min-height: 40px; padding: 0 10px; }
 select { width: 100%; max-width: 210px; text-overflow: ellipsis; }
+nav { display: flex; gap: 2px; font-size: 13px; }
+nav a { color: var(--ink-2); text-decoration: none; padding: 5px 9px; border-radius: 3px; border: 1px solid transparent; white-space: nowrap; }
+nav a:hover { color: var(--ink); border-color: var(--line); }
+nav a[aria-current="page"] { color: var(--ink); background: var(--tile); border-color: var(--line); }
+header { flex-wrap: wrap; }
+.served { max-width: 1080px; margin: 0 auto; padding: 10px 16px 0; color: var(--ink-2); font-size: 13px; }
 .lost { background: #3a2326; padding: 8px 16px; }
 
 main { max-width: 1080px; margin: 0 auto; padding: 20px 16px 40px; display: grid; gap: 32px; }
