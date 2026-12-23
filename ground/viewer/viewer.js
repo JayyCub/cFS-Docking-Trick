@@ -32,6 +32,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -42,12 +44,35 @@ camera.up.copy(ZENITH);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-const sun = new THREE.DirectionalLight(0xfff4e6, 3.2);
+const SUN = 3.0;
+const sun = new THREE.DirectionalLight(0xfff6ec, SUN);
 scene.add(sun, sun.target);
-const earthshine = new THREE.HemisphereLight(0x0a1020, 0x3a5f8f, 0.35); // sky colour, ground (Earth) colour
-earthshine.position.copy(ZENITH);
-scene.add(earthshine);
-scene.add(new THREE.AmbientLight(0xffffff, 0.04));
+// Shadows: an 11 m half-width box that updateScene() keeps on Dragon, deep
+// enough that the station shades it too
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 200 });
+sun.shadow.bias = -0.0002;
+sun.shadow.normalBias = 0.012;
+
+// What bare metal, glass and paint reflect: Earth filling the sky below, with
+// a bright limb, and black space above. LVLH, so nadir is +Z.
+{
+  const w = 128, h = 64, d = new Float32Array(w * h * 4), limb = Math.cos(70 * Math.PI / 180);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const lat = (y / (h - 1) - 0.5) * Math.PI, lon = (x / w - 0.5) * 2 * Math.PI;
+    const nadir = Math.cos(lat) * Math.sin(lon);     // three's equirectangular convention: +Z at u = 3/4
+    const cloud = 0.75 + 0.35 * Math.sin(lon * 7 + 3 * Math.sin(lat * 5)) * Math.cos(lat * 9);
+    const e = Math.min(1, Math.max(0, (nadir - limb + 0.02) / 0.04)), rim = Math.exp(-(((nadir - limb) / 0.07) ** 2));
+    d.set([e * 0.30 * cloud + 0.22 * rim + 0.007, e * 0.36 * cloud + 0.30 * rim + 0.007, e * 0.45 * cloud + 0.42 * rim + 0.008, 1], 4 * (y * w + x));
+  }
+  const env = new THREE.DataTexture(d, w, h, THREE.RGBAFormat, THREE.FloatType);
+  env.mapping = THREE.EquirectangularReflectionMapping;
+  env.minFilter = env.magFilter = THREE.LinearFilter;
+  env.needsUpdate = true;
+  scene.environment = env;
+}
+scene.add(new THREE.AmbientLight(0xffffff, 0.05));
 
 // Stars: fixed in inertial space, far away. LVLH turns at the orbit rate n
 // about the orbit normal (-Y), so inertially fixed directions appear to turn
@@ -192,7 +217,7 @@ function loadModel(cfg, parent) {
     holder.matrix.copy(m4FromRT(cfg.R, cfg.t, cfg.scale));
     holder.add(gltf.scene);
     parent.add(holder);
-    gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
   }, undefined, (e) => console.error('model load failed', cfg.url, e));
 }
 
@@ -282,10 +307,11 @@ function updateScene() {
   // Sun, and whether the station is in Earth's shadow.
   if (truth.sun && !truth.sun.includes(null)) {
     const s = sunDir.fromArray(truth.sun).normalize();
-    sun.position.copy(s).multiplyScalar(1000);
-    sun.target.position.set(0, 0, 0);
+    sun.target.position.copy(local(dragon, [0, 0, -3]));
+    sun.position.copy(sun.target.position).addScaledVector(s, 100);
     const eclipsed = s.dot(toEarth) > Math.cos(Math.asin(EARTH_R / (EARTH_R + alt)));
-    sun.intensity = eclipsed ? 0.0 : 3.2;
+    sun.intensity = eclipsed ? 0.0 : SUN;
+    scene.environmentIntensity = eclipsed ? 0.25 : 1;   // dim, but the crew view stays usable
     setText('sunlit', eclipsed ? 'eclipse' : 'sunlit', eclipsed ? 'warn' : 'ok');
   }
 }

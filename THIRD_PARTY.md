@@ -13,7 +13,7 @@ This repository's own code is licensed under the Apache License 2.0 (see [LICENS
 | three.js r172 | `ground/viewer/vendor/three` | MIT | Vendored build files; the licence is alongside them |
 | ISS 3D model | `ground/viewer/assets/iss.glb` | NASA media usage guidelines | From NASA's 3D Resources collection (https://github.com/nasa/NASA-3D-Resources), converted to GLB. NASA does not endorse this project. |
 
-The Dragon model is this project's own work: `ground/viewer/crew_dragon.js` builds it in code from published dimensions and the simulation's geometry, with NASA photographs as visual reference only. It carries no SpaceX or NASA logos. This project is not affiliated with or endorsed by SpaceX.
+The Dragon model is this project's own work: `ground/viewer/crew_dragon.js` builds it in code from published dimensions and the simulation's geometry, with its proportions checked against NASA photographs. No mesh or image from them is included. It carries no SpaceX or NASA logos. This project is not affiliated with or endorsed by SpaceX.
 
 Commits before that change still contain the earlier Dragon mesh (`ground/viewer/assets/dragon.glb`), converted from the Kerbal Space Program mod Tundra Exploration, whose art is All Rights Reserved. It is not covered by this repository's licence and must not be reused.
 

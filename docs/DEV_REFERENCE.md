@@ -62,7 +62,7 @@ RpodTruth     → TRUTH (viewer, logs only)
 | `sim/models/rpod/iss/` | `IssAttitudeControl`: equilibrium-attitude CMG hold, desaturation | Changing ISS attitude behaviour |
 | `sim/models/rpod/simlink/` | `SimLinkBridge`: SIM_STATE packing, lock-step, timeouts | Changing lock-step behaviour |
 | `sim/models/rpod/truth/` | `RpodTruth`: port-to-port truth, LVLH poses, Sun direction — viewer and logs only; flight software never sees it | Changing what the viewer or recorder shows |
-| `ground/viewer/`, `ground/viewer_bridge.py` | three.js view and its variable-server feed; `ground/viewer/crew_dragon.js` builds Dragon, `ground/viewer/model_align.js` places the ISS model | Changing the 3D view |
+| `ground/viewer/`, `ground/viewer_bridge.py` | three.js view and its variable-server feed; `ground/viewer/crew_dragon.js` builds Dragon and `ground/viewer/surface_paint.js` paints its textures, `ground/viewer/model_align.js` places the ISS model | Changing the 3D view |
 
 ### Ground Side (Python)
 
