@@ -6,7 +6,7 @@ PURPOSE:
        - both vehicles are full 6-DOF bodies in Earth orbit (J2000 inertial
          integration), not a linearised relative-motion model
        - GGM05C spherical-harmonic Earth gravity, Sun and Moon third-body
-         gravity from the DE421 ephemeris, Earth rotation (RNP)
+         gravity from the DE405 ephemeris, Earth rotation (RNP)
        - MET atmosphere drag on both vehicles (different ballistic
          coefficients -> differential drag), gravity-gradient torque
      The vehicle "hardware" (Draco RCS, sensors, ISS CMG attitude control,
