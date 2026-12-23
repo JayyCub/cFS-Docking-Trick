@@ -327,13 +327,10 @@ void Test_Rx_SequenceRestartCountedAndEvented(void)
     UtAssert_UINT32_EQ(SIM_IO_Data.LastRxSeq, 4);
 }
 
-/*
- * DOUBTFUL BEHAVIOUR (documented, not fixed): a repeated Seq (a duplicated datagram) falls into the
- * "backwards" branch of sim_io_link.c, so it is counted as a simulation RESTART, raises the restart event,
- * and the duplicate frame is PUBLISHED AGAIN, so NAV sees one cycle twice. There is no stale/duplicate
- * rejection. Asserts today's behaviour.
- */
-void Test_Rx_RepeatedSeq_KnownIssue_CountedAsRestartAndRepublished(void)
+/* README HK: the same Seq again is the simulation resending a frame it has no answer to (its start-up
+ * hold): published again so the lock-step can engage, but neither a gap nor a restart */
+/* Verifies: FSW-SIO-003, FSW-SIO-005 */
+void Test_Rx_RepeatedSeqIsResend(void)
 {
     uint8  Buf[SIMLINK_MAX_FRAME_BYTES];
     uint32 Len = GoodFrame(Buf, 7, 1.4);
@@ -342,8 +339,25 @@ void Test_Rx_RepeatedSeq_KnownIssue_CountedAsRestartAndRepublished(void)
     SIO_UT_QueueFrame(Buf, Len);
     SIO_UT_RunRxTask();
 
-    UtAssert_UINT32_EQ(SIM_IO_Data.HkTlm.RxSeqRestarts, 1);
+    UtAssert_UINT32_EQ(SIM_IO_Data.HkTlm.RxSeqRestarts, 0);
+    UtAssert_UINT32_EQ(SIM_IO_Data.HkTlm.RxSeqGaps, 0);
+    UtAssert_UINT32_EQ(SIO_UT_CountEvents(SIM_IO_RX_SEQ_INF_EID), 0);
     UtAssert_UINT32_EQ(SIO_UT_CountPubs(SIO_UT_PUB_SIM_STATE), 2);
+}
+
+/* A resend at the top of the sequence range is still a resend, not a gap */
+/* Verifies: FSW-SIO-005 */
+void Test_Rx_RepeatedSeqAtWrapIsResend(void)
+{
+    uint8  Buf[SIMLINK_MAX_FRAME_BYTES];
+    uint32 Len = GoodFrame(Buf, 0xFFFFFFFFu, 1.0);
+
+    SIO_UT_QueueFrame(Buf, Len);
+    SIO_UT_QueueFrame(Buf, Len);
+    SIO_UT_RunRxTask();
+
+    UtAssert_UINT32_EQ(SIM_IO_Data.HkTlm.RxSeqGaps, 0);
+    UtAssert_UINT32_EQ(SIM_IO_Data.HkTlm.RxSeqRestarts, 0);
 }
 
 /* README HK: the 32-bit Seq wrapping to 0 is a normal step, not a restart */
@@ -474,6 +488,7 @@ void Test_OpenTx_HostNameResolved(void)
 }
 
 /* README intro: an unresolvable destination leaves TX disabled, with an event, rather than crashing */
+/* Verifies: FSW-SIO-006 */
 void Test_OpenTx_UnresolvableHostDisablesTx(void)
 {
     SIM_IO_Data.TxReady = true;
@@ -494,6 +509,20 @@ void Test_OpenTx_SocketOpenFailureDisablesTx(void)
     UtAssert_INT32_EQ(SIM_IO_OpenTx(), CFE_STATUS_EXTERNAL_RESOURCE_FAIL);
     UtAssert_True(!SIM_IO_Data.TxReady, "TxReady false");
     UtAssert_UINT32_EQ(SIO_UT_CountEvents(SIM_IO_SOCKET_ERR_EID), 1);
+}
+
+/* An address the socket layer cannot take leaves TX disabled, with an event, and the socket closed */
+/* Verifies: FSW-SIO-006 */
+void Test_OpenTx_AddressConversionFailureDisablesTx(void)
+{
+    strcpy(SIM_IO_Data.Cfg.DestHost, "127.0.0.1");
+    UT_SetDefaultReturnValue(UT_KEY(OS_SocketAddrFromString), OS_ERROR);
+
+    UtAssert_INT32_EQ(SIM_IO_OpenTx(), CFE_STATUS_EXTERNAL_RESOURCE_FAIL);
+    UtAssert_True(!SIM_IO_Data.TxReady, "TxReady false");
+    UtAssert_UINT32_EQ(SIO_UT_CountEvents(SIM_IO_SOCKET_ERR_EID), 1);
+    UtAssert_STUB_COUNT(OS_close, 1);
+    UtAssert_STUB_COUNT(OS_SocketAddrSetPort, 0);
 }
 
 /* ============================================ THRUSTER_CMD framing */
@@ -648,7 +677,8 @@ void UtTest_Setup(void)
     T(Rx_RejectedFrameLeavesLastGoodUntouched);
     T(Rx_SequenceGapCounted);
     T(Rx_SequenceRestartCountedAndEvented);
-    T(Rx_RepeatedSeq_KnownIssue_CountedAsRestartAndRepublished);
+    T(Rx_RepeatedSeqIsResend);
+    T(Rx_RepeatedSeqAtWrapIsResend);
     T(Rx_SequenceWrapIsNominal);
     T(Rx_FirstFrameSetsBaseline);
     T(Rx_SocketErrorReopensAndContinues);
@@ -660,6 +690,7 @@ void UtTest_Setup(void)
     T(OpenTx_HostNameResolved);
     T(OpenTx_UnresolvableHostDisablesTx);
     T(OpenTx_SocketOpenFailureDisablesTx);
+    T(OpenTx_AddressConversionFailureDisablesTx);
     T(Send_FrameMatchesIcd);
     T(Send_StaleAnswerCountedButStillSent);
     T(Send_TxNotReadyCountsErrorAndSendsNothing);
