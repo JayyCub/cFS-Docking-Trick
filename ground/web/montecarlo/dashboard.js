@@ -219,7 +219,9 @@ function drawVerdicts(d) {
   const b = d.baseline, soFar = d.state === "finished" ? "" : " so far";
   $("base").textContent = {
     none: "The baseline file could not be read.",
-    early: `Compared once ${b.min} seeds that are also in ${b.name} are done. Fewer give too many false warnings.`,
+    early: d.state === "finished" || d.state === "stopped"
+      ? `Not compared: it takes at least ${b.min} seeds that are also in ${b.name}.`
+      : `Compared once ${b.min} seeds that are also in ${b.name} are done. Fewer give too many false warnings.`,
     matches: `Matches ${b.name}${soFar}: means within 1 standard deviation, spread within 2×.`,
     differs: `Differs from ${b.name}${soFar}:`,
   }[b.state];

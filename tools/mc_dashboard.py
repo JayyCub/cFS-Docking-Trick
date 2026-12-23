@@ -229,7 +229,8 @@ def baseline_check(meta, rows, complete):
     if not complete:
         seeds = {r.get("seed") for r in rows}
         used = [r for r in base if r.get("seed") in seeds]
-    if min(len(rows), len(used)) < MIN_COMPARE and not complete:
+    # A finished run is judged however short only if it asked for the gate
+    if min(len(rows), len(used)) < MIN_COMPARE and not (complete and meta.get("baseline")):
         return dict(out, state="early"), base
     _, fails = mc_compare.compare(used, rows, 1.0, 2.0)
     return dict(out, state="differs" if fails else "matches", fails=fails, used=len(used)), base
