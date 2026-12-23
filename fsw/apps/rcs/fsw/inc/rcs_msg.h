@@ -48,4 +48,10 @@ typedef struct
     uint16                    Spare;
 } RCS_HkTlm_t;
 
+/* Layout checks: GNC and RCS exchange ACT_REQ on the Software Bus, and the
+** ground (ground/mission_db.py) decodes RCS_HK with a fixed struct format. */
+CompileTimeAssert(sizeof(RCS_ActReqMsg_t) == 48, RCS_ActReqLayoutChanged);
+CompileTimeAssert(sizeof(RCS_NoArgsCmd_t) == 8, RCS_NoArgsCmdLayoutChanged);
+CompileTimeAssert(sizeof(RCS_HkTlm_t) == 52, RCS_HkLayoutChanged);
+
 #endif /* RCS_MSG_H */
