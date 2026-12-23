@@ -66,6 +66,7 @@ The full map is in [ARCHITECTURE.md §15](ARCHITECTURE.md#15-repository-map).
 | 2234/udp | container → Mac | TO_LAB telemetry to the ground console |
 | 7777/tcp | Mac | Trick variable server (viewer, `tools/sim_set.py`) |
 | 8080/tcp | Mac | Ground console and viewer |
+| 8090/tcp | Mac | Monte Carlo dashboard (`tools/mc_dashboard.py`) |
 
 ---
 
@@ -340,10 +341,17 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |
 | Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | 1–2 min |
 | Monte Carlo | `tools/monte_carlo.sh 1 20` | ~2 min per case |
+| Watch a Monte Carlo in the browser | `python3 tools/mc_dashboard.py`, or `--lan` for a phone (below) | - |
 | Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20`, or `python3 tools/mc_compare.py <baseline> <candidate>` | seconds after the run |
 | Profiling (Trick per-job timing) | `tools/closed_loop.sh RUN_profile 1100`, then read `RUN_profile/log_frame_userjobs_main.trk` | ~1 min |
 
 `closed_loop.sh` exits 0 when GNC reports DOCKED, 2 on an ABORT, 1 on a timeout. Monte Carlo results land in `run_logs/mc_<stamp>/results.jsonl`, with each case's logs and truth recording beside it. Closed-loop runs are not bit-for-bit repeatable (cFS's background schedule and the host's UDP timing interleave with the lock-step cycle), so compare Monte Carlo runs statistically with `mc_compare.py`, not case by case.
+
+### Watching a Monte Carlo
+
+`python3 tools/mc_dashboard.py` serves http://localhost:8090. Start it in a second terminal at any time; it follows the newest run and can open earlier ones. It shows seeds done and the estimated finish, the case being flown, each metric per seed against its limit, the requirement checks, and the baseline comparison. That comparison starts at 10 seeds, because fewer give too many false warnings, and until the run ends it is provisional: `mc_compare.py` at the end is the gate. It only reads files in `run_logs/`, so it cannot disturb the run.
+
+To watch from a phone, run `python3 tools/mc_dashboard.py --lan` and open the address it prints, on the same Wi-Fi. macOS may ask whether Python may accept incoming connections: allow it. Everyone on that network can read the results, and nobody can change anything, but use it only on a network you trust. Keep the Mac awake for a long run, for example with `caffeinate -i tools/monte_carlo.sh 1 200`.
 
 ---
 

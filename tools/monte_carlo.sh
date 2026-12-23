@@ -14,7 +14,8 @@
 # start or could not be summarized is a row with docked false and an "error"
 # field, and counts in the denominator. Each case's logs, flight recorder files
 # and truth recording are in run_logs/mc_<stamp>/seed_<n>/; a short report is
-# printed at the end.
+# printed at the end. Watch a run from a browser or phone with
+# tools/mc_dashboard.py.
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,6 +25,13 @@ OUT="$ROOT/run_logs/mc_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$OUT"
 RESULTS="$OUT/results.jsonl"
 RUN_DIR="$ROOT/sim/SIM_rpod/RUN_nominal"
+# What this run is, for tools/mc_dashboard.py
+python3 - "$FIRST" "$LAST" "$$" "${MC_BASELINE:-}" >"$OUT/run.json" <<'EOF'
+import json, os, sys, time
+first, last, pid, baseline = sys.argv[1:]
+print(json.dumps({"first": int(first), "last": int(last), "pid": int(pid), "started": time.time(),
+                  "baseline": os.path.abspath(baseline) if baseline else None}))
+EOF
 
 # Build both sides once up front (a no-op when current); the cases then skip
 # it, so every case flies the same build even if sources change mid-run.
