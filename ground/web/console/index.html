@@ -13,7 +13,7 @@
 <header>
   <h1>GNC Mission Console</h1>
   <span class="hdr-sub">cFS / Docking Simulator</span>
-  <nav class="hdr-nav"><a href="/" aria-current="page">Console</a><a href="/viewer/">3D View</a></nav>
+  <nav class="hdr-nav" aria-label="Pages"><a href="/" aria-current="page">Fly</a><a href="/viewer/">3D view</a><a href="/montecarlo/">Monte Carlo</a></nav>
   <span id="met" class="met" title="Mission elapsed time: simulation time">MET -:--:--</span>
   <span id="tacc" class="met" title="Simulation time per wall-clock second"></span>
   <span id="conn-badge" class="wait">&#9675; CONNECTING</span>
@@ -52,7 +52,14 @@
   </aside>
 
   <div class="content">
-    <main id="tiles"></main>
+    <main id="tiles">
+      <div class="flight-bar">
+        <span id="scn-now">Scenario: loading</span>
+        <button id="scn-open" type="button">Scenarios</button>
+        <button id="v3-toggle" type="button" aria-pressed="false">Show 3D view</button>
+      </div>
+      <p id="restart-note" class="restart-note" role="status" hidden></p>
+    </main>
 
     <section class="log">
       <div class="log-header">
@@ -103,6 +110,24 @@
       <div class="detail-lbl">Source</div>
       <p id="detail-src"></p>
     </aside>
+  </div>
+</dialog>
+
+<dialog id="scenario" aria-labelledby="scn-title">
+  <div class="detail-head">
+    <h2 id="scn-title">Scenarios</h2>
+    <button id="scn-close" type="button" class="detail-close" aria-label="Close">&#10005;</button>
+  </div>
+  <fieldset id="scn-list" aria-label="Scenario to fly"></fieldset>
+  <div class="scn-foot">
+    <p id="scn-why"></p>
+    <p id="scn-result" role="alert"></p>
+    <button id="scn-restart" type="button" class="cmd-btn danger">Restart with this scenario…</button>
+    <div id="scn-confirm" hidden>
+      <p id="scn-confirm-text"></p>
+      <button id="scn-yes" type="button" class="cmd-btn danger">Yes, discard this flight</button>
+      <button id="scn-no" type="button" class="cmd-btn">Keep flying</button>
+    </div>
   </div>
 </dialog>
 

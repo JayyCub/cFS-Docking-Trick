@@ -11,7 +11,7 @@
 #            them; default nominal). The console can also pick one: run.sh then
 #            restarts the flight software and the simulation, and the console
 #            stays up.
-#   RPOD_NO_BROWSER=1 ./run.sh   don't open the console / viewer tabs
+#   RPOD_NO_BROWSER=1 ./run.sh   don't open the console in the browser
 #
 # Each stage waits for a real signal from the one before it, because the order
 # matters:
@@ -227,7 +227,6 @@ EXE="$(sim_build "$SIM_BUILD_LOG")" || fail "The simulation did not build." "$SI
 [ -x "$EXE" ] || fail "No simulation executable in $RPOD_SIM_DIR after the build."
 start_sim
 
-[ -n "${RPOD_NO_BROWSER:-}" ] || open_url "$CONSOLE_URL/viewer/"
 echo
 say "Ready. Press GO at $CONSOLE_URL (or run: python3 ground/gnc_cmd.py go)"
 say "3D view: $CONSOLE_URL/viewer/"

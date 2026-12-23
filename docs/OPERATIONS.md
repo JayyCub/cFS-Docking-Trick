@@ -103,7 +103,7 @@ It runs, in order, waiting for a real signal from each stage:
 1. **cFS** in Docker (builds it first: the Docker image once, then the flight software, about 1.5 minutes from scratch).
 2. **The ground console**, then re-sends the telemetry-enable command until telemetry flows.
 3. **The simulation**: `sim/build.sh` (a no-op if nothing changed), then `RUN_nominal`. The sim holds at t = 0 until cFS answers, so the vehicle never drifts off its start pose.
-4. Waits for **lock-step** and a **valid NAV solution**, then opens the console and the viewer.
+4. Waits for **lock-step** and a **valid NAV solution**. The console page, with the 3D view in it, opens at step 2.
 
 Guidance stays inhibited until you send GO. Ctrl+C stops everything. Logs: `run_logs/run_<stamp>_{cfs,console,sim,sim_build}.log`. `RPOD_NO_BROWSER=1` skips opening browser tabs.
 
@@ -121,7 +121,7 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 | `star_tracker_outage` | No star tracker from 250 s to 370 s, on the approach | Docks |
 | `imu_failure` | The inertial unit dies at 300 s, on the approach | Aborts and retreats |
 
-`./run.sh --list-scenarios` prints this list. A console started by `run.sh` can also pick one: `run.sh` restarts the flight software and the simulation with it, and the console stays up. Each restart gets its own logs (`run_<stamp>_2_cfs.log` and so on).
+`./run.sh --list-scenarios` prints this list. A console started by `run.sh` can also pick one ([below](#the-console-page)): `run.sh` restarts the flight software and the simulation with it, and the console stays up. Each restart gets its own logs (`run_<stamp>_2_cfs.log` and so on).
 
 `tools/run_scenarios.py` flies them all unattended and checks each against its expected ending. To add a scenario, add an entry to `sim/SIM_rpod/Modified_data/scenarios.py`; every tool reads that file.
 
@@ -176,9 +176,30 @@ GNC will:
 4. Close to contact at about 0.08 m/s. The capture ring takes the load, the three latches catch (**soft capture**), and GNC goes **DOCKED** and stops firing.
 5. The mechanism then settles, retracts the ring and closes the hooks (**hard mate**) on its own, about 80 s later. Watch it in the viewer: the `dock` badge goes CONTACT → SOFT CAPTURE → RETRACTING → HARD MATED.
 
+### The console page
+
+http://localhost:8080 is the one page to fly from. The links at the top of every page go to **Fly** (this page), **3D view** (the viewer by itself) and **Monte Carlo** (past runs).
+
+| On the page | What it does |
+|---|---|
+| **Scenarios** | Names the scenario being flown and lists them all, each with its expected ending. **Restart with this scenario**, then **Yes, discard this flight**, replaces the flight. Until the new flight's telemetry arrives the badge reads RESTARTING, the numbers are dimmed and they are the old flight's: wait before commanding. Only a console started by `run.sh` can restart |
+| **3D view** | The viewer as a box among the others: **S M L** sizes it, **▲ ▼** move it between the sections, **Hide** removes it (nothing is rendered while hidden), **Full page** opens `/viewer/`. The browser remembers the choice. It starts hidden on a phone-width screen |
+
+**Keys and the 3D view.** The console's shortcuts (`G` GO, `H` HOLD, `A` ABORT, …) work wherever the focus is, including after a click on the 3D view. The same letters fly the vehicle, so in the box the hand controllers have to be taken first:
+
+| Focus | Letter keys | `1`–`5` | Arrows | `Esc` |
+|---|---|---|---|---|
+| Console page | console shortcuts | nothing | scroll | closes a tip or window |
+| 3D box, controls **not** taken | console shortcuts | cameras | nothing | nothing |
+| 3D box, **Take hand controls** pressed | fly Dragon (`G`: debug geometry). No console command is sent | cameras | pitch and yaw | releases the controls |
+
+Releasing, clicking anywhere outside the box, switching tab or window, hiding the box or leaving the page centres the sticks and gives the shortcuts back. The command buttons work at all times. A held shortcut key sends its command once.
+
+The full-page viewer (`/viewer/`) is unchanged: its keys always fly, and it has no console shortcuts.
+
 ### The viewer
 
-http://localhost:8080/viewer/ (opened by `run.sh`).
+http://localhost:8080/viewer/ (opened by `run.sh`), or the box on the console page.
 
 | Key | Action |
 |---|---|
@@ -193,7 +214,7 @@ http://localhost:8080/viewer/ (opened by `run.sh`).
 
 The flight keys are the **crew hand controllers**. They don't fire thrusters directly: the viewer sends the stick state to the sim, which sends it to cFS in every `SIM_STATE`, and any deflection hands control to the crew (GNC → **MANUAL**) from any undocked phase. Translation keys are an acceleration command; rotation keys are a rate command with **rate hold**. Send `go` to hand control back to the autopilot.
 
-The left HUD panel is simulation truth; the right is flight software's belief (from telemetry). The top bar shows sim time, GNC phase, mechanism state, lock-step round-trip time, and whether the station is in sunlight or eclipse.
+The left HUD panel is simulation truth; the right is flight software's belief (from telemetry; the console's box leaves it out, and its **truth** button shows or hides the left one). The top bar shows sim time, GNC phase, mechanism state, lock-step round-trip time, and whether the station is in sunlight or eclipse.
 
 ### Replaying a run as a web page
 
@@ -415,6 +436,8 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 ### Watching a Monte Carlo
 
 `python3 tools/mc_dashboard.py` serves http://localhost:8090. Start it in a second terminal at any time; it follows the newest run and can open earlier ones. It shows seeds done and the estimated finish, the case being flown, each metric per seed against its limit, the requirement checks, and the baseline comparison. That comparison starts at 10 seeds, because fewer give too many false warnings, and until the run ends it is provisional: `mc_compare.py` at the end is the gate. It only reads files in `run_logs/`, so it cannot disturb the run.
+
+The ground console serves the same page at http://localhost:8080/montecarlo/, for reading past runs while you have it open. **Do not use that during a Monte Carlo:** the console listens on ports the run's flight software needs, so stop it (and `run.sh`) first and use `tools/mc_dashboard.py`.
 
 To watch from a phone, run `python3 tools/mc_dashboard.py --lan` and open the address it prints, on the same Wi-Fi. macOS may ask whether Python may accept incoming connections: allow it. Everyone on that network can read the results, and nobody can change anything, but use it only on a network you trust. Keep the Mac awake for a long run, for example with `caffeinate -i tools/monte_carlo.sh 1 200`.
 

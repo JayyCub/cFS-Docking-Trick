@@ -600,7 +600,19 @@ AP6 stays PASSIVE by design. CS checksums the 20 tables that define the vehicle'
 Everything on the ground decodes through one **mission database**, `ground/mission_db.py`: message IDs, packet formats, the command dictionary (with each command's hazard class and expected verification event), phase names, event IDs and limits. The console, the command line, the test drivers and the recorder decoder all import it, and `tests/ground/test_fsw_parity.py` checks it against the flight-software headers and tables, so the ground cannot drift from the flight software unnoticed.
 
 ### 11.1 Ground console (`ground/console_server.py`, http://localhost:8080)
-A Python server (standard library only) receives TO_LAB telemetry (UDP 2234), decodes it and streams it to the browser page (`ground/web/console/`) over server-sent events. Panels:
+A Python server (standard library only) receives TO_LAB telemetry (UDP 2234), decodes it and streams it to the browser page (`ground/web/console/`) over server-sent events. It is the one web server of a flight:
+
+| Route | Serves |
+|---|---|
+| `/`, `/events`, `/state`, `/defs.json` | the console page, its event stream, a snapshot and the mission database |
+| `/viewer/…` | the 3D view (§11.3); `?embed=1` is the form the console page frames |
+| `/montecarlo/…` | the Monte Carlo dashboard: the handlers of `tools/mc_dashboard.py`, which also serves it alone on port 8090. Reads `run_logs/` only |
+| `GET /scenarios`, `POST /scenario` | the scenario list and the request to `run.sh` to restart with one |
+| `POST /cmd`, `POST /viewer/hc` | commands to CI_LAB, hand controllers to the sim |
+
+A POST is accepted only as same-origin JSON, a server bound to this machine answers only to its own names, and every response forbids framing by other sites. After a scenario request the server reports `restart` in the console state until the new flight's first GNC STATE packet, recognised by sim time going back or by the silence a flight software restart leaves (`scenarios.Restart`), so old values are never shown as live.
+
+Panels:
 
 | Panel | Shows |
 |---|---|
@@ -611,6 +623,8 @@ A Python server (standard library only) receives TO_LAB telemetry (UDP 2234), de
 | **Navigation** | Relative nav and LVLH validity, attitude source, position / velocity / attitude σ, last innovation, LIDAR accept and reject counts, gyro and accelerometer bias estimates |
 | **Thrusters & Sim Link** | RCS requests and saturation, SimLink frame counters |
 | **Onboard Services** | SC sequences enabled and running, HS apps alive and CPU load, DS recorder state and counts |
+| Scenario | The scenario being flown; the list, and a confirmed restart with another |
+| 3D view | The viewer (§11.3) in a same-origin frame that can be sized, moved or removed |
 | Events | The cFS event log |
 | Commands | GO / HOLD / ABORT / NOOP / RESET / FDIR re-arm / TLM enable buttons, with keys G H A N R F T. Each command is verified: the console waits for the matching event or counter change and marks it accepted, rejected or unverified |
 
@@ -622,6 +636,8 @@ Click any tile for what it means, which packet it comes from and what its colour
 `noop`, `reset`, `go`, `hold`, `abort`, `rearm` (re-arm fault protection), `trace-on` / `trace-off` (per-cycle GNC debug line), `nav-reset` (re-initialise NAV's translation filter), `tlm-enable`. `--list` prints the whole command dictionary.
 
 ### 11.3 The 3D viewer (`ground/viewer/`, http://localhost:8080/viewer/)
+Inside the console page it leaves out the navigation links and the flight-software column, opens no telemetry stream of its own, and takes no hand-controller keys until the operator presses **Take hand controls**; until then letter keys are passed to the console's shortcuts (`ground/viewer/keys.js`, [OPERATIONS.md](OPERATIONS.md#the-console-page)).
+
 A three.js page with no build step and no physics: it draws what the simulation says is true. `ground/viewer_bridge.py` (inside the ground console) subscribes to the Trick variable server on port 7777 and streams truth at 20 Hz on its own server-sent-event channel; the page also reads the console's telemetry stream, so its HUD puts **simulation truth beside flight software's belief**.
 
 | Feature | Detail |

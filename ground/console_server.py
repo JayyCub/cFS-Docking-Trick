@@ -5,10 +5,15 @@ Ground console for the RPOD docking simulator.
 
 Receives the TO_LAB telemetry downlink, decodes it with the mission
 database (mission_db.py) and serves it to a browser: the console page at /
-(live state over server-sent events at /events, a snapshot at /state) and
-the 3D view at /viewer/ (viewer_bridge.py). Commands from the page go to
-CI_LAB through /cmd. Every GNC STATE packet is also written to
+(live state over server-sent events at /events, a snapshot at /state), the 3D
+view at /viewer/ (viewer_bridge.py), also shown inside the console page, and
+the Monte Carlo results at /montecarlo/ (tools/mc_dashboard.py, read only).
+Commands from the page go to CI_LAB through /cmd, and a scenario chosen there
+to run.sh through /scenario. Every GNC STATE packet is also written to
 run_logs/gnc_state_<time>.csv.
+
+Do not run it during a Monte Carlo (it listens on ports the run uses): use
+tools/mc_dashboard.py then.
 
 Run: python3 ground/console_server.py [--help]
      python3 ground/console_server.py --demo    (no cFS or sim needed: scripted telemetry)
@@ -28,9 +33,13 @@ import traceback
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import cmd_verify
 import http_static
+import mc_dashboard
 import mission_db as db
 import scenarios
 import sse
@@ -138,6 +147,7 @@ _gnc_state = {
     "last_rx": None,
     "rx_epoch": None,
     "cmd_history": [],
+    "restart": None,       # {"name": scenario} while run.sh replaces the flight
 }
 
 _gnc_lock = threading.Lock()
@@ -150,6 +160,9 @@ def _gnc_snapshot() -> dict:
 
 # /events: every page gets the merged state on connect, then each update
 _events = sse.SSEBroker("gnc", snapshot=_gnc_snapshot, queue_size=50, on_full="drop")
+
+_restart = scenarios.Restart()
+_restart_lock = threading.Lock()
 
 # ---------------------------------------------------------------------------
 # Telemetry decoding
@@ -415,8 +428,26 @@ def _on_gnc_state(data: bytes):
         return False
     if RECORD_STATE:
         _recorder.write(st)
-    _publish_gnc(_stamp(_state_view(st)))
+    view = _state_view(st)
+    with _restart_lock:
+        _restart.on_state(st["sim_time"], scenarios.pending())
+        view["restart"] = _restart.current()
+    _publish_gnc(_stamp(view))
     return True
+
+
+def request_scenario(name) -> str:
+    """POST /scenario: ask run.sh for a new flight, once at a time."""
+    with _restart_lock:
+        if _restart.current():
+            return "ERROR: a restart is already under way"
+        status = scenarios.request(name)
+        if status == "OK":
+            _restart.begin(name)
+        current = _restart.current()
+    if current:
+        _publish_gnc({"restart": current})
+    return status
 
 
 def _on_lc_hk(data: bytes):
@@ -624,6 +655,7 @@ def _verify_timeouts():
 # ---------------------------------------------------------------------------
 
 CONSOLE_DIR = Path(__file__).resolve().parent / "web" / "console"
+MC_RUN_LOGS = mc_dashboard.RUN_LOGS     # the Monte Carlo runs /montecarlo/ shows
 
 def _is_loopback(host: str) -> bool:
     try:
@@ -637,6 +669,13 @@ class ConsoleHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def end_headers(self):
+        # Only the console's own pages may frame these: another site must not
+        # be able to put a command button under the operator's pointer.
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
+        super().end_headers()
+
     def do_GET(self):
 
         refusal = self._host_refusal()
@@ -647,7 +686,18 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         if viewer_bridge.handle_get(self):
             return
 
-        if self.path in ("/", "/index.html"):
+        url = urlsplit(self.path)
+        if url.path == "/montecarlo":
+            # its files and JSON are addressed relative to /montecarlo/
+            self.send_response(301)
+            self.send_header("Location", "/montecarlo/" + ("?" + url.query if url.query else ""))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        elif url.path.startswith("/montecarlo/"):
+            mc_dashboard.handle_get(self, url.path[len("/montecarlo"):], url.query, MC_RUN_LOGS)
+
+        elif self.path in ("/", "/index.html"):
             self._serve_console_file("index.html")
 
         elif self.path == "/events":
@@ -660,7 +710,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             self._json(db.defs())
 
         elif self.path == "/scenarios":
-            self._json(scenarios.state())
+            with _restart_lock:
+                restarting = _restart.current()
+            self._json(dict(scenarios.state(), restarting=restarting))
 
         elif self.path.lstrip("/").endswith((".js", ".css")):
             self._serve_console_file(self.path.lstrip("/"))
@@ -727,7 +779,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
         if self.path == "/scenario":
             try:
-                status = scenarios.request(json.loads(body).get("name"))
+                status = request_scenario(json.loads(body).get("name"))
             except (ValueError, AttributeError) as e:
                 status = f"ERROR: {e}"
             print(f"[SCN] restart with {body[:80]!r}: {status}", flush=True)
@@ -823,6 +875,8 @@ def print_config(cfg: Config):
           f"{'  (this machine only)' if local else '  (served to the network)'}")
     print(f"[CFG] 3D view   http://localhost:{cfg.http_port}/viewer/  "
           f"(Trick variable server {viewer_bridge.TRICK_HOST}:{viewer_bridge.TRICK_PORT})")
+    print(f"[CFG] Monte Carlo http://localhost:{cfg.http_port}/montecarlo/  (past runs; "
+          "during a run use tools/mc_dashboard.py)")
     print(f"[CFG] telemetry UDP :{cfg.tlm_port}  (TO_LAB downlink)")
     print(f"[CFG] commands  UDP {cfg.ci_host}:{cfg.ci_port}  (CI_LAB uplink)")
     print(f"[CFG] TO_LAB -> {dest}  ({how})"

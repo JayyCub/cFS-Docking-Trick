@@ -43,6 +43,35 @@
   .nav a[aria-current="page"] { color: var(--text); border-color: var(--edge); }
   #f_link { float: right; text-transform: none; letter-spacing: 0; }
   #fsw.stale table { opacity: 0.5; }
+  #arm, #truth-btn, #hc p { display: none; }
+  /* inside the console page (?embed=1) */
+  .embed .nav, .embed #fsw, .embed #help, .embed #gnc { display: none; }
+  .embed #top { top: 6px; flex-wrap: wrap; justify-content: center; white-space: normal; width: max-content;
+    max-width: calc(100% - 30px); gap: 4px 10px; padding: 4px 8px; }
+  .embed #truth { display: none; top: 44px; left: 6px; max-height: calc(100% - 140px); overflow: auto; }
+  .embed.show-truth #truth { display: block; }
+  .embed #truth-btn { display: inline-block; padding: 0 8px; }
+  .embed #cams { left: 6px; transform: none; bottom: 6px; flex-wrap: wrap; max-width: calc(100% - 250px); padding: 4px; gap: 4px; }
+  .embed #hc { right: 6px; bottom: 6px; width: auto; max-width: 230px; padding: 4px; }
+  .embed #hc h3, .embed #hc table, .embed #hc p { display: none; }
+  .embed #arm { display: block; width: 100%; }
+  .embed.armed #hc { border-color: var(--warn); }
+  .embed.armed #hc table { display: table; }
+  .embed.armed #hc p { display: block; margin: 4px 0; color: var(--warn); }
+  .embed.armed #arm { border-color: var(--warn); color: var(--warn); }
+  .embed.armed::after { content: ""; position: fixed; inset: 0; border: 2px solid var(--warn); pointer-events: none; }
+  @media (max-width: 520px) {
+    .embed #cams { max-width: calc(100% - 22px); bottom: 46px; }
+    .embed #cams button { font-size: 0; min-width: 30px; }
+    .embed #cams button::first-letter { font-size: 12px; }
+  }
+  @media (max-width: 720px) {
+    body:not(.embed):not(.replay) #top { flex-wrap: wrap; justify-content: center; white-space: normal; width: max-content;
+      max-width: calc(100vw - 30px); gap: 4px 10px; }
+    body:not(.embed):not(.replay) #truth, body:not(.embed):not(.replay) #fsw { top: 100px; width: calc(50vw - 30px); }
+    body:not(.embed):not(.replay) #help, body:not(.embed):not(.replay) #hc { display: none; }
+    body:not(.embed):not(.replay) #cams { width: max-content; max-width: calc(100vw - 30px); flex-wrap: wrap; justify-content: center; }
+  }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 </style>
 <script type="importmap">
@@ -52,12 +81,13 @@
 <body>
 <div id="reticle"></div>
 <div id="top" class="panel">
-  <nav class="nav"><a href="/">Console</a><a href="/viewer/" aria-current="page">3D View</a></nav>
+  <nav class="nav"><a href="/">Fly</a><a href="/viewer/" aria-current="page">3D view</a><a href="/montecarlo/">Monte Carlo</a></nav>
   <span>sim <b id="simt">—</b></span>
-  <span>GNC <b id="phase" class="pill">—</b></span>
+  <span id="gnc">GNC <b id="phase" class="pill">—</b></span>
   <span>dock <b id="mech" class="pill">—</b></span>
   <span>link <b id="link" class="pill">—</b></span>
   <span id="sunlit" class="pill">—</span>
+  <button id="truth-btn" type="button" aria-pressed="false">truth</button>
 </div>
 
 <div id="truth" class="panel">
@@ -101,6 +131,8 @@
   cameras <kbd>1</kbd>–<kbd>5</kbd>, debug geometry <kbd>G</kbd>
 </div>
 <div id="hc" class="panel">
+  <button id="arm" type="button" aria-pressed="false">Take hand controls</button>
+  <p>Keys fly Dragon: WASD/RF, arrows, Q/E. Command keys are off.</p>
   <h3>Sticks</h3>
   <table>
     <tr><td>THC x / y / z</td><td id="hc_t">0 / 0 / 0</td></tr>

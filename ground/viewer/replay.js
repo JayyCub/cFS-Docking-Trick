@@ -119,8 +119,9 @@ const CSS = `
   #replay input { flex: 1; min-width: 120px; accent-color: var(--truth); height: 24px; margin: 0; }
   #replay output { min-width: 11ch; text-align: right; }
   #replay p { margin: 4px 0 0; }
-  #replay-run { color: var(--dim); }
-  .replay #cams { bottom: 112px; width: max-content; max-width: calc(100vw - 40px); display: flex; flex-wrap: wrap;
+  #replay-run, #replay-credit { color: var(--dim); }
+  #replay #replay-credit { font-size: 10px; }
+  .replay #cams { bottom: 130px; width: max-content; max-width: calc(100vw - 40px); display: flex; flex-wrap: wrap;
     justify-content: center; }
   #replay-data { display: none; }
   @media (max-width: 760px) {
@@ -128,7 +129,7 @@ const CSS = `
     #replay button, .replay #cams button, #replay-data { min-height: 36px; min-width: 40px; }
     #replay input { order: -1; flex-basis: 100%; height: 32px; }
     #replay output { flex: 1; text-align: left; }
-    .replay #cams { bottom: 160px; padding: 4px; gap: 4px; width: calc(100vw - 22px); }
+    .replay #cams { bottom: 190px; padding: 4px; gap: 4px; width: calc(100vw - 22px); }
   }
   @media (max-width: 760px), (max-height: 500px) {
     #replay-data { display: inline-block; }
@@ -137,7 +138,7 @@ const CSS = `
   }
   @media (max-height: 500px) {
     #replay-run { display: none; }
-    .replay #cams { bottom: 84px; }
+    .replay #cams { bottom: 102px; }
     .replay #truth { top: 52px; max-height: calc(100vh - 190px); overflow: auto; z-index: 1; }
   }
 `;
@@ -165,7 +166,8 @@ function buildControls(run) {
   const status = element('p', { id: 'replay-status' });
   const bar = element('div', { id: 'replay', class: 'panel', role: 'group', 'aria-label': 'Replay controls' },
     element('div', { class: 'row' }, play, scrub, time, ...speeds, data), status,
-    element('p', { id: 'replay-run' }, summaryLine(run)));
+    element('p', { id: 'replay-run' }, summaryLine(run)),
+    element('p', { id: 'replay-credit' }, 'ISS model: NASA. Not affiliated with or endorsed by NASA or SpaceX.'));
   document.body.append(bar);
   data.addEventListener('click', () => {
     data.setAttribute('aria-pressed', String(document.body.classList.toggle('show-data')));

@@ -5,6 +5,8 @@
 import { LC, FLAGS, BAD_FLAGS, LAYOUT, PHASE_SEV, PLAIN } from './layout.js';
 import { SPARK_SAMPLES, samples, changes, clock, nowS, pushSample, setSimTime } from './history.js';
 import { makeChartView } from './charts.js';
+import { initView3d } from './view3d.js';
+import { initScenario } from './scenario.js';
 import { setText, summarize, fmtDur, fmtSgn, esc } from './util.js';
 import { DEFS, LIMITS as L, envelopeLimit, coneAllowedLateral, CLOSING_BAR_MAX } from './defs.js';
 
@@ -89,6 +91,8 @@ LAYOUT.forEach(section => {
   }
   document.getElementById('tiles').appendChild(sec);
 });
+initView3d(document.getElementById('tiles'), document.getElementById('v3-toggle'));
+const scenario = initScenario();
 
 function ensureApTiles(fdir) {
   if (apRows.row || !fdir.length) return;
@@ -204,7 +208,12 @@ const gncState = {};
 
 evtSource.addEventListener('gnc', e => {
   const msg = JSON.parse(e.data);
+  const restarting = gncState.restart?.name;
   Object.assign(gncState, msg);
+  if (gncState.restart?.name !== restarting) {
+    if (!gncState.restart) newFlight();
+    scenario.setRestart(gncState.restart);
+  }
   const isState = msg.range_m !== undefined && !!msg.last_rx;
   if (isState) {
     if (setSimTime(msg.sim_time)) simRate.length = 0;
@@ -229,6 +238,15 @@ evtSource.addEventListener('evs', e => {
 evtSource.onopen = () => { sseUp = true; updateLinkBadge(); };
 evtSource.onerror = () => { sseUp = false; updateLinkBadge(); };
 setInterval(updateLinkBadge, 1000);
+
+// A scenario restart finished: drop what belongs to the flight before it.
+// (History and charts clear themselves when sim time goes back.)
+function newFlight() {
+  lastPhase = null;
+  phaseHistory.length = 0;
+  document.getElementById('phase-history').innerHTML = '';
+  simRate.length = 0;
+}
 
 // ---------------------------------------------------------------------------
 // GNC update
@@ -567,8 +585,9 @@ DEFS.commands.forEach(c => {
 document.getElementById('log-clear-btn').addEventListener('click', clearLog);
 document.getElementById('log-mode-btn').addEventListener('click', cycleLogMode);
 
-// Keyboard shortcuts
-document.addEventListener('keydown', e => {
+// Keyboard shortcuts. The framed 3D view hands its letter keys here too, until
+// its hand controllers are taken (ground/viewer/keys.js).
+function onShortcut(e) {
   if (e.key === 'Escape') { if (!detail) deselect(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tile[data-tip]')) {
     e.preventDefault();
@@ -578,9 +597,13 @@ document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   // Leave browser shortcuts alone: Cmd+A must not ABORT, Cmd+R must not RESET.
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // one press, one command: a held key's auto-repeat sends nothing more
+  if (e.repeat) return;
   const mnemonic = KEYMAP[e.key.toLowerCase()];
   if (mnemonic) sendCmd(mnemonic);
-});
+}
+document.addEventListener('keydown', onShortcut);
+window.consoleShortcut = onShortcut;
 
 // ---------------------------------------------------------------------------
 // Box selection: first click highlights and shows the tooltip, second expands
@@ -756,13 +779,14 @@ function updateLinkBadge() {
   const age = tlmSeenAt === null ? null : (performance.now() - tlmSeenAt) / 1000;
   let text, cls;
   if (!sseUp)                 [text, cls] = ['○ NO SERVER', 'bad'];
+  else if (gncState.restart)  [text, cls] = ['◌ RESTARTING', 'wait'];
   else if (age === null)      [text, cls] = ['○ NO TLM', 'wait'];
   else if (age > TLM_STALE_S) [text, cls] = [`◐ STALE ${fmtDur(age)}`, 'wait'];
   else                        [text, cls] = ['● LIVE', 'live'];
   const el = document.getElementById('conn-badge');
   setText(el, text);
   el.className = cls;
-  document.body.classList.toggle('stale', cls !== 'live' && age !== null);
+  document.body.classList.toggle('stale', !!gncState.restart || (cls !== 'live' && age !== null));
 }
 
 // ---------------------------------------------------------------------------

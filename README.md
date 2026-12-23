@@ -108,7 +108,7 @@ cd cFS-Docking-Trick
 ./run.sh            # cFS (Docker) + Trick/JEOD sim + console + viewer
 ```
 
-`run.sh` builds cFS and the sim if needed (the first JEOD build takes about 15 minutes), starts everything in order, waits for lock-step and a valid navigation solution, and opens the console (http://localhost:8080) and the viewer (http://localhost:8080/viewer/). Then:
+`run.sh` builds cFS and the sim if needed (the first JEOD build takes about 15 minutes), starts everything in order, waits for lock-step and a valid navigation solution, and opens the console (http://localhost:8080), which shows the 3D view (also on its own page, http://localhost:8080/viewer/). Then:
 
 1. **Press GO** on the console (key `G`). GNC corrects onto the axis, approaches, stops at the 20 m and 3 m hold points (GO at each) and docks. Watch the capture ring take the load, the latches close and the ring retract.
 2. **Take the sticks** at any point: WASD/RF and the arrow keys in the viewer put GNC in MANUAL; GO hands control back.
