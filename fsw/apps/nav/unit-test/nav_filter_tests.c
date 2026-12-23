@@ -1155,9 +1155,9 @@ static void Test_NAV_Step_MalformedLidarPoseQuaternionIsDiscarded(void)
     UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_ATT_VALID);
 }
 
-/* README "Interfaces": non-finite relative GPS is ignored */
+/* README "Interfaces": a non-finite relative GPS position is discarded and reported, like every other sensor */
 /* Verifies: FSW-NAV-007 */
-static void Test_NAV_Step_NonFiniteGpsPositionIsIgnored(void)
+static void Test_NAV_Step_NonFiniteGpsPositionIsRejected(void)
 {
     uint32 k = Run(0, SETTLE);
 
@@ -1167,9 +1167,7 @@ static void Test_NAV_Step_NonFiniteGpsPositionIsIgnored(void)
     NAV_Step(&St, &Cfg, &In, &Out);
     UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_GPS_USED | NAV_STATUS_RPS_USED);
     UtAssert_BOOL_TRUE(NAV_UT_OutputFinite(&Out));
-    /* QUESTION (not a failure): a NaN GPS position is dropped without NAV_EVT_SENSOR_REJECT, unlike the
-    ** other sensors, so the app never reports it; the test pins the present behaviour. */
-    UtAssert_BITMASK_UNSET(Out.Events, NAV_EVT_SENSOR_REJECT);
+    UtAssert_BITMASK_SET(Out.Events, NAV_EVT_SENSOR_REJECT);
 }
 
 /* README "Interfaces": no non-finite value reaches the output, whatever the frame holds */
@@ -1202,6 +1200,9 @@ static void Test_NAV_Step_NonFiniteFilterStateIsResetAndReinitialised(void)
 
     St.Filter.X[1] = NAN;
     k              = Run(k, 1);
+    /* the NaN innovation fails the chi-square gate: the LIDAR fix is rejected, never applied */
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_RPS_REJECTED);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_RPS_USED);
     UtAssert_BITMASK_SET(Out.Events, NAV_EVT_FILTER_REINIT);
     UtAssert_BOOL_TRUE(NAV_UT_OutputFinite(&Out));
     UtAssert_BOOL_FALSE(St.Filter.Initialized);
@@ -1311,7 +1312,7 @@ void UtTest_Setup(void)
     ADD(Test_NAV_Step_MalformedLidarReadingIsDiscarded);
     ADD(Test_NAV_Step_MalformedIssBroadcastIsDiscarded);
     ADD(Test_NAV_Step_MalformedLidarPoseQuaternionIsDiscarded);
-    ADD(Test_NAV_Step_NonFiniteGpsPositionIsIgnored);
+    ADD(Test_NAV_Step_NonFiniteGpsPositionIsRejected);
     ADD(Test_NAV_Step_AllNonFiniteFrameGivesFiniteOutputAndRecovers);
     ADD(Test_NAV_Step_NonFiniteFilterStateIsResetAndReinitialised);
     ADD(Test_NAV_Step_NonFiniteCovarianceFailsGateAndIsReset);

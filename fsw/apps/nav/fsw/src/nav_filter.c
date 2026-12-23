@@ -337,6 +337,11 @@ static bool KalmanUpdate3(int n, double *x, double *P, const double y[3], const 
     for (i = 0; i < 3; i++)
         for (j = 0; j < 3; j++)
             d2 += y[i] * Si[i * 3 + j] * y[j];
+    if (!isfinite(d2))
+    {
+        *mahal = INFINITY; /* a non-finite innovation never passes the gate */
+        return false;
+    }
     *mahal = sqrt(d2 > 0.0 ? d2 : 0.0);
     if (!(*mahal <= gate))
         return false;
@@ -985,9 +990,12 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         }
     }
 
-    /* --- 4b. Relative GPS, only when the LIDAR gave nothing this cycle --------- */
-    if (!rpsUsedThisCycle && Iss->Lvlh && (In->SensorValid & SIMLINK_SENSOR_GPS) && isfinite(In->GpsPos_I[0]) &&
-        isfinite(In->GpsPos_I[1]) && isfinite(In->GpsPos_I[2]))
+    /* --- 4b. Relative GPS, only when no LIDAR fix was used this cycle -------- */
+    const bool gps   = (In->SensorValid & SIMLINK_SENSOR_GPS) != 0;
+    const bool gpsOk = gps && isfinite(In->GpsPos_I[0]) && isfinite(In->GpsPos_I[1]) && isfinite(In->GpsPos_I[2]);
+    if (gps && !gpsOk)
+        Out->Events |= NAV_EVT_SENSOR_REJECT; /* malformed, like every other sensor */
+    if (!rpsUsedThisCycle && Iss->Lvlh && gpsOk)
     {
         double dr_I[3], z[3], Rm[9], y[3], mahal = 0.0;
         float  dr_If[3], dr_Lf[3], q_L_I[4];
