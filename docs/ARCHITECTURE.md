@@ -754,11 +754,11 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 
 ```bash
 tools/monte_carlo.sh 1 20                                      # seeds 1..20, ~2 minutes each
-MC_BASELINE=run_logs/mc_<stamp>/results.jsonl tools/monte_carlo.sh 1 20   # and compare with a baseline
+MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20   # and compare with the baseline
 python3 tools/mc_compare.py <baseline.jsonl> <candidate.jsonl>    # or compare two runs afterwards
 ```
 
-The Monte Carlo builds the sim and cFS once and flies every case on that build. **Regression gate.** Because closed-loop runs are not bit-for-bit repeatable (§3.4), a change to flight software is judged against a baseline run of the same seeds: `tools/mc_compare.py` fails if any case loses docking, aborts or reports a link, lock-step or summary error, and flags any metric whose mean moved by more than one baseline standard deviation or whose spread more than doubled.
+The Monte Carlo builds the sim and cFS once and flies every case on that build. **Regression gate.** Because closed-loop runs are not bit-for-bit repeatable (§3.4), a change to flight software is judged against a baseline run of the same seeds (`tests/mc_baseline/seeds_1_20.jsonl`, the results in the table above): `tools/mc_compare.py` fails if any case loses docking, aborts or reports a link, lock-step or summary error, and flags any metric whose mean moved by more than one baseline standard deviation or whose spread more than doubled.
 
 This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_filter_sim.c`) of the Unity era. Both carried their own simplified world in the old frames; the Trick/JEOD world is now the only truth model.
 
@@ -892,7 +892,7 @@ cFS-Docking-Trick/
 │   ├── sim_set.py                set / read sim variables live (fault injection)
 │   ├── trk.py                    Trick recording reader
 │   └── fdr_decode.py             flight data recorder → CSV
-├── tests/                        ground/ and tools/ unit tests (python3 -m unittest)
+├── tests/                        ground/ and tools/ unit tests (python3 -m unittest); mc_baseline/, the Monte Carlo baseline
 └── .github/workflows/            CI and CodeQL
 ```
 

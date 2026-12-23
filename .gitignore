@@ -1,5 +1,6 @@
 # Local tool state
-.claude/
+.claude/*
+!.claude/agents/
 .playwright-mcp/
 .vscode/
 .DS_Store

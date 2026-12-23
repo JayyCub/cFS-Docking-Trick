@@ -387,7 +387,7 @@ The feedforward in `GNC_APP_ComputeControl()` and the passive-safety drift predi
 
 ### Run the docking Monte Carlo
 
-`tools/monte_carlo.sh <first> <last>` flies the real cFS against the Trick/JEOD world once per seed, with `RPOD_SEED` dispersing the start pose, mass properties, orbit geometry and hardware errors (`Modified_data/dispersions.py`). Each case gets a JSON verdict in `run_logs/mc_<stamp>/results.jsonl` and a summary at the end. Run it after any GNC, NAV or RCS change, with `MC_BASELINE=<a previous results.jsonl>` so `tools/mc_compare.py` judges the new run against the old one: closed-loop runs vary a little from run to run, so the gate compares means and spreads, not individual cases. Trade studies: change a table value in cFS (or a sim parameter in `Modified_data/`), rebuild, and rerun the same seeds.
+`tools/monte_carlo.sh <first> <last>` flies the real cFS against the Trick/JEOD world once per seed, with `RPOD_SEED` dispersing the start pose, mass properties, orbit geometry and hardware errors (`Modified_data/dispersions.py`). Each case gets a JSON verdict in `run_logs/mc_<stamp>/results.jsonl` and a summary at the end. Run it after any GNC, NAV or RCS change, with `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl` (the committed baseline) so `tools/mc_compare.py` judges the new run against the old one: closed-loop runs vary a little from run to run, so the gate compares means and spreads, not individual cases. Trade studies: change a table value in cFS (or a sim parameter in `Modified_data/`), rebuild, and rerun the same seeds.
 
 The current results are in [ARCHITECTURE.md §13.4](ARCHITECTURE.md#134-monte-carlo-toolsmonte_carlosh).
 
@@ -470,5 +470,5 @@ cd sim/SIM_rpod && ./S_main_*.exe RUN_nominal/input.py   # or ./run.sh for every
 # Checks after a flight-software change
 python3 tools/simlink_smoke.py && python3 tools/table_integrity_check.py   # against a running cFS
 python3 -m unittest discover -s tests/ground
-MC_BASELINE=run_logs/mc_<stamp>/results.jsonl tools/monte_carlo.sh 1 20
+MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20
 ```

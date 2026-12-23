@@ -46,7 +46,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 
 - `tools/table_integrity_check.py`: MM corrupts a live table, and the check expects CS to detect it and LC to raise it.
 - `tools/mm.py` (memory lookup, peek, dump, poke), `tools/fm.py` (directory listings, file info) and `tools/cfdp_get.py` (CFDP class 1 file downlink with size and checksum verification), on a shared link (`ground/cfs_link.py`) and CFDP receiver (`ground/cfdp.py`).
-- `tools/mc_compare.py`: a Monte Carlo regression gate against a baseline run (`MC_BASELINE=`). The Monte Carlo builds both sides once and counts every seed.
+- `tools/mc_compare.py`: a Monte Carlo regression gate against a baseline run (`MC_BASELINE=`), with the current baseline committed as `tests/mc_baseline/seeds_1_20.jsonl`. The Monte Carlo builds both sides once and counts every seed.
 - SimLink smoke test step 14: HOLD after an abort stays inhibited until GO.
 - `tools/check_consistency.py` (sim vs flight-software vehicle model), `tools/lint_sim.sh` (strict warnings for the sim models), `tools/check_docs_links.py` (Markdown links).
 - Ground unit tests (`tests/ground`, `tests/tools`): golden command bytes, decoder round trips, flight/ground parity.
