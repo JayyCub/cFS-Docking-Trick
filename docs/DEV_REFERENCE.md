@@ -71,7 +71,9 @@ RpodTruth     → TRUTH (viewer, logs only)
 | File | What it does | Edit when |
 |------|-------------|-----------|
 | `ground/mission_db.py` | The mission database: MIDs, packet formats, command dictionary, phase and event names, limits | Any telemetry or command change (then run the parity tests) |
-| `ground/console_server.py`, `ground/web/console/` | The console: telemetry receive and decode, server-sent events, page and tiles (`layout.js`) | Adding a display |
+| `ground/console_server.py`, `ground/web/console/` | The console: telemetry receive and decode, server-sent events, page and tiles (`layout.js`); the 3D box (`view3d.js`), the scenario window (`scenario.js`), and the routes for the viewer and `/montecarlo/` | Adding a display or a route |
+| `ground/viewer/keys.js` | What a key does in the viewer, alone and inside the console | Changing hand-controller keys or console shortcuts (keep [OPERATIONS.md](OPERATIONS.md#the-console-page) true) |
+| `tools/mc_dashboard.py`, `ground/web/montecarlo/` | The Monte Carlo dashboard, alone on 8090 and under the console's `/montecarlo/`: keep the page's URLs relative | Changing what a run shows |
 | `tests/ground/test_fsw_parity.py` | Checks `mission_db.py` against the flight-software headers and tables | When a check fails, fix whichever side is wrong |
 
 After editing anything under `sim/`, run `sim/build.sh` (it cleans by itself when a header changed). Input-file changes need no rebuild.

@@ -47,6 +47,10 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 
 ### Ground
 
+- **One console page to fly from.** The 3D view sits among the boxes (sizeable, movable, removable), a scenario can be chosen and restarted there with a confirmation, and past Monte Carlo runs are at `/montecarlo/`. Every page has the same Fly / 3D view / Monte Carlo links. `tools/mc_dashboard.py` works as before and is still what to use during a Monte Carlo.
+  - In the console's 3D view the hand controllers must be taken with a button; until then `G`, `H`, `A` and the other shortcuts still command. `Esc` or losing focus releases them and centres the sticks.
+  - While a scenario restart is under way the console says so instead of showing the old flight's values as live.
+  - A held shortcut key now sends its command once, and the server forbids other sites to frame its pages.
 - **One mission database** (`ground/mission_db.py`) for MIDs, packet formats, the command dictionary, events and limits, checked against the flight-software headers and tables by parity tests.
 - **Console rebuilt** (`ground/console_server.py`, `ground/web/console/`). Every command is verified from the target app's counters and events. New panels for thrusters, SimLink, SC, HS and DS. Charts run on simulation time. Limits come from the flight software's own values. There is a `--demo` mode that pushes real packets through the real decoders.
 - **Console server:** local-only by default, and commands are accepted only from its own pages. One server-sent-events fan-out feeds both the console and the viewer.
