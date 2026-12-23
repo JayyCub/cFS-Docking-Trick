@@ -12,3 +12,8 @@ target_include_directories(rcs PUBLIC fsw/inc fsw/src ${sim_io_MISSION_DIR}/fsw/
 target_link_libraries(rcs m)
 
 add_cfe_tables(rcs fsw/tables/rcs_thr_tbl.c)
+
+# Unit tests (UT-Assert coverage tests, built only with -DENABLE_UNIT_TESTS=TRUE)
+if(ENABLE_UNIT_TESTS)
+  add_subdirectory(unit-test)
+endif()
