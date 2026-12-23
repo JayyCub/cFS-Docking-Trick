@@ -32,6 +32,7 @@ def sample_values(pkt):
     return vals
 
 
+# Verifies: GND-001 (telemetry decode round trips)
 class RoundTrip(unittest.TestCase):
 
     def test_every_packet(self):

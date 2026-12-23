@@ -205,6 +205,7 @@ def main():
     print("check_consistency: sim (sim/SIM_rpod) vs flight software (fsw/apps)\n")
     print("MUST MATCH")
 
+    # Verifies: SIM-005 (consistency: sim vs FSW must-match items; deliberate differences reported)
     # ---- thrusters ------------------------------------------------------------------
     draco = ns["DRACO"]
     fsw_thr = rcs_thrusters(rcs_c)

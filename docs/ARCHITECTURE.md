@@ -319,8 +319,8 @@ Port-to-port position and rate in the ISS port frame, attitude error to the dock
 
 | Sensor | Model (truth → reading) | Error model | Limits |
 |---|---|---|---|
-| **Gyro** | Structural angular velocity relative to **inertial** space + bias + noise. Holding still in LVLH reads orbit rate | 1e-5 rad/s per sample; bias ~0.3–0.4 °/h | none |
-| **Accelerometer** | Non-gravitational acceleration **at the IMU** (0.5 m from the CoM, so ω×(ω×r) and α×r show up), integrated over the cycle + bias·dt + noise | 1e-5 m/s per cycle; bias 2–3 µg | gravity is not sensed; after hard mate it senses the stack |
+| **Gyro** | Structural angular velocity relative to **inertial** space + bias + noise. Holding still in LVLH reads orbit rate | 1e-5 rad/s per sample; bias 0.2–0.4 °/h per axis | none |
+| **Accelerometer** | Non-gravitational acceleration **at the IMU** (0.5 m from the CoM, so ω×(ω×r) and α×r show up), integrated over the cycle + bias·dt + noise | 1e-5 m/s per cycle; bias 1.5–3 µg per axis | gravity is not sensed; after hard mate it senses the stack |
 | **Star tracker** | Inertial attitude q_I_B × a small rotation, from the first unblinded of two heads | 5e-5 rad across the boresight, 4e-4 rad about it | a head is blind with the Sun within 26° or the Earth's limb within 20° of its boresight |
 | **LIDAR range/bearing** | Sensor → ISS port reflector, from both bodies' JEOD states → range, az, el + noise | 5 mm + 0.1 % of range; 0.5 mrad | 0.3–250 m, 35° half-angle |
 | **LIDAR pose** | ISS port axes in the sensor frame × a small rotation | 3e-3 rad | inside 30 m |
@@ -432,7 +432,7 @@ flowchart TB
 
 **Outputs, in the docking frame D.** Chaser-port position, **port point velocity** (v + ω×r, which matters because the port is 3.9 m from the CoM), range, closing speed, lateral offset, and the **quaternion attitude error** to the docking attitude. Also the measured Δv, σ's, consecutive LIDAR rejections, and the docking-frame quaternion so GNC can rotate its commands.
 
-**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): 1–3 cm on every axis over the whole approach; attitude error matches truth to within 0.05°.
+**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within 0.4 cm on every axis inside 2 m, growing with range to 6.4 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1°, the worst during filter start-up. `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
 
 ### 9.5 `gnc_app`: guidance, navigation-use and control
 
@@ -662,12 +662,12 @@ Every custom table has a load-time **validator**. An image that fails it (a non-
 
 ## 13. Testing
 
-Testing happens in layers, from fast and narrow to slow and complete:
+Every check below verifies requirements in [REQUIREMENTS.md](REQUIREMENTS.md). Each carries a `Verifies:` tag, and [VERIFICATION_MATRIX.md](VERIFICATION_MATRIX.md) is built from those tags. [VV_REPORT.md](VV_REPORT.md) weighs the evidence. Testing happens in layers, from fast and narrow to slow and complete:
 
 ```mermaid
 flowchart BT
     L0["⓪ World-model checks<br/>dynamics vs closed form, momentum, sensor statistics"]
-    L1["① Compile gates<br/>-std=c99 -pedantic -Wall -Werror · _Static_assert layouts<br/>sim compiles the cFS ICD header itself"]
+    L1["① Compile gates and unit tests<br/>-std=c99 -pedantic -Wall -Werror · _Static_assert layouts<br/>sim compiles the cFS ICD header itself<br/>UT-Assert tests of every mission app"]
     L2["② SimLink smoke test + table integrity<br/>real cFS (all apps, LC/SC/CS/MM) + Python world stand-in, 14 steps, ~4 min"]
     L3["③ Closed loop<br/>real cFS + full Trick/JEOD world + stand-in operator, ~1 min per docking"]
     L4["④ Monte Carlo<br/>closed loop × N dispersed seeds, JSON verdict per case,<br/>compared statistically against a baseline"]
@@ -689,8 +689,10 @@ Runs `RUN_checks`, the Trick/JEOD world for 10 minutes with no flight software a
 
 The momentum check earned its keep: it showed that giving the ring a coarser gravity field than Dragon (a speed shortcut) put a spurious ~5e-3 N·m torque on the vehicle, so every body now uses the same field.
 
-### 13.1 Compile gates and static analysis
+### 13.1 Compile gates, static analysis and unit tests
 The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the build. Every interface struct has size asserts, and the Trick sim compiles the cFS SimLink header (the v6 GPS and ISS blocks also have offset asserts), so a mismatched layout can't build on either side. Mission tables that copy fields by offset (HK, MD, LC) are checked with `CompileTimeAssert`s on the structures they name. cppcheck and CodeQL run over the mission apps and tables in CI.
+
+Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 381 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
 Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v6: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
@@ -723,7 +725,7 @@ python3 tools/table_integrity_check.py                                      # CS
 ### 13.3 Closed loop: `tools/closed_loop.sh`
 Starts cFS in Docker and the full Trick/JEOD sim, with `tools/auto_go.py` standing in for the operator (GO once NAV is valid and at each hold point). The sim runs as fast as cFS answers, so a docking from 25 m (approach, two holds, contact, soft capture, retraction, hard mate) takes one to two minutes. Logs land in `run_logs/closed_loop_<stamp>_{cfs,sim,auto_go}.log` and the truth recording in `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (read it with `tools/trk.py`). `tools/run_summary.py` turns a run into a JSON verdict: docked or not, contact conditions, capture and mate times, mate alignment, propellant, aborts.
 
-Nominal result: contact at 0.100 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. NAV's docking-port estimate stays within 1–3 cm of truth for the whole approach.
+Nominal result: contact at 0.080 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. NAV's docking-port estimate stays within a few centimetres of truth at 25 m and a few millimetres at contact.
 
 ### 13.4 Monte Carlo: `tools/monte_carlo.sh`
 The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/dispersions.py`:
@@ -743,14 +745,15 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 | Metric | Result |
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
-| Closing speed at contact | 0.100 m/s mean (0.099–0.101) |
-| Lateral miss at contact | 1.1 cm mean, 2.2 cm worst |
-| Misalignment at contact | 0.57° mean, 0.78° worst |
+| Closing speed at contact | 0.080 m/s mean (0.079–0.081; IDSS band 0.05–0.10) |
+| Lateral miss at contact | 1.0 cm mean, 2.1 cm worst |
+| Misalignment at contact | 0.61° mean, 0.83° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.2 mm lateral and 0.53° worst |
-| Propellant, 25 m to contact | 18.8 kg mean, 21.1 kg worst |
+| Hard-mate alignment | 0.13 mm lateral and 0.30° worst |
+| Propellant, 25 m to contact | 18.6 kg mean, 20.8 kg worst |
 | Lock-step and link | no timeouts, no corrupt or rejected frames (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
-| Against the previous baseline | every metric's mean within 0.45 baseline sd, spread within 0.6–1.03× (`tools/mc_compare.py`) |
+| Against the previous baseline | contact speed moved 0.100 → 0.080 m/s as intended (`MinCloseSpeed`); every other metric's mean within 0.8 baseline sd, spread within 0.68–1.35× (`tools/mc_compare.py`) |
+| IDSS contact conditions | all met in every case (`tools/mc_verify.py`; [VV_REPORT.md §4](VV_REPORT.md#4-mission-results-against-the-idss-contact-conditions)) |
 
 ```bash
 tools/monte_carlo.sh 1 20                                      # seeds 1..20, ~2 minutes each
@@ -767,8 +770,9 @@ This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_
 
 | Job | Runs |
 |---|---|
-| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), shellcheck |
+| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), the verification-matrix check (`tools/trace_matrix.py --check`), shellcheck |
 | `fsw` | The full flight-software build in Ubuntu 22.04, then the SimLink smoke test and the table-integrity check against the real executable |
+| `unit-test` | The flight software built with UT-Assert, and every unit test run: NASA's and the four mission apps' |
 | `static` | cppcheck over the mission apps and tables |
 
 `codeql.yml` runs CodeQL's security-and-quality queries over the same code. Trick and JEOD are not built in CI (they need a native install), so the world-model checks, closed loop and Monte Carlo are run locally.
@@ -837,7 +841,8 @@ cFS-Docking-Trick/
 │   └── cfs-dev.sh                run a command in the flight-software container
 ├── docker/Dockerfile             the flight-software build and runtime image
 ├── docs/                         this guide, OPERATIONS, DEV_REFERENCE, SIMLINK_ICD, RCS geometry,
-│                                 GNC tuning log, img/, history/ (the Unity era)
+│                                 GNC tuning log, REQUIREMENTS, VERIFICATION_MATRIX, VV_REPORT,
+│                                 img/, history/ (the Unity era)
 ├── fsw/                          the flight software
 │   ├── Makefile                  wrapper around the cFE mission build (build/exe/cpu1/core-cpu1)
 │   ├── cfe, osal, psp            NASA cFS framework (submodules)
@@ -885,6 +890,8 @@ cFS-Docking-Trick/
 │   ├── mm.py, fm.py, cfdp_get.py   memory diagnostics, file listings, CFDP file downlink
 │   ├── closed_loop.sh, auto_go.py   unattended cFS + sim run
 │   ├── monte_carlo.sh, run_summary.py, mc_compare.py   Monte Carlo, verdicts, regression gate
+│   ├── mc_verify.py, nav_accuracy.py   mission requirements over a Monte Carlo; NAV against truth
+│   ├── trace_matrix.py           requirements → evidence matrix (docs/VERIFICATION_MATRIX.md)
 │   ├── check_world.py            world-model checks (dynamics, momentum, sensor statistics)
 │   ├── check_consistency.py      flight tables vs the sim's as-built values
 │   ├── check_docs_links.py       Markdown link check

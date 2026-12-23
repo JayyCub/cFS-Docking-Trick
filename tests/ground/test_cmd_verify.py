@@ -17,6 +17,7 @@ class Clock:
         return self.t
 
 
+# Verifies: GND-002 (command verification)
 class Verify(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()

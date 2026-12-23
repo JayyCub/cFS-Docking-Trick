@@ -22,7 +22,7 @@ drawn by `viewer/viewer.js`. Dates are the development dates of each change.
 
 | Parameter | History | Current |
 |---|---|---|
-| `MinCloseSpeed` | Floor raised so the final stretch holds a constant soft-capture speed instead of tapering to zero. | 0.10 m/s |
+| `MinCloseSpeed` | Floor raised so the final stretch holds a constant soft-capture speed instead of tapering to zero. Lowered from 0.10 to 0.08 m/s on 2026-12-22: at 0.10 exactly, 4 of 20 Monte Carlo cases touched at up to 0.101 m/s, over the IDSS 0.05–0.10 m/s limit; at 0.08 all 20 contact at 0.079–0.081, with no other metric moving (`tools/mc_compare.py`). | 0.08 m/s |
 | `MaxCloseSpeed`, `MaxCloseSpeed_Inner` | Outer and inner caps chosen to follow the Dragon docking profile (about 0.3 m/s outside the first hold point, 0.1 m/s inside). | 0.30 / 0.10 m/s |
 | `LatKp`, `MaxLatSpeed` | Reduced from 0.05 / 0.10 to cut the axial coupling of lateral burns. | 0.02 / 0.05 m/s |
 | `LatKp_Approach` | Was 0.006 with a 2 mm/s deadband; a 60-runs-per-point Monte Carlo trade moved it to 0.03 with 1 mm/s once NAV port velocity and the phase-plane attitude loop removed the limit cycle. | 0.03 |

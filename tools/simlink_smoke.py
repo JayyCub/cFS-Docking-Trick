@@ -393,6 +393,8 @@ def main():
     a = ap.parse_args()
     L = Link(a)
 
+    # Verifies: IF-001, FSW-SIO-003, FSW-SIO-004, FSW-NAV-001, FSW-GNC-009, FSW-RCS-004 (smoke: every SIM_STATE answered by one THRUSTER_CMD with its Seq)
+    # Verifies: SAF-001, FSW-GNC-001 (smoke step 1: IDLE after boot, valves closed)
     # 1. IDLE — long enough for NAV to initialise from the LIDAR and its velocity
     #    uncertainty to converge (relative nav VALID), so GO in step 4 can steer
     for _ in range(15):
@@ -402,6 +404,7 @@ def main():
         if c["phase"] != 0 or fired(c):
             L.fail("expected IDLE with all valves closed")
 
+    # Verifies: SAF-006, FSW-RCS-001 (smoke step 2: hand-controller takeover, approach group only)
     # 2. Crew THC +Z (forward)
     for _ in range(3):
         c = L.cycle(thc=(0, 0, 1))
@@ -422,6 +425,7 @@ def main():
         if c["phase"] != 5 or fired(c):
             L.fail("expected MANUAL holding with valves closed (vehicle at rest)")
 
+    # Verifies: FSW-GNC-002 (smoke step 4: GO from MANUAL/IDLE flies CORRECT)
     # 4. GO while drifting in at 5 cm/s -> CORRECT station-keeps axially: braking pulses
     L.truth.set_vel(vz=0.05)
     L.ground(GNC_GO)
@@ -434,6 +438,7 @@ def main():
         if not fired(c):
             L.fail("expected corrective pulses")
 
+    # Verifies: SAF-002, SAF-003, FSW-GNC-014 (smoke step 5: ABORT retreat, then IDLE when passively safe)
     # 5. ABORT -> DEPART (retreat on the brake group), then IDLE when passively safe
     L.tx.sendto(ccsds_cmd(GNC_CMD_MID, GNC_ABORT), (a.host, a.ci_port))
     c = wait_phase(L, 6, 10, pace=0.2)
@@ -447,6 +452,7 @@ def main():
         if c["phase"] != 0 or fired(c):
             L.fail("expected IDLE with valves closed once the retreat was done")
 
+    # Verifies: FSW-SIO-002 (smoke step 6: corrupt frame dropped, not answered)
     # 6. Corrupt frame must be dropped, not answered
     bad = bytearray(sim_state_frame(L.seq + 1, L.seq * CYCLE_DT, Truth()))
     bad[40] ^= 0xFF
@@ -462,6 +468,7 @@ def main():
     L.truth.set_vel(0.0, 0.0, 0.0)
     L.paced(2)
 
+    # Verifies: FSW-FDP-001 (smoke step 7: link loss -> LC AP0 -> RTS 2 ABORT)
     # 7. Link loss while guidance is active -> LC/SC abort
     L.ground(GNC_GO)
     c = L.paced(3)
@@ -476,6 +483,7 @@ def main():
     wait_phase(L, 0, 40)
     L.truth.set_vel(0.0, 0.0, 0.0)
 
+    # Verifies: FSW-FDP-008 (smoke step 8: AP0 fires again only after RTS 4 re-arms it)
     # 8. Re-arm, fly, lose the link again -> aborts again only if AP 0 was re-armed
     L.rearm_fdir()
     L.ground(GNC_GO)
@@ -489,6 +497,7 @@ def main():
     wait_phase(L, 0, 40)
     L.truth.set_vel(0.0, 0.0, 0.0)
 
+    # Verifies: FSW-FDP-002, FSW-GNC-011 (smoke step 9: axial under-delivery -> LC AP1 -> RTS 3 HOLD)
     # 9. Actuator anomaly on approach -> LC AP1 -> RTS 3 HOLD
     L.rearm_fdir()
     L.ground(GNC_GO)
@@ -503,6 +512,7 @@ def main():
             L.fail("expected FDIR HOLD after axial burns stopped delivering")
         L.truth.responds = True
 
+    # Verifies: FSW-FDP-003, SAF-003 (smoke step 10: NAV lost -> LC AP2 -> ABORT, open-loop full retreat)
     # 10. NAV lost on approach -> LC AP 2 -> RTS 2 ABORT. AP 1 fired in step 9 and is
     #     not re-armed (PASSIVE).
     L.ground(GNC_GO)
@@ -520,6 +530,7 @@ def main():
         L.truth.imu_ok = True
         L.truth.set_vel(0.0, 0.0, 0.0)
 
+    # Verifies: FSW-FDP-004, FSW-NAV-005 (smoke step 11: LIDAR jump rejected -> LC AP3 -> RTS 3 HOLD)
     # 11. LIDAR fixes rejected on approach -> LC AP 3 -> RTS 3 HOLD
     L.paced(5)                                  # IMU back: NAV valid again
     L.ground(GNC_GO)
@@ -533,6 +544,7 @@ def main():
             L.fail("expected FDIR HOLD after consecutive LIDAR rejections on approach")
     L.paced(15)                                 # NAV re-initialises and converges
 
+    # Verifies: FSW-FDP-005, FSW-GNC-011 (smoke step 12: envelope overspeed -> LC AP4 -> RTS 3 HOLD)
     # 12. Overspeed on approach -> LC AP 4 -> RTS 3 HOLD (AP 1 and 3 are PASSIVE)
     L.ground(GNC_GO)
     c = approach(L)
@@ -547,6 +559,7 @@ def main():
         L.truth.responds = True
         L.truth.set_vel(0.0, 0.0, 0.0)
 
+    # Verifies: FSW-FDP-006, FSW-GNC-011 (smoke step 13: out of the corridor -> LC AP5 -> ABORT)
     # 13. Out of the corridor close in -> LC AP 5 -> RTS 2 ABORT
     L.rearm_fdir()
     L.truth.pos = [6.0, 0.0, -15.0]             # 6 m off-axis at 15 m: cone radius is 4 m
@@ -558,6 +571,7 @@ def main():
         L.fail("expected FDIR ABORT (DEPART) outside the approach corridor")
     wait_phase(L, 0, 40)
 
+    # Verifies: SAF-004 (smoke step 14: HOLD under the abort latch fires nothing until GO)
     # 14. HOLD while guidance is inhibited (the abort latch from step 13): accepted,
     #     but no thrust until GO — even with the chaser drifting toward the port
     L.truth.set_vel(0.0, 0.0, 0.0)

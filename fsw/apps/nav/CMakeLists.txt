@@ -12,3 +12,8 @@ target_include_directories(nav PUBLIC fsw/inc fsw/src ${sim_io_MISSION_DIR}/fsw/
 target_link_libraries(nav m)
 
 add_cfe_tables(nav fsw/tables/nav_cfg_tbl.c)
+
+# Unit tests (NASA UT-Assert coverage tests), built with `make unit-test`
+if(ENABLE_UNIT_TESTS)
+  add_subdirectory(unit-test)
+endif()
