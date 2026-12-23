@@ -240,7 +240,7 @@ The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SI
 | Field | Default | Units | Role |
 |-------|---------|-------|------|
 | `AxialKp` | 0.02 | 1/s | Target closing speed = Kp × range |
-| `MinCloseSpeed` / `MaxCloseSpeed` / `MaxCloseSpeed_Inner` | 0.10 / 0.30 / 0.10 | m/s | Axial speed floor, outer cap, inner cap |
+| `MinCloseSpeed` / `MaxCloseSpeed` / `MaxCloseSpeed_Inner` | 0.08 / 0.30 / 0.10 | m/s | Axial speed floor, outer cap, inner cap |
 | `VehicleMass` | 12000 | kg | FSW mass model (impulse = m·Δv) |
 | `Inertia_kgm2` | 48000, 48000, 24000 | kg·m² | FSW inertia model per body axis (impulse = I·Δω) |
 | `LatKp` / `LatKp_Approach` | 0.02 / 0.03 | 1/s | Lateral position gains |

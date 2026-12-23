@@ -432,7 +432,7 @@ flowchart TB
 
 **Outputs, in the docking frame D.** Chaser-port position, **port point velocity** (v + ω×r, which matters because the port is 3.9 m from the CoM), range, closing speed, lateral offset, and the **quaternion attitude error** to the docking attitude. Also the measured Δv, σ's, consecutive LIDAR rejections, and the docking-frame quaternion so GNC can rotate its commands.
 
-**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within 0.3 cm on every axis inside 2 m, growing with range to 6.4 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1°, the worst during filter start-up. `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
+**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within 0.4 cm on every axis inside 2 m, growing with range to 6.4 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1°, the worst during filter start-up. `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
 
 ### 9.5 `gnc_app`: guidance, navigation-use and control
 
@@ -725,7 +725,7 @@ python3 tools/table_integrity_check.py                                      # CS
 ### 13.3 Closed loop: `tools/closed_loop.sh`
 Starts cFS in Docker and the full Trick/JEOD sim, with `tools/auto_go.py` standing in for the operator (GO once NAV is valid and at each hold point). The sim runs as fast as cFS answers, so a docking from 25 m (approach, two holds, contact, soft capture, retraction, hard mate) takes one to two minutes. Logs land in `run_logs/closed_loop_<stamp>_{cfs,sim,auto_go}.log` and the truth recording in `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (read it with `tools/trk.py`). `tools/run_summary.py` turns a run into a JSON verdict: docked or not, contact conditions, capture and mate times, mate alignment, propellant, aborts.
 
-Nominal result: contact at 0.100 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. NAV's docking-port estimate stays within a few centimetres of truth at 25 m and a few millimetres at contact.
+Nominal result: contact at 0.080 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. NAV's docking-port estimate stays within a few centimetres of truth at 25 m and a few millimetres at contact.
 
 ### 13.4 Monte Carlo: `tools/monte_carlo.sh`
 The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/dispersions.py`:
@@ -745,14 +745,15 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 | Metric | Result |
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
-| Closing speed at contact | 0.100 m/s mean (0.099–0.101) |
-| Lateral miss at contact | 1.1 cm mean, 2.2 cm worst |
-| Misalignment at contact | 0.57° mean, 0.78° worst |
+| Closing speed at contact | 0.080 m/s mean (0.079–0.081; IDSS band 0.05–0.10) |
+| Lateral miss at contact | 1.0 cm mean, 2.1 cm worst |
+| Misalignment at contact | 0.61° mean, 0.83° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.2 mm lateral and 0.53° worst |
-| Propellant, 25 m to contact | 18.8 kg mean, 21.1 kg worst |
+| Hard-mate alignment | 0.13 mm lateral and 0.30° worst |
+| Propellant, 25 m to contact | 18.6 kg mean, 20.8 kg worst |
 | Lock-step and link | no timeouts, no corrupt or rejected frames (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
-| Against the previous baseline | every metric's mean within 0.45 baseline sd, spread within 0.6–1.03× (`tools/mc_compare.py`) |
+| Against the previous baseline | contact speed moved 0.100 → 0.080 m/s as intended (`MinCloseSpeed`); every other metric's mean within 0.8 baseline sd, spread within 0.68–1.35× (`tools/mc_compare.py`) |
+| IDSS contact conditions | all met in every case (`tools/mc_verify.py`; [VV_REPORT.md §4](VV_REPORT.md#4-mission-results-against-the-idss-contact-conditions)) |
 
 ```bash
 tools/monte_carlo.sh 1 20                                      # seeds 1..20, ~2 minutes each

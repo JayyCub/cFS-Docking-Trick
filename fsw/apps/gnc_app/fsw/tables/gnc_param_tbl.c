@@ -21,10 +21,13 @@
 GNC_ParamTbl_t GNC_ParamTbl =
 {
     /* Axial guidance — the Dragon docking profile: ~0.3 m/s outside the first
-       hold point, ~0.1 m/s inside it, and a constant ~0.1 m/s soft-capture
-       speed for the final stretch instead of tapering toward zero. */
+       hold point, ~0.1 m/s inside it, and a constant soft-capture speed for
+       the final 4 m instead of tapering toward zero. The soft-capture speed
+       sits inside the IDSS contact band (0.05–0.10 m/s, IDD Rev F Table
+       3.3.1.1-2) with room for control noise: at 0.10 exactly, 4 of 20
+       Monte Carlo cases touched at up to 0.101 m/s. */
     .AxialKp         = 0.02f,   /* target closing speed = KP × range            */
-    .MinCloseSpeed   = 0.10f,   /* soft-capture closing speed (m/s)             */
+    .MinCloseSpeed   = 0.08f,   /* soft-capture closing speed (m/s)             */
     .MaxCloseSpeed   = 0.30f,   /* outer cap, before HoldPoint1_m (m/s)          */
     .MaxCloseSpeed_Inner = 0.10f, /* inner cap, after HoldPoint1_m fires (m/s)   */
 
