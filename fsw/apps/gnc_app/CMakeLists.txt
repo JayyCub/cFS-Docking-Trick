@@ -21,3 +21,8 @@ add_cfe_app_dependency(gnc_app lc)
 target_link_libraries(gnc_app m)
 
 add_cfe_tables(gnc_app fsw/tables/gnc_param_tbl.c)
+
+# Unit tests (UT-Assert coverage tests): fsw/apps/gnc_app/unit-test
+if(ENABLE_UNIT_TESTS)
+  add_subdirectory(unit-test)
+endif()
