@@ -225,8 +225,8 @@ void RCS_Allocate(const RCS_ThrTbl_t *Tbl, const float Lin[3], const float Ang[3
 
     for (k = 0; k < 6; k++)
         ynorm += y[k] * y[k];
-    if (ynorm < RCS_ZERO_REQ)
-        return; /* coast */
+    if (!isfinite(ynorm) || ynorm < RCS_ZERO_REQ)
+        return; /* coast; a non-finite request (GNC never sends one) commands nothing */
 
     for (i = 0; i < n; i++)
     {
@@ -312,7 +312,8 @@ int32 RCS_ValidateThrTbl(void *TblPtr)
                           (unsigned long)t->NumThrusters);
         return RCS_TBL_VALIDATE_ERR;
     }
-    if (!(t->Thrust_N > 0.0f) || !(t->MinOnTime_s > 0.0f) || !(t->MaxOnTime_s >= t->MinOnTime_s))
+    if (!(isfinite(t->Thrust_N) && t->Thrust_N > 0.0f) || !(t->MinOnTime_s > 0.0f) ||
+        !(isfinite(t->MaxOnTime_s) && t->MaxOnTime_s >= t->MinOnTime_s))
     {
         CFE_EVS_SendEvent(RCS_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
                           "RCS: table rejected — Thrust %g, MinOnTime %g, MaxOnTime %g", (double)t->Thrust_N,
@@ -322,11 +323,18 @@ int32 RCS_ValidateThrTbl(void *TblPtr)
     for (i = 0; i < t->NumThrusters; i++)
     {
         const float *d = t->Thruster[i].Dir;
+        const float *r = t->Thruster[i].Pos_m;
         float        m = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         if (!t->Thruster[i].Enabled)
             continue;
         enabled++;
-        if (fabsf(m - 1.0f) > 0.01f)
+        if (!(isfinite(r[0]) && isfinite(r[1]) && isfinite(r[2])))
+        {
+            CFE_EVS_SendEvent(RCS_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
+                              "RCS: table rejected — T%02lu position not finite", (unsigned long)i);
+            return RCS_TBL_VALIDATE_ERR;
+        }
+        if (!(fabsf(m - 1.0f) <= 0.01f)) /* also rejects a NaN or infinite direction */
         {
             CFE_EVS_SendEvent(RCS_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
                               "RCS: table rejected — T%02lu direction not unit length (%g)", (unsigned long)i,

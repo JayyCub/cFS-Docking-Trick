@@ -227,20 +227,39 @@ void Test_Validate_EnabledCountLimitedToNumThrusters(void)
     UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
 }
 
-/*
- * KNOWN ISSUE (not fixed here; flight code is out of scope): the unit-vector test is
- * `fabsf(m - 1.0f) > 0.01f`, which is false for NaN, so a NaN direction on an ENABLED thruster is
- * ACCEPTED (rcs_alloc.c, RCS_ValidateThrTbl). Likewise a Thrust_N or MaxOnTime_s of +Inf is accepted,
- * and thruster positions are never checked. The test asserts today's behaviour so the suite flags a change.
- */
-void Test_Validate_KnownIssue_NanDirectionAccepted(void)
+/* README Table: every field of an enabled thruster, and the timing and thrust, must be finite */
+/* Verifies: FSW-RCS-005 */
+void Test_Validate_NonFiniteFieldsRejected(void)
 {
     RCS_UT_Tbl.Thruster[5].Dir[0] = NAN;
-    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), CFE_SUCCESS); /* BUG: should be RCS_TBL_VALIDATE_ERR */
+    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
+
+    RCS_UT_Tbl                      = RCS_UT_FlightTbl;
+    RCS_UT_Tbl.Thruster[5].Dir[2]   = INFINITY;
+    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
+
+    RCS_UT_Tbl                      = RCS_UT_FlightTbl;
+    RCS_UT_Tbl.Thruster[5].Pos_m[1] = NAN;
+    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
 
     RCS_UT_Tbl          = RCS_UT_FlightTbl;
     RCS_UT_Tbl.Thrust_N = INFINITY;
-    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), CFE_SUCCESS); /* BUG: should be rejected */
+    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
+
+    RCS_UT_Tbl             = RCS_UT_FlightTbl;
+    RCS_UT_Tbl.MaxOnTime_s = INFINITY;
+    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_TBL_VAL_ERR_EID), 5);
+}
+
+/* README Table: a disabled thruster's fields are never used, so they are not checked */
+/* Verifies: FSW-RCS-005 */
+void Test_Validate_DisabledThrusterNonFiniteIgnored(void)
+{
+    RCS_UT_Tbl.Thruster[0].Enabled  = 0;
+    RCS_UT_Tbl.Thruster[0].Pos_m[0] = NAN;
+    RCS_UT_Tbl.Thruster[0].Dir[0]   = NAN;
+    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), CFE_SUCCESS);
 }
 
 /* ===================================================== RCS_Allocate */
@@ -546,19 +565,19 @@ void Test_Allocate_InfiniteRequestGivesFiniteOnTimes(void)
                       "Inf request: on-time %u is %g", (unsigned)i, (double)Out.OnTime_s[i]);
 }
 
-/*
- * KNOWN ISSUE (not fixed here): for a non-finite request the on-times are zeroed, but ResidualNorm is
- * computed from the raw request and is therefore NaN/Inf; the app copies it into HK LastResidualNorm.
- * rcs_alloc.c, RCS_Allocate (`Out->ResidualNorm = (float)sqrt(res2)`). GNC does not publish a non-finite
- * request today, but the allocator's contract has no input check. Asserts today's behaviour.
- */
-void Test_Allocate_KnownIssue_NonFiniteRequestResidualNotFinite(void)
+/* Robustness: a non-finite request is a coast - nothing fired, every output zero and finite */
+void Test_Allocate_NonFiniteRequestCoasts(void)
 {
     const float       Nan3[3] = {NAN, 0.0f, 0.0f};
+    const float       Inf3[3] = {0.0f, -INFINITY, 0.0f};
     RCS_AllocResult_t Out;
+    RCS_AllocResult_t Zeros;
 
+    memset(&Zeros, 0, sizeof(Zeros));
     RCS_Allocate(&RCS_UT_Tbl, Nan3, Zero3, &Out);
-    UtAssert_True(!isfinite(Out.ResidualNorm), "BUG: ResidualNorm is %g for a NaN request", (double)Out.ResidualNorm);
+    UtAssert_MemCmp(&Out, &Zeros, sizeof(Out), "NaN request: result all zero");
+    RCS_Allocate(&RCS_UT_Tbl, Zero3, Inf3, &Out);
+    UtAssert_MemCmp(&Out, &Zeros, sizeof(Out), "Inf request: result all zero");
 }
 
 void UtTest_Setup(void)
@@ -579,8 +598,10 @@ void UtTest_Setup(void)
                "Validate_FewerThanSixEnabledRejected");
     UtTest_Add(Test_Validate_EnabledCountLimitedToNumThrusters, RCS_UT_Setup, RCS_UT_Teardown,
                "Validate_EnabledCountLimitedToNumThrusters");
-    UtTest_Add(Test_Validate_KnownIssue_NanDirectionAccepted, RCS_UT_Setup, RCS_UT_Teardown,
-               "Validate_KnownIssue_NanDirectionAccepted");
+    UtTest_Add(Test_Validate_NonFiniteFieldsRejected, RCS_UT_Setup, RCS_UT_Teardown,
+               "Validate_NonFiniteFieldsRejected");
+    UtTest_Add(Test_Validate_DisabledThrusterNonFiniteIgnored, RCS_UT_Setup, RCS_UT_Teardown,
+               "Validate_DisabledThrusterNonFiniteIgnored");
 
     UtTest_Add(Test_Allocate_ZeroDemandGivesAllZero, RCS_UT_Setup, RCS_UT_Teardown, "Allocate_ZeroDemandGivesAllZero");
     UtTest_Add(Test_Allocate_TinyDemandTreatedAsCoast, RCS_UT_Setup, RCS_UT_Teardown,
@@ -612,6 +633,6 @@ void UtTest_Setup(void)
                "Allocate_NanRequestGivesFiniteOnTimes");
     UtTest_Add(Test_Allocate_InfiniteRequestGivesFiniteOnTimes, RCS_UT_Setup, RCS_UT_Teardown,
                "Allocate_InfiniteRequestGivesFiniteOnTimes");
-    UtTest_Add(Test_Allocate_KnownIssue_NonFiniteRequestResidualNotFinite, RCS_UT_Setup, RCS_UT_Teardown,
-               "Allocate_KnownIssue_NonFiniteRequestResidualNotFinite");
+    UtTest_Add(Test_Allocate_NonFiniteRequestCoasts, RCS_UT_Setup, RCS_UT_Teardown,
+               "Allocate_NonFiniteRequestCoasts");
 }
