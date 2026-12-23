@@ -42,7 +42,7 @@ three.js viewer draws the scene.
 | Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20` | ~45 min |
 | Mission requirements over a Monte Carlo | `python3 tools/mc_verify.py run_logs/mc_<stamp>/results.jsonl` | seconds |
 | NAV against truth over a Monte Carlo | `python3 tools/nav_accuracy.py run_logs/mc_<stamp>` | ~1 min |
-| Verification matrix (write / CI check) | `python3 tools/trace_matrix.py` / `--check --allow-gaps` | seconds |
+| Verification matrix (write / CI check) | `python3 tools/trace_matrix.py` / `--check` | seconds |
 | Everything, interactively | `./run.sh` | - |
 
 CI (`.github/workflows/ci.yml`) runs the ground tests on Python 3.10 and 3.12,

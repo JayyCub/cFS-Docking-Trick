@@ -20,6 +20,15 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **NAV:** the quaternion tolerance and the no-gyro rate sigma moved into the table. The quaternion helpers are shared with GNC.
 - **SIM_IO** copies its link configuration at init and releases the table.
 - Public `<app>_eventids.h` headers, ES performance markers around the NAV, GNC and RCS hot paths, the app version in each NOOP event, a README per mission app, and `CompileTimeAssert` layout checks.
+- **Unit tests** (NASA UT-Assert) for all four mission apps, with near-complete line coverage. Defects they found are fixed:
+  - RCS accepted a thruster table with a NaN direction or infinite thrust;
+  - a non-finite request left a NaN residual in RCS housekeeping;
+  - SIM_IO counted the simulation's start-up resends as restarts;
+  - NAV let a non-finite innovation through its chi-square gate;
+  - NAV dropped a malformed GPS reading without reporting it.
+
+  SIM_IO also checks its destination-address conversion.
+- RCS and SIM_IO messages have compile-time size checks.
 - The FDIR tables share `dock_fdir.h` for actionpoint and RTS numbers and command checksums. TO_LAB's OUTPUT_ENABLE checksum now covers the whole packet.
 
 ### Simulation

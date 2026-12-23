@@ -7,6 +7,8 @@
 #           then run: the SimLink lock-step smoke test (14 scenarios, FDIR
 #           included), the table-integrity check (CS + LC + MM), MM memory
 #           reads, an FM listing and a CFDP downlink of the recorder files
+#   unit-test  the flight software's UT-Assert unit tests (NASA's and the
+#           four mission apps')
 #   static  cppcheck on the four mission apps
 #
 # The closed loop and the Monte Carlo need the Trick/JEOD simulation and run
@@ -52,7 +54,7 @@ jobs:
         run: python tools/check_docs_links.py
       - name: Requirements traceability (docs/VERIFICATION_MATRIX.md current, tags name real requirements)
         if: matrix.python == '3.12'
-        run: python tools/trace_matrix.py --check --allow-gaps
+        run: python tools/trace_matrix.py --check
       - name: shellcheck
         if: matrix.python == '3.12'
         run: >
@@ -107,6 +109,31 @@ jobs:
         with:
           name: cfs-log
           path: cfs.log
+          if-no-files-found: ignore
+
+  unit-test:
+    name: Flight software unit tests (UT-Assert)
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+      options: --sysctl fs.mqueue.msg_max=256   # OSAL's queue tests, as the fsw job
+    steps:
+      - name: Toolchain (as docker/Dockerfile)
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev make cmake git python3 ca-certificates
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build with unit tests and run them (fsw/Makefile unit-test)
+        run: make -C fsw -j"$(nproc)" unit-test
+      - name: Test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-log
+          path: fsw/build-ut/native/default_cpu1/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
   static:

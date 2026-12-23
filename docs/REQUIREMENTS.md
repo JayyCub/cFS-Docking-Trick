@@ -63,8 +63,8 @@ moment the guide petals first touch.
 |---|---|---|---|
 | FSW-SIO-001 | `sim_io` shall be the only flight application that exchanges data with the simulation. | Design: hardware boundary | I |
 | FSW-SIO-002 | `sim_io` shall discard, count and never apply a received frame with a bad sync word, version, type, length or CRC. | Design | T |
-| FSW-SIO-003 | `sim_io` shall publish each valid `SIM_STATE` frame on the Software Bus exactly once. | Design | T |
-| FSW-SIO-004 | `sim_io` shall send each `THRUSTER_CMD` to the simulation, echoing the sequence number and simulation time it answers. | ICD | T |
+| FSW-SIO-003 | `sim_io` shall publish each valid `SIM_STATE` frame it receives on the Software Bus once. A frame the simulation resends (same sequence number) shall be published again but counted as neither a gap nor a restart. | Design | T |
+| FSW-SIO-004 | `sim_io` shall send each `THRUSTER_CMD` to the simulation, echoing the sequence number it answers and, when that is the latest frame received, its simulation time; an answer to an older frame shall be counted as stale. | ICD | T |
 | FSW-SIO-005 | `sim_io` housekeeping shall report good frames, bad frames, CRC errors, sequence gaps, restarts and stale answers. | Design | T |
 | FSW-SIO-006 | `sim_io` shall reject a configuration table with a zero port or an empty or unterminated destination host; a destination that does not resolve to an address shall disable commands to the simulation with an error event. | Design | T |
 
@@ -77,7 +77,7 @@ moment the guide petals first touch.
 | FSW-NAV-003 | NAV shall estimate inertial attitude and gyro bias from the gyro, star tracker and LIDAR pose, and shall flag attitude valid only while its 1σ is at most 0.005 rad. | Design | T |
 | FSW-NAV-004 | NAV shall estimate the chaser's position and velocity relative to the ISS in LVLH, with the accelerometer bias, and shall flag relative navigation valid only while position 1σ ≤ 0.5 m and velocity 1σ ≤ 5 mm/s. | Design | T |
 | FSW-NAV-005 | NAV shall reject any fix outside a 6σ chi-square gate, and shall re-initialise a filter after 10 consecutive rejections. | Design | T |
-| FSW-NAV-006 | NAV shall use relative GPS only on cycles without a LIDAR fix. | Design | T |
+| FSW-NAV-006 | NAV shall use relative GPS only on cycles where no LIDAR fix was used (none received, or rejected by the gate). | Design | T |
 | FSW-NAV-007 | NAV shall discard non-finite or malformed sensor readings and shall never publish a non-finite estimate. | Design | T |
 | FSW-NAV-008 | NAV shall output, in the docking frame, the chaser-port position, the port point velocity (v + ω×r), range, closing speed, lateral offset and the attitude error to the docking attitude. | Design | T |
 | FSW-NAV-009 | In the closed loop, while NAV declares relative navigation and attitude valid and before first contact, NAV's docking-port position shall agree with truth to within 1 cm + 0.3 % of range on each docking-frame axis, and its attitude error to within 0.1°. | Design: a relative sensor's error grows with range; MSN-006 needs centimetres at contact | A |
