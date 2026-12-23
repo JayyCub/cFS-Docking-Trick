@@ -117,7 +117,14 @@ cfs_start() {  # cfs_start <log> [nobuild]
     if [ "${2:-}" = nobuild ] || [ "${RPOD_PREBUILT:-0}" = 1 ]; then
         cmd='cd build/exe/cpu1 && exec ./core-cpu1'
     fi
-    native_cfs || docker rm -f "$RPOD_CONTAINER" >/dev/null 2>&1 || true
+    if native_cfs; then
+        # A power cycle, as a new container is. Left to itself cFS finds the
+        # last run's reserved memory and does a processor reset, after which SC
+        # does not run RTS 1 and fault protection stays unarmed.
+        cmd="$cmd --reset PO"
+    else
+        docker rm -f "$RPOD_CONTAINER" >/dev/null 2>&1 || true
+    fi
     "$ROOT/scripts/cfs-dev.sh" bash -c "$cmd" </dev/null >"$1" 2>&1 &
     # shellcheck disable=SC2034  # read by the caller
     CFS_PID=$!

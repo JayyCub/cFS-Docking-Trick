@@ -82,8 +82,10 @@ else
     cfs_start "$CFS_LOG"
 fi
 start=$SECONDS
+BOOT_TIMEOUT=600          # it may be compiling
+[ "${CLOSED_LOOP_SKIP_BUILD:-0}" = 1 ] && BOOT_TIMEOUT=90
 until cfs_ready "$CFS_LOG"; do
-    if [ $((SECONDS - start)) -ge 600 ] || ! kill -0 "$CFS_PID" 2>/dev/null; then
+    if [ $((SECONDS - start)) -ge "$BOOT_TIMEOUT" ] || ! kill -0 "$CFS_PID" 2>/dev/null; then
         echo "closed_loop: cFS did not boot"; tail -20 "$CFS_LOG"; exit 3
     fi
     sleep 1
