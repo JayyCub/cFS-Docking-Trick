@@ -627,8 +627,8 @@ A three.js page with no build step and no physics: it draws what the simulation 
 | Feature | Detail |
 |---|---|
 | World frame | ISS LVLH; vehicle poses arrive as structural-origin positions and q_L_body quaternions |
-| Vehicles | Dragon, built in code (`crew_dragon.js`): its Draco nozzles, port, soft-capture ring, petals and latches are placed from the sim's geometry, and the ring, its six actuators and the latches move with the simulated mechanism. The ISS model is NASA's (meshopt/WebP GLB). A plume per Draco valve is sized by its thrust level |
-| Scene | Approach corridor, Earth below at the right altitude, real Sun direction with eclipse |
+| Vehicles | Dragon, built in code (`crew_dragon.js`): its Draco nozzles, port, soft-capture ring, petals and latches are placed from the sim's geometry, and the ring, its six actuators and the latches move with the simulated mechanism. `surface_paint.js` paints its textures at start-up. The ISS model is NASA's (meshopt/WebP GLB). A plume per Draco valve is sized by its thrust level |
+| Scene | Approach corridor, Earth below at the right altitude, real Sun direction with eclipse, shadows on both vehicles, and reflections of Earth and space |
 | Cameras | chase, Dragon's docking camera, ISS port camera, wide, free orbit (keys 1–5) |
 | Sticks | WASD/RF translate, arrows + Q/E rotate: sent to the sim, which passes them to cFS in `SIM_STATE` |
 | Debug (`G`) | The JEOD contact geometry the sim actually uses (petals, rims, hull capsules) |
@@ -879,7 +879,7 @@ cFS-Docking-Trick/
 │   ├── mission_db.py             the mission database: MIDs, packet formats, commands, events
 │   ├── console_server.py         browser ground console (also serves the viewer)
 │   ├── web/console/              the console page
-│   ├── viewer/                   three.js viewer: index.html, viewer.js, crew_dragon.js, model_align.js, assets/iss.glb
+│   ├── viewer/                   three.js viewer: index.html, viewer.js, crew_dragon.js, surface_paint.js, model_align.js, assets/iss.glb
 │   ├── viewer_bridge.py          Trick variable server → viewer; hand controllers → sim
 │   ├── gnc_cmd.py                command uplink
 │   ├── cfs_link.py, cfdp.py      command/telemetry link for tools; CFDP class 1 receiver

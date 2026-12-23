@@ -110,7 +110,7 @@ describe('Crew Dragon model', () => {
     const all = meshes(assemble().scene);
     const tris = all.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3, 0);
     t.diagnostic(`${tris} triangles, ${all.length} meshes`);
-    assert.ok(tris < 90000, `${tris} triangles`);
+    assert.ok(tris < 120000, `${tris} triangles`);
     assert.ok(all.length < 70, `${all.length} meshes`);
   });
 
@@ -122,12 +122,19 @@ describe('Crew Dragon model', () => {
     t.diagnostic(`side nozzle minus skin radius: ${Math.min(...gaps).toFixed(4)}..${Math.max(...gaps).toFixed(4)} m`);
     for (const gap of gaps) near(gap, 0, 0.04, 'side nozzle off the skin');
 
-    const bulkhead = vertices(assemble().scene.getObjectByName('capsule:bulkhead'));
+    const { scene } = assemble();
+    const bells = vertices(scene.getObjectByName('capsule:bell'));
+    const bulkhead = scene.getObjectByName('capsule:bulkhead'), map = bulkhead.material.map.image;
     for (const [[x, y, z]] of fwd) {
       between(Math.hypot(x, y), DIM.tunnelRo, DIM.rimR, 'forward nozzle radius');
-      // the drawn bulkhead has a hole rim round the nozzle, in the nozzle's plane
-      const rim = bulkhead.filter(v => Math.hypot(v.x - x, v.y - y) < 0.12 && Math.abs(v.z - z) < 1e-3);
-      assert.ok(rim.length >= 8, `no bulkhead round the nozzle at (${x}, ${y}, ${z})`);
+      // a bell is drawn with its exit ring centred on the sim's nozzle, in its plane
+      const exit = bells.filter(v => Math.hypot(v.x - x, v.y - y) < 0.12 && Math.abs(v.z - z) < 1e-3);
+      assert.ok(exit.length >= 8, `no bell exit at (${x}, ${y}, ${z})`);
+      // looking down on the nozzle, the bulkhead is there but cut open
+      const hits = new THREE.Raycaster(new THREE.Vector3(x, y, z + 2), new THREE.Vector3(0, 0, -1)).intersectObject(bulkhead);
+      assert.ok(hits.length > 0, 'the bulkhead does not cover the nozzle');
+      const alpha = (u, v) => map.data[4 * (Math.floor(v * map.height) * map.width + Math.floor(u * map.width)) + 3];
+      assert.equal(alpha(hits[0].uv.x, hits[0].uv.y), 0, `the bulkhead blocks the nozzle at (${x}, ${y})`);
     }
     t.diagnostic(`forward nozzle radius ${Math.hypot(...fwd[0][0].slice(0, 2)).toFixed(4)} m`);
   });
@@ -157,7 +164,7 @@ describe('Crew Dragon model', () => {
     craft.move(along(-E));
     // [z, r] profile of the revolved nose skin, aft to tip
     const rings = new Map();
-    for (const v of vertices(craft.nose.getObjectByName('nose:skin'))) {
+    for (const v of vertices(craft.nose.getObjectByName('nose:noseSkin'))) {
       const k = v.z.toFixed(4);
       rings.set(k, Math.max(rings.get(k) ?? 0, radial(v)));
     }
@@ -178,6 +185,25 @@ describe('Crew Dragon model', () => {
       t.diagnostic(`latches ${latched ? 'closed' : 'open'}: least clearance ${margin.toFixed(4)} m over ${inCone.length} vertices`);
       assert.ok(margin >= 0, `ring pokes ${(-margin).toFixed(4)} m through the nose`);
     }
+  });
+
+  it('keeps the forward bulkhead under the closed nose', (t) => {
+    const craft = assemble();
+    craft.setNose(0);
+    craft.scene.updateMatrixWorld(true);
+    const nose = craft.nose.getObjectByName('nose:noseSkin');
+    const inward = new THREE.Vector3();
+    let least = Infinity;
+    for (const v of vertices(craft.scene.getObjectByName('capsule:bulkhead'))) {
+      if (v.z < DIM.rimZ + 0.04) continue;      // below the nose cone's edge
+      const r = radial(v), a = Math.atan2(v.y, v.x) + 1e-3;       // off the nose's own mesh edges
+      const from = new THREE.Vector3(3 * Math.cos(a), 3 * Math.sin(a), v.z);
+      const hit = new THREE.Raycaster(from, inward.set(-Math.cos(a), -Math.sin(a), 0)).intersectObject(nose)[0];
+      assert.ok(hit, 'no nose cone outside the bulkhead');
+      least = Math.min(least, radial(hit.point) - r);
+    }
+    t.diagnostic(`least gap ${least.toFixed(4)} m`);
+    assert.ok(least > 0, `bulkhead pokes ${(-least).toFixed(4)} m through the nose`);
   });
 
   it('draws the ring where the contact model has it', (t) => {
