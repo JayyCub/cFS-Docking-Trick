@@ -72,12 +72,19 @@ static void SIM_IO_HandleFrame(const uint8 *Buf, uint32 Len)
 
     /* Sequence accounting. Lock-step means the sim never advances without our
     ** answer, so a gap signals a dropped datagram or the sim running free after
-    ** a link timeout; a backwards step means the sim was restarted. */
+    ** a link timeout; a backwards step means the sim was restarted. The same
+    ** Seq again is the sim resending a frame it has no answer to (its start-up
+    ** hold does this every 250 ms): it is published again, so the lock-step can
+    ** engage, but it is neither a gap nor a restart. */
     if (SIM_IO_Data.HaveRxSeq)
     {
         if (Hdr.Seq == SIM_IO_Data.SimStateMsg.Seq + 1)
         {
             /* nominal */
+        }
+        else if (Hdr.Seq == SIM_IO_Data.SimStateMsg.Seq)
+        {
+            /* resend */
         }
         else if (Hdr.Seq > SIM_IO_Data.SimStateMsg.Seq + 1)
         {
@@ -192,7 +199,15 @@ CFE_Status_t SIM_IO_OpenTx(void)
     }
 
     OS_SocketAddrInit(&SIM_IO_Data.TxAddr, OS_SocketDomain_INET);
-    OS_SocketAddrFromString(&SIM_IO_Data.TxAddr, IpStr);
+    OsStatus = OS_SocketAddrFromString(&SIM_IO_Data.TxAddr, IpStr);
+    if (OsStatus != OS_SUCCESS)
+    {
+        CFE_EVS_SendEvent(SIM_IO_SOCKET_ERR_EID, CFE_EVS_EventType_ERROR,
+                          "SIM_IO: bad address %s for %s RC=%d — commands to the simulation disabled", IpStr,
+                          SIM_IO_Data.Cfg.DestHost, (int)OsStatus);
+        OS_close(SIM_IO_Data.TxSocketId);
+        return CFE_STATUS_EXTERNAL_RESOURCE_FAIL;
+    }
     OS_SocketAddrSetPort(&SIM_IO_Data.TxAddr, SIM_IO_Data.Cfg.DestPort);
     SIM_IO_Data.TxReady = true;
     return CFE_SUCCESS;

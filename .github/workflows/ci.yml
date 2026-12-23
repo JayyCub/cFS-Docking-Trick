@@ -2,11 +2,13 @@
 #
 #   ground  Python byte-compile, ground and tool unit tests (with the FSW
 #           parity checks) on Python 3.10 (Ubuntu 22.04, the fsw job's) and
-#           3.12; Markdown links and shellcheck once
+#           3.12; Markdown links, requirements traceability and shellcheck once
 #   fsw     the flight software built exactly as docker/Dockerfile builds it,
 #           then run: the SimLink lock-step smoke test (14 scenarios, FDIR
 #           included), the table-integrity check (CS + LC + MM), MM memory
 #           reads, an FM listing and a CFDP downlink of the recorder files
+#   unit-test  the flight software's UT-Assert unit tests (NASA's and the
+#           four mission apps')
 #   static  cppcheck on the four mission apps
 #
 # The closed loop and the Monte Carlo need the Trick/JEOD simulation and run
@@ -50,6 +52,9 @@ jobs:
       - name: Markdown links
         if: matrix.python == '3.12'
         run: python tools/check_docs_links.py
+      - name: Requirements traceability (docs/VERIFICATION_MATRIX.md current, tags name real requirements)
+        if: matrix.python == '3.12'
+        run: python tools/trace_matrix.py --check
       - name: shellcheck
         if: matrix.python == '3.12'
         run: >
@@ -73,8 +78,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      # Verifies: FSW-GEN-001
       - name: Build (fsw/Makefile, -Werror)
         run: make -C fsw -j"$(nproc)"
+      # Verifies: FSW-FDP-009, FSW-SVC-002, FSW-SVC-003, FSW-SVC-004, FSW-SVC-005, GND-006
       - name: Run cFS; SimLink smoke test; table integrity; file downlink
         env:
           RPOD_TLM_DEST: 127.0.0.1     # cFS runs in this job's own container, not behind Docker
@@ -102,6 +109,31 @@ jobs:
         with:
           name: cfs-log
           path: cfs.log
+          if-no-files-found: ignore
+
+  unit-test:
+    name: Flight software unit tests (UT-Assert)
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+      options: --sysctl fs.mqueue.msg_max=256   # OSAL's queue tests, as the fsw job
+    steps:
+      - name: Toolchain (as docker/Dockerfile)
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev make cmake git python3 ca-certificates
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build with unit tests and run them (fsw/Makefile unit-test)
+        run: make -C fsw -j"$(nproc)" unit-test
+      - name: Test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-log
+          path: fsw/build-ut/native/default_cpu1/Testing/Temporary/LastTest.log
           if-no-files-found: ignore
 
   static:

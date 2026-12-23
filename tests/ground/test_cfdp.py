@@ -45,6 +45,7 @@ class ModularChecksum(unittest.TestCase):
         self.assertEqual(whole, parts)
 
 
+# Verifies: GND-005, FSW-SVC-003 (CFDP class 1 receiver)
 class Receive(unittest.TestCase):
 
     def setUp(self):
