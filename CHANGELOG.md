@@ -51,6 +51,9 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **Console server:** local-only by default, and commands are accepted only from its own pages. One server-sent-events fan-out feeds both the console and the viewer.
 - **Viewer:** GNC phase names come from the mission database, stars turn at the orbit rate, there are no per-frame allocations, and it says when telemetry goes stale.
 - **New Dragon model, built in code** (`ground/viewer/crew_dragon.js`), replacing a mesh from a Kerbal Space Program mod that could not be redistributed. Capsule, trunk, hinged nose cone and docking mechanism; the Draco nozzles, port, ring, petals and latches come from the sim's geometry, and the ring's actuators and latches move with the simulated mechanism. Its outline is matched to NASA photographs, and its paint, panel lines, fasteners and soot are textures painted in code (`surface_paint.js`). `tests/viewer` checks it.
+- **Viewer: an Earth instead of a blue ball** (`ground/viewer/earth.js`), generated in code: land, ocean and clouds, sun glint, a day/night terminator under the sim's Sun, night-side lights and a blue atmosphere limb, scrolling at the orbit rate.
+- **Viewer: ISS colours** (`ground/viewer/iss_materials.js`). The modules, fittings and payloads have their own finishes and a faint panel tint in place of uniform grey. The geometry is unchanged.
+- **Viewer: thruster plumes** (`ground/viewer/plumes.js`) are faint, short, flickering glows, brightest at the nozzle, in place of solid cones. They follow the same on-time levels.
 - **Viewer lighting:** the sun casts shadows on Dragon and the station, and surfaces reflect Earth below and black space above.
 - **Viewer:** the ISS port camera sits below the port, where Dragon's open nose cone does not block it, and Dragon's frame axes show only in the debug view.
 - `gnc_cmd.py` is generated from the command dictionary (`--list`).
