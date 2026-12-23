@@ -126,12 +126,10 @@ describe('Crew Dragon model', () => {
       near(out.dot(new THREE.Vector3(...dir).normalize()), -1, 1e-3, `nozzle ${i} exhaust against the sim's force`);
       if (dir[2] < -0.99) return near(p.distanceTo(sim), 0, 1e-6, `forward nozzle ${i} from the sim's`);
       near(radial(p), skinRadius(Math.atan2(p.y, p.x), p.z), 1e-6, `side nozzle ${i} off the skin`);
-      // drawn where photographs have it, not where the sim does: same quadrant, bounded offset
-      assert.ok(p.x * sim.x > 0 && p.y * sim.y > 0, `nozzle ${i} in another quadrant`);
       moved.push(p.distanceTo(sim));
     });
-    t.diagnostic(`side nozzles drawn ${Math.min(...moved).toFixed(2)}..${Math.max(...moved).toFixed(2)} m from the sim's`);
-    assert.ok(Math.max(...moved) < 0.6, 'side nozzle far from the sim position');
+    t.diagnostic(`side nozzles drawn within ${(1000 * Math.max(...moved)).toFixed(2)} mm of the sim's`);
+    assert.ok(Math.max(...moved) < 0.002, 'side nozzle away from the sim position');
 
     const { scene } = assemble();
     const bells = vertices(scene.getObjectByName('capsule:bell'));

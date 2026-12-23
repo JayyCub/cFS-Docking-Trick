@@ -102,20 +102,22 @@ Monte Carlo run against them. On the 20-case baseline:
 | Req | Condition | Limit | Mean | Worst | Verdict |
 |---|---|---|---|---|---|
 | MSN-001 | Hard mate, no abort | every case | 20 / 20 | — | Pass |
-| MSN-002 | Closing rate | 0.05–0.10 m/s | 0.0798 m/s | 0.0786–0.0805 m/s | Pass (was a fail: [F-1](#f-1-closing-rate-at-the-idss-upper-limit)) |
-| MSN-003 | Lateral rate | ≤ 0.04 m/s | 0.0009 m/s | 0.0018 m/s | Pass |
-| MSN-004 | Pitch/yaw rate | ≤ 0.20 °/s | 0.027 °/s | 0.063 °/s | Pass |
-| MSN-005 | Roll rate | ≤ 0.20 °/s | 0.020 °/s | 0.060 °/s | Pass |
-| MSN-006 | Lateral misalignment | ≤ 0.10 m | 1.0 cm | 2.1 cm | Pass |
-| MSN-007 | Pitch/yaw misalignment | ≤ 4.0° | 0.50° | 0.68° | Pass |
-| MSN-008 | Roll misalignment | ≤ 4.0° | 0.29° | 0.54° | Pass |
+| MSN-002 | Closing rate | 0.05–0.10 m/s | 0.0800 m/s | 0.0789–0.0810 m/s | Pass (was a fail: [F-1](#f-1-closing-rate-at-the-idss-upper-limit)) |
+| MSN-003 | Lateral rate | ≤ 0.04 m/s | 0.0009 m/s | 0.0019 m/s | Pass |
+| MSN-004 | Pitch/yaw rate | ≤ 0.20 °/s | 0.035 °/s | 0.107 °/s | Pass |
+| MSN-005 | Roll rate | ≤ 0.20 °/s | 0.022 °/s | 0.083 °/s | Pass |
+| MSN-006 | Lateral misalignment | ≤ 0.10 m | 1.0 cm | 2.0 cm | Pass |
+| MSN-007 | Pitch/yaw misalignment | ≤ 4.0° | 0.56° | 0.74° | Pass |
+| MSN-008 | Roll misalignment | ≤ 4.0° | 0.28° | 0.58° | Pass |
 | MSN-009 | Contact, then soft capture, then hard mate | in order | every case | — | Pass |
-| MSN-010 | Propellant, 25 m to contact | ≤ 30 kg | 18.6 kg | 20.8 kg | Pass |
+| MSN-010 | Propellant, 25 m to contact | ≤ 30 kg | 19.3 kg | 22.7 kg | Pass |
 | IF-003 | No lock-step timeouts, corrupt frames or rejected commands | none | none | — | Pass |
 
 Every condition is met in every case with margin. The closing rate sits
 mid-band, 0.02 m/s from either limit. The worst lateral misalignment is a
-fifth of its limit, and the angles and rates are under a third of theirs.
+fifth of its limit, and the misalignment angles are under a fifth of theirs.
+The rates have the least margin: the worst pitch/yaw rate is just over half
+its limit.
 
 **What 20 cases can show.** All 20 cases docking shows, at 95 % confidence,
 that the probability of docking under these dispersions is at least 86 %
@@ -137,23 +139,24 @@ first contact. Over the 20-case baseline, about 2,500 solutions per case:
 
 | Range from the ISS port | Worst position error, x / y / z |
 |---|---|
-| 0–2 m | 0.36 / 0.33 / 0.40 cm |
-| 2–5 m | 0.64 / 0.62 / 0.56 cm |
-| 5–10 m | 1.06 / 0.93 / 0.59 cm |
-| 10–20 m | 2.06 / 2.08 / 1.12 cm |
-| 20–25 m | 6.40 / 4.68 / 3.46 cm |
+| 0–2 m | 0.45 / 0.30 / 0.51 cm |
+| 2–5 m | 0.63 / 0.61 / 0.53 cm |
+| 5–10 m | 1.39 / 0.97 / 0.58 cm |
+| 10–20 m | 2.05 / 1.67 / 0.94 cm |
+| 20–25 m | 6.48 / 4.92 / 3.45 cm |
 
-The worst attitude error disagreement is 0.099°. It comes during filter
-start-up at 25 m; once the filter has settled it stays under 0.08°.
+The worst attitude error disagreement is 0.083°, in the first minute at 25 m;
+later it stays within 0.08°. An earlier 20-case run reached 0.099°.
 
 The error grows with range, as a relative sensor's does. The worst cases all
 fall in the first minute, while the filter converges at about 24 m. FSW-NAV-009
 was first written as a flat 5 cm over the whole approach. Three cases exceeded
-that, between 5.1 and 6.4 cm, all at 24–25 m. A flat limit is the wrong shape
+that, between 5.1 and 6.4 cm, all at 24–25 m (three also do in the current
+baseline, up to 6.5 cm). A flat limit is the wrong shape
 for this requirement: docking needs centimetres at contact, not at 25 m. The
 requirement now reads **1 cm + 0.3 % of range per axis, 0.1° in attitude**. At
 25 m that is 8.5 cm; at contact it is about 1 cm. All 20 cases pass at no more
-than 0.75 of the position limit. The change to the requirement is recorded here
+than 0.76 of the position limit. The change to the requirement is recorded here
 and in the changelog. The attitude margin is thin; see [F-2](#f-2-attitude-navigation-margin-at-filter-start-up).
 
 ### 5.2 World model against independent solutions
@@ -342,9 +345,9 @@ The baseline was replaced with that run.
 
 **Requirement:** FSW-NAV-009. **Status:** watch.
 
-The worst attitude disagreement is 0.099° against a 0.1° limit, during the
-first seconds after the filter initialises at 25 m. After that it is under
-0.08°. Nothing depends on that accuracy at 25 m; the IDSS limit at contact is
+The worst attitude disagreement seen is 0.099° against a 0.1° limit, during the
+first seconds after the filter initialises at 25 m (0.083° in the current
+baseline). Later in the approach it is about 0.08°. Nothing depends on that accuracy at 25 m; the IDSS limit at contact is
 4°. But a larger Monte Carlo could cross 0.1°. If it does, the right fix is to
 state the requirement after convergence, not to loosen it.
 

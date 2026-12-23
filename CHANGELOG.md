@@ -37,6 +37,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - The sim compiles the SimLink ICD header straight from `fsw/apps/sim_io`.
 - Independent sensor noise streams: one distribution per engine, and the ISS link on its own engine.
 - Exact closed-form step-average thrust in the Draco model.
+- **Side Draco positions corrected**, in the sim's vehicle and in the flight software's thruster table, to where photographs of Crew Dragon show them (0.26–0.50 m from before). Firing directions are unchanged. The nozzles sit closer to the centre of mass, so turning force about each axis drops 11–14 %. All 20 Monte Carlo cases still dock and meet every requirement; propellant rises 0.7 kg on average. The Monte Carlo baseline is replaced.
 - LVLH and orbital-element derived states are computed at the display rate.
 - An optional broad-phase distance gate for ISS hull contact (off by default).
 - Docking events and link health are recorded in the `.trk` file.
@@ -49,7 +50,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **Console rebuilt** (`ground/console_server.py`, `ground/web/console/`). Every command is verified from the target app's counters and events. New panels for thrusters, SimLink, SC, HS and DS. Charts run on simulation time. Limits come from the flight software's own values. There is a `--demo` mode that pushes real packets through the real decoders.
 - **Console server:** local-only by default, and commands are accepted only from its own pages. One server-sent-events fan-out feeds both the console and the viewer.
 - **Viewer:** GNC phase names come from the mission database, stars turn at the orbit rate, there are no per-frame allocations, and it says when telemetry goes stale.
-- **New Dragon model, built in code** (`ground/viewer/crew_dragon.js`), replacing a mesh from a Kerbal Space Program mod that could not be redistributed. Capsule, trunk, hinged nose cone and docking mechanism; the forward nozzles, port, ring, petals and latches come from the sim's geometry, and the ring's actuators and latches move with the simulated mechanism. Its outline is matched to NASA photographs, and its paint, panel lines, fasteners and soot are textures painted in code (`surface_paint.js`). The 12 side Dracos and their plumes are drawn where photographs show them, 0.26–0.50 m from the sim's positions, which are still to be corrected in the sim and the flight software's thruster table. `tests/viewer` checks it.
+- **New Dragon model, built in code** (`ground/viewer/crew_dragon.js`), replacing a mesh from a Kerbal Space Program mod that could not be redistributed. Capsule, trunk, hinged nose cone and docking mechanism; the Draco nozzles, port, ring, petals and latches come from the sim's geometry, and the ring's actuators and latches move with the simulated mechanism. Its outline is matched to NASA photographs, and its paint, panel lines, fasteners and soot are textures painted in code (`surface_paint.js`). `tests/viewer` checks it.
 - **Viewer lighting:** the sun casts shadows on Dragon and the station, and surfaces reflect Earth below and black space above.
 - **Viewer:** the ISS port camera sits below the port, where Dragon's open nose cone does not block it, and Dragon's frame axes show only in the debug view.
 - `gnc_cmd.py` is generated from the command dictionary (`--list`).
@@ -74,7 +75,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 
 - `docs/` reorganised: `ARCHITECTURE.md` (was `PROJECT_OVERVIEW.md`), the operations and developer guides brought up to date, and a known-limitations section added. The RCS thruster tables were regenerated in the right-handed body frame. The Unity-era documents and the project journal moved to `docs/history/`.
 - `docs/VV_REPORT.md`: a verification and validation report in the shape of NASA-STD-7009A. It covers intended use, results against the IDSS contact conditions, analyses, a credibility assessment and open findings. The closing rate at contact (4 of 20 cases at 0.1002–0.1010 m/s against the IDSS limit of 0.10) is finding F-1.
-- NAV accuracy restated from measurement: within 0.4 cm of truth inside 2 m, up to 6.4 cm at the 25 m start (was "1–3 cm over the whole approach"). The requirement scales with range.
+- NAV accuracy restated from measurement: within about 0.5 cm of truth inside 2 m, up to 6.5 cm at the 25 m start (was "1–3 cm over the whole approach"). The requirement scales with range.
 - Licensing: Apache-2.0, with `NOTICE` and `THIRD_PARTY.md`. Each of the project's own source files carries an `SPDX-License-Identifier` line. NASA's files keep their own headers.
 
 ## 2026-12 — NASA Trick and JEOD

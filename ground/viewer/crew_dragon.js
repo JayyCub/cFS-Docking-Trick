@@ -11,11 +11,9 @@
 // Coordinates are the Dragon structural frame of
 // sim/SIM_rpod/Modified_data/geometry.py: +Z out the docking port, +Y crew up,
 // +X crew left, metres. Whatever the simulation defines is taken from its
-// geometry (the argument of buildCrewDragon), not repeated here: the forward
-// Draco nozzles, the docking port, and the soft-capture ring with its petals and
-// latches. The side Dracos are the exception: they are drawn where photographs
-// show them (SIDE_DRACO), up to 0.5 m from the sim's positions, and fire along
-// the sim's directions. buildCrewDragon returns the drawn nozzles for the plumes.
+// geometry (the argument of buildCrewDragon), not repeated here: the Draco
+// nozzles, the docking port, and the soft-capture ring with its petals and
+// latches. buildCrewDragon returns the nozzles for the plumes.
 //
 // Angles around the hull ("az") are measured from +X toward +Y. The nose hinge
 // is at +Y (zenith at the ISS forward port), the side hatch at -Y.
@@ -42,12 +40,11 @@ export const DIM = {
 };
 const POD_AZ = [27, 153, 207, 333];      // SuperDraco pods
 const DRACO_AZ = [59, 121, 239, 301];    // side Draco clusters
-// One cluster's three openings, forward to aft: degrees from the +Y or -Y line,
-// height, and the opening's half length and half width on the skin
+// One cluster's three openings, forward to aft: half length and half width on the skin
 const SIDE_DRACO = [
-  { off: 27.9, z: -2.63, a: 0.135, b: 0.062 },
-  { off: 29.9, z: -2.86, a: 0.105, b: 0.068 },
-  { off: 34.8, z: -3.16, a: 0.125, b: 0.060 },
+  { a: 0.135, b: 0.062 },
+  { a: 0.105, b: 0.068 },
+  { a: 0.125, b: 0.060 },
 ];
 const ALCOVE = { top: -2.40, bottom: -3.80 };   // the hollow each SuperDraco pair fires down
 
@@ -230,8 +227,8 @@ const ellipseRing = (az, z, a, b, w, rot, lift) =>
 // clusters list the aft, middle and forward nozzle in that order.
 function dracoPorts(DRACO) {
   return DRACO.filter(isSide).map(([p, dir], i) => {
-    const { off, z, a, b } = SIDE_DRACO[2 - Math.floor(i / 4)];
-    const az = Math.atan2(Math.sign(p[1]) * Math.cos(off * RAD), Math.sign(p[0]) * Math.sin(off * RAD));
+    const { a, b } = SIDE_DRACO[2 - Math.floor(i / 4)];
+    const az = Math.atan2(p[1], p[0]), z = p[2];
     const fr = skinFrame(az, z), ex = new THREE.Vector3(-dir[0], -dir[1], -dir[2]).normalize();
     return { az, z, a, b, ex, rot: Math.atan2(ex.dot(fr.v), ex.dot(fr.u)) };
   });

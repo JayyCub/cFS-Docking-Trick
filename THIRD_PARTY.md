@@ -15,8 +15,6 @@ This repository's own code is licensed under the Apache License 2.0 (see [LICENS
 
 The Dragon model is this project's own work: `ground/viewer/crew_dragon.js` builds it in code from published dimensions and the simulation's geometry, with its proportions checked against NASA photographs. No mesh or image from them is included. It carries no SpaceX or NASA logos. This project is not affiliated with or endorsed by SpaceX.
 
-Commits before that change still contain the earlier Dragon mesh (`ground/viewer/assets/dragon.glb`), converted from the Kerbal Space Program mod Tundra Exploration, whose art is All Rights Reserved. It is not covered by this repository's licence and must not be reused.
-
 ## Required, not included
 
 | Component | Licence | How it is used |
