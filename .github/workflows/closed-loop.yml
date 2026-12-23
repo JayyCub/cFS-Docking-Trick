@@ -1,0 +1,72 @@
+# The whole simulator in its container: build docker/sim.Dockerfile (Trick, JEOD,
+# the sim and the flight software from source), then fly one unattended docking
+# with it. Trick and JEOD change rarely, so their layers come from the cache;
+# only a run that finds the cache empty compiles them.
+#
+# One nominal docking, not the regression gate: the 20-seed Monte Carlo
+# (tools/monte_carlo.sh) still runs locally.
+name: Closed loop
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "fsw/**"
+      - "sim/**"
+      - "scripts/**"
+      - "docker/**"
+      - "compose.yaml"
+      - ".dockerignore"
+      - "tools/closed_loop.sh"
+      - "tools/auto_go.py"
+      - "tools/run_summary.py"
+      - "ground/mission_db.py"
+      - "run.sh"
+      - ".github/workflows/closed-loop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: closed-loop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dock:
+    name: One docking in the container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120          # an empty cache compiles Trick and JEOD
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/sim.Dockerfile
+          tags: rpod-sim
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Fly one docking to hard mate
+        run: |
+          docker compose run --rm rpod bash -c '
+            tools/closed_loop.sh RUN_nominal 1100 &&
+            python3 tools/run_summary.py run_logs/closed_loop_*_sim.log | tee run_logs/summary.json'
+          python3 - <<'EOF'
+          import json
+          r = json.load(open("run_logs/summary.json"))
+          assert r["docked"] and not r["aborted"] and r["link_ok"] and not r["sim_errors"], r
+          print("hard mate at t=%.0f s, contact %.3f m/s" % (r["hard_mate_t"], r["contact_speed_mps"]))
+          EOF
+      - name: Logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: closed-loop-logs
+          path: run_logs/
+          if-no-files-found: ignore

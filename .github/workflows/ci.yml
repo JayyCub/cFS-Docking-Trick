@@ -12,8 +12,8 @@
 #           four mission apps')
 #   static  cppcheck on the four mission apps
 #
-# The closed loop and the Monte Carlo need the Trick/JEOD simulation and run
-# locally (tools/closed_loop.sh, tools/monte_carlo.sh).
+# closed-loop.yml flies one docking against the Trick/JEOD simulation; the
+# Monte Carlo runs locally (tools/monte_carlo.sh).
 name: CI
 
 on:
