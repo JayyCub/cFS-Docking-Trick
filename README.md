@@ -119,7 +119,7 @@ cd cFS-Docking-Trick
 | Table integrity (`tools/table_integrity_check.py`) | A byte flipped in a live table with MM is caught by CS and raised by LC |
 | Closed loop and Monte Carlo (`tools/monte_carlo.sh`) | Full dockings against the Trick/JEOD world with dispersed start state, mass properties, orbit geometry and hardware errors; compared statistically against a baseline (`tools/mc_compare.py`) |
 
-**Monte Carlo** (20 dispersed cases, December 2026): **20/20 hard-mated, no aborts**. Contact at 0.080 m/s, mid-band of the IDSS docking standard's 0.05–0.10 m/s; lateral miss 1.0 cm mean, 2.1 cm worst; misalignment 0.61° mean, 0.83° worst; hard mate within 0.2 mm; propellant 18.6 kg mean from 25 m. Every IDSS contact condition is met in every case. Details in [docs/ARCHITECTURE.md §13](docs/ARCHITECTURE.md#13-testing).
+**Monte Carlo** (20 dispersed cases, December 2026): **20/20 hard-mated, no aborts**. Contact at 0.080 m/s, mid-band of the IDSS docking standard's 0.05–0.10 m/s; lateral miss 1.0 cm mean, 2.0 cm worst; misalignment 0.64° mean, 0.92° worst; hard mate within 0.2 mm; propellant 19.3 kg mean from 25 m. Every IDSS contact condition is met in every case. Details in [docs/ARCHITECTURE.md §13](docs/ARCHITECTURE.md#13-testing).
 
 ---
 

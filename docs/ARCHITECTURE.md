@@ -282,7 +282,7 @@ A small binary protocol with real-avionics framing. The full layout is in [SIMLI
 The ISS is placed with orbital elements (418 km, 51.64°, e = 0.0004). Dragon starts relative to the ISS port in ISS LVLH, co-rotating with LVLH: about 25 m port to port and 24° off its docking attitude, the start pose of the old Unity scenario, converted.
 
 ### 7.3 Draco RCS (`DracoRcs`)
-16 thrusters (400 N, 300 s Isp) at the nozzle positions and force directions of `geometry.py`. T00–T03 are aft-facing deorbit thrusters (disabled), T04–T07 the approach group, T08–T15 the brake groups. Each `THRUSTER_CMD` opens a valve at the cycle start for its on-time. Thrust rises linearly over 4 ms and tails off over 8 ms, and every unit has its own thrust-scale (2 %) and pointing (0.3°) error drawn from a seed. The force and torque handed to JEOD for each 5 ms step are the exact average over that step, so a valve edge inside a step still delivers the right impulse; torque is taken about the live composite CoM. Burned propellant is removed from the propellant mass body each GNC cycle.
+16 thrusters (400 N, 300 s Isp) at the nozzle positions and force directions of `geometry.py`. The 12 side nozzles are where photographs of Crew Dragon show them (estimates; SpaceX publishes none), and the directions are heritage values. T00–T03 are aft-facing deorbit thrusters (disabled), T04–T07 the approach group, T08–T15 the brake groups. Each `THRUSTER_CMD` opens a valve at the cycle start for its on-time. Thrust rises linearly over 4 ms and tails off over 8 ms, and every unit has its own thrust-scale (2 %) and pointing (0.3°) error drawn from a seed. The force and torque handed to JEOD for each 5 ms step are the exact average over that step, so a valve edge inside a step still delivers the right impulse; torque is taken about the live composite CoM. Burned propellant is removed from the propellant mass body each GNC cycle.
 
 ### 7.4 ISS attitude control (`IssAttitudeControl`)
 The ISS isn't locked in place. A control-moment-gyro style controller holds it at the **gravity-gradient equilibrium of the current stack**: its principal axes on the LVLH axes, re-computed every 10 s from the root body's composite inertia. When Dragon hard-mates, the stack inertia changes and the station slowly re-trims, as the real one does. Output torque is limited to 500 N·m per axis and stored momentum to 19,000 N·m·s (four CMGs). Above 80 % of capacity, thrusters desaturate it. Contact loads during docking really move the station, and it really pushes back.
@@ -432,7 +432,7 @@ flowchart TB
 
 **Outputs, in the docking frame D.** Chaser-port position, **port point velocity** (v + ω×r, which matters because the port is 3.9 m from the CoM), range, closing speed, lateral offset, and the **quaternion attitude error** to the docking attitude. Also the measured Δv, σ's, consecutive LIDAR rejections, and the docking-frame quaternion so GNC can rotate its commands.
 
-**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within 0.4 cm on every axis inside 2 m, growing with range to 6.4 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1°, the worst during filter start-up. `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
+**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within about 0.5 cm on every axis inside 2 m, growing with range to 6.5 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1°, the worst during filter start-up. `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
 
 ### 9.5 `gnc_app`: guidance, navigation-use and control
 
@@ -633,7 +633,7 @@ A three.js page with no build step and no physics: it draws what the simulation 
 | Sticks | WASD/RF translate, arrows + Q/E rotate: sent to the sim, which passes them to cFS in `SIM_STATE` |
 | Debug (`G`) | The JEOD contact geometry the sim actually uses (petals, rims, hull capsules) |
 
-The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree, with one known exception: the 12 side Dracos are drawn where photographs show them (`SIDE_DRACO` in `crew_dragon.js`), 0.26–0.50 m from the positions in `geometry.py`. The sim and the flight software still use the `geometry.py` positions, and the firing directions are the same. Correcting them means changing the sim's table and the RCS thruster table together and re-running the Monte Carlo. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry.
+The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry.
 
 ### 11.4 Flight data recorder and file downlink
 DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all housekeeping) and `/cf/fdr_evs<seq>.dat` (every event) next to `core-cpu1`. They come to the ground the way a spacecraft's would: `tools/fm.py ls` lists them with FM, and `tools/cfdp_get.py --close-ds --fdr` has DS close them and CF send each one over the telemetry link as a CFDP class 1 transfer; the ground reassembles each file and checks it against the sender's size and modular checksum. `tools/fdr_decode.py` turns them into CSVs (`.gnc_state.csv`, `.nav_solution.csv`, `.thruster_cmd.csv`, `.nav_hk.csv`, …) and an events text file.
@@ -746,13 +746,13 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
 | Closing speed at contact | 0.080 m/s mean (0.079–0.081; IDSS band 0.05–0.10) |
-| Lateral miss at contact | 1.0 cm mean, 2.1 cm worst |
-| Misalignment at contact | 0.61° mean, 0.83° worst |
+| Lateral miss at contact | 1.0 cm mean, 2.0 cm worst |
+| Misalignment at contact | 0.64° mean, 0.92° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.13 mm lateral and 0.30° worst |
-| Propellant, 25 m to contact | 18.6 kg mean, 20.8 kg worst |
+| Hard-mate alignment | 0.09 mm lateral and 0.22° worst |
+| Propellant, 25 m to contact | 19.3 kg mean, 22.7 kg worst |
 | Lock-step and link | no timeouts, no corrupt or rejected frames (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
-| Against the previous baseline | contact speed moved 0.100 → 0.080 m/s as intended (`MinCloseSpeed`); every other metric's mean within 0.8 baseline sd, spread within 0.68–1.35× (`tools/mc_compare.py`) |
+| Against the previous baseline | side Dracos moved to their photographed positions; every metric's mean within 0.6 baseline sd, spread within 0.54–1.25× (`tools/mc_compare.py`). Propellant is up 0.7 kg on average, from the shorter lever arms |
 | IDSS contact conditions | all met in every case (`tools/mc_verify.py`; [VV_REPORT.md §4](VV_REPORT.md#4-mission-results-against-the-idss-contact-conditions)) |
 
 ```bash
