@@ -105,7 +105,7 @@ jobs:
           python3 tools/fdr_decode.py "$GITHUB_WORKSPACE"/downlink/fdr_gnc*.dat
       - name: cFS console log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cfs-log
           path: cfs.log
@@ -130,7 +130,7 @@ jobs:
         run: make -C fsw -j"$(nproc)" unit-test
       - name: Test log
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unit-test-log
           path: fsw/build-ut/native/default_cpu1/Testing/Temporary/LastTest.log
