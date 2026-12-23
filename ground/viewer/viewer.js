@@ -542,7 +542,7 @@ if (EMBED) {
     truthBtn.setAttribute('aria-pressed', String(on));
   };
   truthBtn.addEventListener('click', () => showTruth(!document.body.classList.contains('show-truth')));
-  showTruth(innerWidth >= 700 && innerHeight >= 380);
+  showTruth(innerWidth >= 1000 && innerHeight >= 500);   // else it covers the ISS
   // the console calls this before it removes the view
   window.rpodEmbed = { release };
 }
