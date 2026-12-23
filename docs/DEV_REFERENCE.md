@@ -63,6 +63,7 @@ RpodTruth     → TRUTH (viewer, logs only)
 | `sim/models/rpod/simlink/` | `SimLinkBridge`: SIM_STATE packing, lock-step, timeouts | Changing lock-step behaviour |
 | `sim/models/rpod/truth/` | `RpodTruth`: port-to-port truth, LVLH poses, Sun direction — viewer and logs only; flight software never sees it | Changing what the viewer or recorder shows |
 | `ground/viewer/`, `ground/viewer_bridge.py` | three.js view and its variable-server feed; `ground/viewer/crew_dragon.js` builds Dragon and `ground/viewer/surface_paint.js` paints its textures, `ground/viewer/model_align.js` places the ISS model, `ground/viewer/iss_materials.js` colours it, `ground/viewer/earth.js` and `ground/viewer/plumes.js` draw the Earth and thruster exhaust | Changing the 3D view |
+| `tools/make_replay.py`, `ground/viewer/replay.js` | static replay of a recorded run: the converter and site assembly (messages built by `viewer_bridge`), and the page's player | Changing what a recording or the replay page shows. A new field the viewer reads goes in `FIELDS` |
 
 ### Ground Side (Python)
 
