@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# The whole simulator in one container (docker/sim.Dockerfile). Needs only
+# Docker; no Trick or JEOD install.
+#
+#   docker compose up                 then open http://localhost:8080 and press GO
+#   docker compose run --rm rpod tools/closed_loop.sh
+#   docker compose run --rm rpod tools/monte_carlo.sh 1 20
+services:
+  rpod:
+    build:
+      context: .
+      dockerfile: docker/sim.Dockerfile
+    image: rpod-sim
+    init: true
+    ports:
+      - "127.0.0.1:8080:8080"          # console and 3D view, this machine only
+    volumes:
+      - ./run_logs:/rpod/run_logs      # results stay on the host
+    sysctls:
+      fs.mqueue.msg_max: 256           # cFS queues are deeper than the default 10
+    extra_hosts:
+      - "host.docker.internal:127.0.0.1"

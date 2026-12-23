@@ -11,6 +11,9 @@
 # tools/closed_loop.sh start the flight software. Environment:
 #   CFS_CONTAINER   container name (default cfs-dev)
 #   CFS_NO_PORTS=1  publish no ports (builds and tests next to a running cFS)
+#   RPOD_NATIVE_CFS=1  no container: run the command in fsw/ right here. Set
+#                   inside the all-in-one image (docker/sim.Dockerfile), which
+#                   is itself the flight-software container.
 #
 # Ports:
 #   5005/udp  host -> container  the simulation's SIM_STATE frames (SIM_IO)
@@ -24,6 +27,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "${RPOD_NATIVE_CFS:-0}" = 1 ]; then
+    cd "$ROOT/fsw"
+    exec "${@:-/bin/bash}"
+fi
+
 IMAGE="cfs-dev"
 CONTAINER="${CFS_CONTAINER:-cfs-dev}"
 DOCKERFILE="$ROOT/docker/Dockerfile"

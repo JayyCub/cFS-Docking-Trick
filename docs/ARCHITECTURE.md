@@ -775,7 +775,9 @@ This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_
 | `unit-test` | The flight software built with UT-Assert, and every unit test run: NASA's and the four mission apps' |
 | `static` | cppcheck over the mission apps and tables |
 
-`codeql.yml` runs CodeQL's security-and-quality queries over the same code. Trick and JEOD are not built in CI (they need a native install), so the world-model checks, closed loop and Monte Carlo are run locally.
+`codeql.yml` runs CodeQL's security-and-quality queries over the same code.
+
+`closed-loop.yml` builds the all-in-one image (`docker/sim.Dockerfile`: Trick, JEOD, the sim and the flight software) and flies one unattended docking in it, on every push to `main` and on pull requests that touch flight, sim or container files. The Trick and JEOD layers are cached between runs. The world-model checks and the Monte Carlo take too long for CI and are run locally.
 
 ### 13.6 Profiling
 `RUN_profile` is the nominal run with Trick's frame logging on. `log_frame_userjobs_main.trk` gives each job's time per frame. It showed gravity evaluation dominating, which led to the 8×8 truncation and the narrower petal/rim contact window (6× → 29× real time); keeping hull contact on for the whole run brings it to about 18×.
@@ -839,7 +841,10 @@ cFS-Docking-Trick/
 │   ├── env.sh                    TRICK_HOME / JEOD_HOME / JAVA_HOME / MAKEFLAGS
 │   ├── lib.sh                    shared launcher functions (cFS container, sim executable)
 │   └── cfs-dev.sh                run a command in the flight-software container
-├── docker/Dockerfile             the flight-software build and runtime image
+├── compose.yaml                  the whole simulator in one container
+├── docker/
+│   ├── Dockerfile                the flight-software build and runtime image
+│   └── sim.Dockerfile            the all-in-one image: Trick, JEOD, sim, cFS, ground
 ├── docs/                         this guide, OPERATIONS, DEV_REFERENCE, SIMLINK_ICD, RCS geometry,
 │                                 GNC tuning log, REQUIREMENTS, VERIFICATION_MATRIX, VV_REPORT,
 │                                 img/, history/ (the Unity era)

@@ -59,7 +59,7 @@ fi
 EXE="$(sim_exe)"
 [ -x "$EXE" ] || { echo "closed_loop: no sim executable; build it with sim/build.sh"; exit 3; }
 
-docker info >/dev/null 2>&1 || { echo "closed_loop: Docker is not running"; exit 3; }
+docker_up || { echo "closed_loop: Docker is not running"; exit 3; }
 # A sim left over from an earlier run of this checkout would hold the SimLink /
 # variable-server ports. Match only this executable as the command itself: a
 # bare "S_main_*.exe" pattern also matched the linker writing it, editors and
