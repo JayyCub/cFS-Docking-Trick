@@ -16,6 +16,7 @@ import { ALIGN } from './model_align.js';
 import { buildCrewDragon } from './crew_dragon.js';
 import { buildEarth } from './earth.js';
 import { paintIss } from './iss_materials.js';
+import { buildPlumes } from './plumes.js';
 
 const params = new URLSearchParams(location.search);
 const EARTH_R = 6371000;
@@ -114,7 +115,7 @@ debugGroup.visible = params.has('debug');
 scene.add(debugGroup);
 
 let G = null;               // vehicle geometry from the sim (/viewer/geometry.json)
-const plumes = [];          // one per Draco thruster
+let plumes = null;          // one per Draco thruster (plumes.js)
 let corridor = null;
 let craft = null;           // the Dragon model (crew_dragon.js)
 
@@ -141,20 +142,9 @@ function buildFromGeometry(g) {
   G = g;
   const portT = g.DRAGON_PORT_T;
 
-  // Plumes: a soft additive cone from each nozzle, opposite to its force.
-  const plumeGeo = new THREE.ConeGeometry(0.18, 1, 16, 1, true);
-  plumeGeo.translate(0, -0.5, 0);   // apex at the nozzle, opening along -Y
-  g.DRACO.forEach(([pos, dir]) => {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0, depthWrite: false,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    const m = new THREE.Mesh(plumeGeo, mat);
-    m.position.copy(v3(pos));
-    // cone opens along -Y; point -Y along the exhaust (= -force direction)
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), v3(dir).normalize().negate());
-    m.scale.set(1, 0.001, 1);
-    dragon.add(m);
-    plumes.push(m);
-  });
+  // Plumes: one at each nozzle, opposite to its force.
+  plumes = buildPlumes(g.DRACO);
+  dragon.add(...plumes.objects);
 
   // Approach corridor: 15 deg cone out of the ISS port, 30 m long.
   {
@@ -224,7 +214,7 @@ fetch('geometry.json').then(r => r.json()).then(g => {
   buildFromGeometry(g);
   craft = buildCrewDragon(g);
   dragon.add(craft.body);
-  craft.nozzles.forEach(([pos], i) => plumes[i].position.copy(pos));
+  craft.nozzles.forEach(([pos], i) => plumes.setPosition(i, pos));
   ring.add(craft.ring);       // moves with the simulated ring
   loadModel(ALIGN.iss, iss, paintIss);
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
@@ -292,13 +282,7 @@ function updateScene() {
   applyPose(dragon, truth.dragon_p, truth.dragon_q);
   applyPose(iss, truth.iss_p, truth.iss_q);
   updateRing(truth);
-  (truth.rcs || []).forEach((lvl, i) => {
-    const p = plumes[i];
-    if (!p) return;
-    const l = Math.max(0, Math.min(1, lvl || 0));
-    p.scale.set(0.6 + 0.6 * l, 0.001 + 2.2 * l, 0.6 + 0.6 * l);
-    p.material.opacity = 0.55 * l;
-  });
+  (truth.rcs || []).forEach((lvl, i) => plumes?.setLevel(i, lvl));
   if (Number.isFinite(truth.n) && Number.isFinite(truth.t)) stars.rotation.set(0, truth.n * truth.t, 0);
   const alt = truth.alt ?? 418000;
   let sunNow = null;
@@ -505,6 +489,7 @@ addEventListener('resize', () => {
 setCam(camMode);
 renderer.setAnimationLoop((now) => {
   updateScene();
+  plumes?.tick(now / 1000);
   updateCamera();
   if (hudDirty || now - hudAt > 500) {
     updateHud();

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Checks the pure parts of the viewer's scenery: the Earth's noise tile and ground track (earth.js)
+// Checks the pure parts of the viewer's scenery: the Earth's noise tile and
+// ground track (earth.js), the plumes' response to thruster level (plumes.js)
 // and the ISS finishes against the model's material names (iss_materials.js).
 // Needs Node 20+; nothing to install.
 //
@@ -25,6 +26,7 @@ register(`data:text/javascript,${encodeURIComponent(hook)}`);
 
 const THREE = await import('three');
 const { groundAngle, noiseTile } = await import(`${viewer}earth.js`);
+const { buildPlumes, flicker, level01, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
 const { ISS_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
 
 describe('Earth', () => {
@@ -60,6 +62,32 @@ describe('Earth', () => {
     const n = 0.00113, turn = 2 * Math.PI;
     assert.ok(Math.abs((groundAngle(n, 100) - groundAngle(n, 0) + turn) % turn - 0.113) < 1e-9);
     for (const t of [0, 5000, 1e7]) assert.ok(groundAngle(n, t) >= 0 && groundAngle(n, t) < turn);
+  });
+});
+
+describe('Plumes', () => {
+  it('follows the thruster level as given, clamped to 0..1', () => {
+    assert.deepEqual([undefined, null, -1, 0, 0.4, 1, 7, NaN].map(level01), [0, 0, 0, 0, 0.4, 1, 1, 0]);
+    assert.ok(plumeLength(0.5) > plumeLength(0.1) && plumeWidth(1) === 1);
+  });
+
+  it('flickers only slightly', () => {
+    for (let s = 0; s < 2; s += 0.001) assert.ok(Math.abs(flicker(s, 3) - 1) <= 0.13 + 1e-9);
+  });
+
+  it('draws nothing for a thruster that is off, and flows against the force', () => {
+    const plumes = buildPlumes([[[1, 2, 3], [0, 0, -1]], [[0, 0, 0], [1, 0, 0]]]);
+    assert.deepEqual(plumes.objects.map((o) => o.visible), [false, false]);
+    plumes.setLevel(0, 0.5);
+    plumes.setLevel(9, 1);                             // more levels than thrusters: ignored
+    plumes.tick(0);
+    assert.deepEqual(plumes.objects.map((o) => o.visible), [true, false]);
+    const [cone, glow] = plumes.objects[0].children;
+    assert.ok(cone.material.uniforms.uGlow.value > 0 && glow.material.opacity > 0);
+    const flow = new THREE.Vector3(0, -1, 0).applyQuaternion(cone.quaternion);
+    assert.ok(flow.distanceTo(new THREE.Vector3(0, 0, 1)) < 1e-9);
+    plumes.setLevel(0, 0);
+    assert.equal(plumes.objects[0].visible, false);
   });
 });
 
