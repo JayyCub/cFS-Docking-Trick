@@ -103,7 +103,7 @@ It runs, in order, waiting for a real signal from each stage:
 1. **cFS** in Docker (builds it first: the Docker image once, then the flight software, about 1.5 minutes from scratch).
 2. **The ground console**, then re-sends the telemetry-enable command until telemetry flows.
 3. **The simulation**: `sim/build.sh` (a no-op if nothing changed), then `RUN_nominal`. The sim holds at t = 0 until cFS answers, so the vehicle never drifts off its start pose.
-4. Waits for **lock-step** and a **valid NAV solution**, then opens the console and the viewer.
+4. Waits for **lock-step** and a **valid NAV solution**. The console page, with the 3D view in it, opens at step 2.
 
 Guidance stays inhibited until you send GO. Ctrl+C stops everything. Logs: `run_logs/run_<stamp>_{cfs,console,sim,sim_build}.log`. `RPOD_NO_BROWSER=1` skips opening browser tabs.
 
