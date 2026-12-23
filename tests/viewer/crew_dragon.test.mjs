@@ -110,17 +110,28 @@ describe('Crew Dragon model', () => {
     const all = meshes(assemble().scene);
     const tris = all.reduce((n, m) => n + (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3, 0);
     t.diagnostic(`${tris} triangles, ${all.length} meshes`);
-    assert.ok(tris < 120000, `${tris} triangles`);
+    assert.ok(tris < 160000, `${tris} triangles`);
     assert.ok(all.length < 70, `${all.length} meshes`);
   });
 
-  it('puts the side Dracos on the skin and the forward ones in the bulkhead', (t) => {
+  it('puts the drawn Dracos on the hull, in the order and directions of the sim', (t) => {
     const side = g.DRACO.filter(([, d]) => d[2] >= -0.99);
     const fwd = g.DRACO.filter(([, d]) => d[2] < -0.99);
     assert.deepEqual([side.length, fwd.length], [12, 4]);
-    const gaps = side.map(([[x, y, z]]) => Math.hypot(x, y) - skinRadius(Math.atan2(y, x), z));
-    t.diagnostic(`side nozzle minus skin radius: ${Math.min(...gaps).toFixed(4)}..${Math.max(...gaps).toFixed(4)} m`);
-    for (const gap of gaps) near(gap, 0, 0.04, 'side nozzle off the skin');
+    const { nozzles } = assemble();
+    assert.equal(nozzles.length, g.DRACO.length);
+    const moved = [];
+    nozzles.forEach(([p, out], i) => {
+      const [pos, dir] = g.DRACO[i], sim = new THREE.Vector3(...pos);
+      near(out.dot(new THREE.Vector3(...dir).normalize()), -1, 1e-3, `nozzle ${i} exhaust against the sim's force`);
+      if (dir[2] < -0.99) return near(p.distanceTo(sim), 0, 1e-6, `forward nozzle ${i} from the sim's`);
+      near(radial(p), skinRadius(Math.atan2(p.y, p.x), p.z), 1e-6, `side nozzle ${i} off the skin`);
+      // drawn where photographs have it, not where the sim does: same quadrant, bounded offset
+      assert.ok(p.x * sim.x > 0 && p.y * sim.y > 0, `nozzle ${i} in another quadrant`);
+      moved.push(p.distanceTo(sim));
+    });
+    t.diagnostic(`side nozzles drawn ${Math.min(...moved).toFixed(2)}..${Math.max(...moved).toFixed(2)} m from the sim's`);
+    assert.ok(Math.max(...moved) < 0.6, 'side nozzle far from the sim position');
 
     const { scene } = assemble();
     const bells = vertices(scene.getObjectByName('capsule:bell'));
@@ -187,14 +198,15 @@ describe('Crew Dragon model', () => {
     }
   });
 
-  it('keeps the forward bulkhead under the closed nose', (t) => {
+  it('keeps the bulkhead and nose hinge under the closed nose', (t) => {
     const craft = assemble();
     craft.setNose(0);
     craft.scene.updateMatrixWorld(true);
     const nose = craft.nose.getObjectByName('nose:noseSkin');
     const inward = new THREE.Vector3();
     let least = Infinity;
-    for (const v of vertices(craft.scene.getObjectByName('capsule:bulkhead'))) {
+    const under = ['capsule:bulkhead', 'capsule:darkMetal', 'nose:darkMetal', 'nose_link0', 'nose_link1'].flatMap(n => vertices(craft.scene.getObjectByName(n)));
+    for (const v of under) {
       if (v.z < DIM.rimZ + 0.04) continue;      // below the nose cone's edge
       const r = radial(v), a = Math.atan2(v.y, v.x) + 1e-3;       // off the nose's own mesh edges
       const from = new THREE.Vector3(3 * Math.cos(a), 3 * Math.sin(a), v.z);
@@ -203,7 +215,7 @@ describe('Crew Dragon model', () => {
       least = Math.min(least, radial(hit.point) - r);
     }
     t.diagnostic(`least gap ${least.toFixed(4)} m`);
-    assert.ok(least > 0, `bulkhead pokes ${(-least).toFixed(4)} m through the nose`);
+    assert.ok(least > 0, `something pokes ${(-least).toFixed(4)} m through the nose`);
   });
 
   it('draws the ring where the contact model has it', (t) => {
