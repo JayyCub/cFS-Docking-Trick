@@ -38,7 +38,8 @@ RpodTruth     → TRUTH (viewer, logs only)
 | `fsw/apps/sim_io/` | Device I/O app — owns the SimLink sockets, SimLink framing, lock-step `SIM_STATE`/`THRUSTER_CMD` SB messages | Changing packet format or network topology (see [SIMLINK_ICD.md](SIMLINK_ICD.md)) |
 | `fsw/apps/nav/` | Navigation — attitude MEKF (gyro + bias, star tracker, LIDAR pose) and a 9-state CW Kalman filter (IMU-propagated with accelerometer bias, LIDAR-updated), docking-frame port position/velocity, quaternion attitude error; geometry + sensor model in `nav_cfg_tbl.c`. `nav_filter.c` is cFE-free. Builds LVLH from the ISS broadcast; attitude is estimated inertially | Changing sensors, the estimator, or vehicle/port geometry |
 | `fsw/apps/rcs/` | RCS manager — NNLS thruster allocation + PWM (min impulse bit, per-cycle max, saturation scaling) from `rcs_thr_tbl.c` | Changing thruster geometry, thrust, pulse limits, or the allocation algorithm |
-| `fsw/apps/gnc_app/fsw/src/gnc_app.h` | Internal enums, structs, constants, event IDs, prototypes | Adding new state or event IDs |
+| `fsw/apps/gnc_app/fsw/src/gnc_app.h` | Internal enums, structs, constants, prototypes | Adding new state |
+| `fsw/apps/gnc_app/fsw/inc/gnc_app_eventids.h` | Event IDs | Adding an event |
 | `fsw/apps/gnc_app/fsw/inc/gnc_app_msg.h` | Public interface: command codes, HK and per-cycle STATE packets (size-asserted) | Adding a telemetry field or command (then update LC tables / ground tools that read it) |
 | `fsw/rpod_defs/cpu1/tables/` | Mission tables: LC watchpoints/actionpoints, SC RTS 1–4, DS recorder, HS app monitor, HK summary copy table, MD dwell table; `dock_fdir.h` numbers the APs and RTSs | Changing a fault threshold, response, what gets recorded or summarised |
 | `fsw/rpod_defs/tables/` | CS checksummed-table list, TO_LAB subscriptions, SCH_LAB background schedule | Adding a table, a downlinked packet, or a scheduled wakeup |
@@ -364,7 +365,7 @@ Edit `AxialKp`, `MaxCloseSpeed` (outer cap), and/or `MaxCloseSpeed_Inner` (inner
 1. Add the enum value to `GNC_Phase_t` in `gnc_app.h`
 2. Add transition logic in `GNC_APP_SelectPhase()` in `gnc_app.c`
 3. Add a case in `GNC_APP_ComputeControl()` to define the control law for that phase
-4. Add an EVS event ID and string for the phase transition in `gnc_app.h`
+4. Add an EVS event ID for the phase transition in `gnc_app_eventids.h`
 5. Update the `PHASE_NAMES[]` array in `gnc_app.c`, the `GncPhase` comment in `simlink_icd.h`, `PHASES` in `ground/mission_db.py`, and any phase-specific display in `ground/web/console/console.js`; then run the ground unit tests
 
 ### Add a new ground command
@@ -426,7 +427,7 @@ Sent to CI_LAB on port 1234. Every command is acknowledged by an EVS event in th
 
 ---
 
-## EVS Event IDs (gnc_app.h)
+## EVS Event IDs (gnc_app_eventids.h)
 
 | EID | Name | Meaning |
 |-----|------|---------|
