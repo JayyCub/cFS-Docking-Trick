@@ -43,6 +43,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - Docking events and link health are recorded in the `.trk` file.
 - Hand-controller deflections can no longer stick.
 - Comment and frame-convention pass; shared body-kinematics helpers.
+- **Selectable scenarios:** `./run.sh --scenario <name>` changes the start pose or schedules a hardware failure (stuck-closed thruster, LIDAR, GPS or star tracker outage, IMU failure). `tools/run_scenarios.py` flies them all and checks each against its expected ending. A console started by `run.sh` can ask for another scenario, which restarts the flight software and the sim. The default flight is unchanged.
 
 ### Ground
 
