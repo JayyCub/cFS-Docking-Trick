@@ -155,6 +155,31 @@ The flight keys are the **crew hand controllers**. They don't fire thrusters dir
 
 The left HUD panel is simulation truth; the right is flight software's belief (from telemetry). The top bar shows sim time, GNC phase, mechanism state, lock-step round-trip time, and whether the station is in sunlight or eclipse.
 
+### Replaying a run as a web page
+
+`tools/make_replay.py` turns a truth recording into a static page that plays the docking in the 3D view, with no sim, console or other server code behind it:
+
+```bash
+python3 tools/make_replay.py run_logs/mc_<stamp>/seed_1/log_rpod.trk --site /tmp/replay
+python3 -m http.server -d /tmp/replay 8765      # then open http://localhost:8765/
+```
+
+`-o replay.json` writes only the data. The sim log and flight recorder files that `tools/closed_loop.sh` leaves beside a recording are used automatically (`--log` and `--fdr` name others). `--rate` sets the samples per sim second (5) and `--tail` how long after hard mate to keep (60 s; negative keeps everything). The site is about 12 MB, mostly the ISS model, with about 1 MB of replay data. It uses only relative URLs, so it works under a sub-path, and it carries the licence files its contents need. It must be served over HTTP: browsers do not load JavaScript modules from a file path. Nothing here publishes it.
+
+On the page: play/pause (`Space` or `K`), the scrub bar, `←` / `→` to step 5 s (30 s with `Shift`), speeds 1×, 5× and 20×, the cameras (`1`–`5`) and `G`. On a narrow screen the truth panel is behind the **data** button. `?t=475` in the address opens paused at that sim time, `?speed=1` sets the speed and `?cam=wide` the camera.
+
+The vehicle poses, ranges, rates, loads, docking mode and GNC phase are the recorded ones. A recording lacks some of what the live view receives:
+
+| On the replay page | Source |
+|---|---|
+| Vehicle positions | derived from the recorded CoM position, attitudes and port offset |
+| Ring retraction, capture latches | derived from the recorded docking mode and the mechanism's settings |
+| Sunlight direction | computed for the sim's epoch in the recorded orbit frame (about half a degree) |
+| Thruster plumes | the valve on-times flight software **commanded**, from the flight recorder; none without it |
+| Soft-capture ring deflection, ISS saturation and desaturation flags, hand controllers, the flight-software column | not shown |
+
+The converter reads the geometry, docking settings and epoch from the checkout it runs in, so use the version of the repository that made the recording.
+
 ### Fault injection
 
 `tools/sim_set.py` sets (or reads) any simulation variable in the running sim through the Trick variable server:

@@ -19,12 +19,15 @@ import { paintIss } from './iss_materials.js';
 import { buildPlumes } from './plumes.js';
 
 const params = new URLSearchParams(location.search);
+// A static replay page (tools/make_replay.py) names its recording here. It has
+// no console or sim behind it, so nothing live is requested or sent.
+const REPLAY = document.querySelector('meta[name="rpod-replay"]')?.content;
 const EARTH_R = 6371000;
 const ZENITH = new THREE.Vector3(0, 0, -1);
 // GNC phase names from the ground's mission database (ground/mission_db.py,
 // served by the console as /defs.json), so they match the flight software.
 let PHASES = {};
-fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
+if (!REPLAY) fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
 const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED'];
 
 // ---------------------------------------------------------------------------
@@ -225,22 +228,30 @@ fetch('geometry.json').then(r => r.json()).then(g => {
 let truth = null, fsw = {}, lastTruthWall = 0, fswSeenAt = null;
 let hudDirty = true, hudAt = 0;     // the HUD redraws on new data, and twice a second for the age markers
 
-const truthSrc = new EventSource('stream');
-truthSrc.addEventListener('truth', (e) => {
-  const d = JSON.parse(e.data);
-  if (d.connected === false) { truth = null; return; }
-  truth = d;
-  lastTruthWall = performance.now();
-  hudDirty = true;
-});
-const fswSrc = new EventSource('../events');
-fswSrc.addEventListener('gnc', (e) => {
-  const d = JSON.parse(e.data);
-  Object.assign(fsw, d);
-  // GNC HK/STATE carry the console's receive time (the snapshot on connect may be old)
-  if (d.rx_epoch) fswSeenAt = performance.now() - Math.max(Date.now() / 1000 - d.rx_epoch, 0) * 1000;
-  hudDirty = true;
-});
+let replay = null;          // replay mode's player (replay.js)
+if (REPLAY) {
+  import('./replay.js').then(m => m.startReplay(REPLAY, {
+    phases: (p) => { PHASES = p; },
+    show: (d) => { truth = d; hudDirty = true; },
+  })).then(r => { replay = r; }).catch(e => banner('Could not load the replay: ' + e.message));
+} else {
+  const truthSrc = new EventSource('stream');
+  truthSrc.addEventListener('truth', (e) => {
+    const d = JSON.parse(e.data);
+    if (d.connected === false) { truth = null; return; }
+    truth = d;
+    lastTruthWall = performance.now();
+    hudDirty = true;
+  });
+  const fswSrc = new EventSource('../events');
+  fswSrc.addEventListener('gnc', (e) => {
+    const d = JSON.parse(e.data);
+    Object.assign(fsw, d);
+    // GNC HK/STATE carry the console's receive time (the snapshot on connect may be old)
+    if (d.rx_epoch) fswSeenAt = performance.now() - Math.max(Date.now() / 1000 - d.rx_epoch, 0) * 1000;
+    hudDirty = true;
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Pose updates
@@ -259,11 +270,12 @@ const ringT = new THREE.Matrix3(), ringRot = new THREE.Matrix4(), ringBack = new
 const sunDir = new THREE.Vector3(), toEarth = new THREE.Vector3(0, 0, 1);
 
 function updateRing(d) {
-  if (!ring.userData.rest || !d.ring_disp) return;
+  // a recording has no ring deflection, only the retraction (extend)
+  if (!ring.userData.rest || (!d.ring_disp && d.extend === undefined)) return;
   const r0 = ringR0.fromArray(ring.userData.rest);
   // retraction moves the rest point back along the port axis
   const T = G.DRAGON_PORT_T, zAx = ringZ.set(T[0][2], T[1][2], T[2][2]);
-  const disp = ringDisp.fromArray(d.ring_disp).applyMatrix3(ringT.set(...T.flat()));
+  const disp = ringDisp.fromArray(d.ring_disp || [0, 0, 0]).applyMatrix3(ringT.set(...T.flat()));
   disp.addScaledVector(zAx, (d.extend ?? G.RING_EXTEND) - G.RING_EXTEND);
   const tilt = ringTilt.fromArray(d.ring_tilt || [0, 0, 0]), ang = tilt.length();
   const R = ringRot.identity();
@@ -273,7 +285,7 @@ function updateRing(d) {
     .multiply(R).multiply(ringBack.makeTranslation(-r0.x, -r0.y, -r0.z));
   if (craft) {
     craft.setRing(ring.matrix);
-    craft.setLatches(d.latched);
+    craft.setLatches(d.latched || []);
   }
 }
 
@@ -380,9 +392,9 @@ function updateHud() {
     fswAge === null ? 'bad' : fswStale ? 'warn' : 'ok');
   document.getElementById('fsw').classList.toggle('stale', fswStale);
 
-  const stale = !truth || performance.now() - lastTruthWall > 3000;
+  const stale = !truth || (!REPLAY && performance.now() - lastTruthWall > 3000);
   if (stale) {
-    banner('Waiting for the simulation (Trick variable server on port 7777)…');
+    banner(REPLAY ? 'Loading the replay…' : 'Waiting for the simulation (Trick variable server on port 7777)…');
     setText('link', 'no sim', 'bad');
     return;
   }
@@ -461,23 +473,25 @@ function postHc(s, keepalive = false) {
     .finally(() => { hcInFlight = false; });
 }
 
-function centreSticks() {
-  keys.clear();
-  postHc(HC_CENTRED, true);   // keepalive: still delivered as the page unloads
-}
-addEventListener('pagehide', centreSticks);
-document.addEventListener('visibilitychange', () => { if (document.hidden) centreSticks(); });
+if (!REPLAY) {
+  function centreSticks() {
+    keys.clear();
+    postHc(HC_CENTRED, true);   // keepalive: still delivered as the page unloads
+  }
+  addEventListener('pagehide', centreSticks);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) centreSticks(); });
 
-setInterval(() => {
-  const thc = [axis('KeyA', 'KeyD'), axis('KeyR', 'KeyF'), axis('KeyW', 'KeyS')];
-  const rhc = [axis('ArrowDown', 'ArrowUp'), axis('ArrowLeft', 'ArrowRight'), axis('KeyE', 'KeyQ')];
-  const s = JSON.stringify({ thc, rhc });
-  setText('hc_t', thc.join(' / '));
-  setText('hc_r', rhc.join(' / '));
-  const now = performance.now();
-  if (hcInFlight || now < hcRetryAt) return;
-  if (s !== hcSent || (s !== HC_CENTRED && now - hcSentAt > HC_HEARTBEAT_MS)) postHc(s);
-}, 100);
+  setInterval(() => {
+    const thc = [axis('KeyA', 'KeyD'), axis('KeyR', 'KeyF'), axis('KeyW', 'KeyS')];
+    const rhc = [axis('ArrowDown', 'ArrowUp'), axis('ArrowLeft', 'ArrowRight'), axis('KeyE', 'KeyQ')];
+    const s = JSON.stringify({ thc, rhc });
+    setText('hc_t', thc.join(' / '));
+    setText('hc_r', rhc.join(' / '));
+    const now = performance.now();
+    if (hcInFlight || now < hcRetryAt) return;
+    if (s !== hcSent || (s !== HC_CENTRED && now - hcSentAt > HC_HEARTBEAT_MS)) postHc(s);
+  }, 100);
+}
 
 // ---------------------------------------------------------------------------
 addEventListener('resize', () => {
@@ -488,6 +502,7 @@ addEventListener('resize', () => {
 
 setCam(camMode);
 renderer.setAnimationLoop((now) => {
+  replay?.tick(now);
   updateScene();
   plumes?.tick(now / 1000);
   updateCamera();

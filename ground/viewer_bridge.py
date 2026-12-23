@@ -135,13 +135,26 @@ def _parse(line):
     parts = line.rstrip("\n").split("\t")
     if not parts or parts[0] != "0" or len(parts) - 1 != len(_LAYOUT):
         return None
-    snap = {"connected": True}
-    for (key, idx), raw in zip(_LAYOUT, parts[1:]):
-        tok = raw.split(" ")[0]
+    values = []
+    for raw in parts[1:]:
         try:
-            v = float(tok)
+            values.append(float(raw.split(" ")[0]))
         except ValueError:
-            v = float("nan")
+            values.append(float("nan"))
+    return _snapshot_from_values(values)
+
+
+def snapshot_from_vars(values):
+    """The viewer message for {Trick variable name, "[i]" included: number};
+    an absent variable is None. tools/make_replay.py builds recorded runs'
+    messages with this, so a replay and the live view cannot differ."""
+    return _snapshot_from_values([float(values.get(v, float("nan"))) for v in _VARS])
+
+
+def _snapshot_from_values(values):
+    """One number per _LAYOUT entry -> the viewer message."""
+    snap = {"connected": True}
+    for (key, idx), v in zip(_LAYOUT, values):
         if not math.isfinite(v):
             v = None
         if idx is None:
