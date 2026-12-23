@@ -29,7 +29,7 @@ class ScenarioData(unittest.TestCase):
             with self.subTest(name):
                 self.assertRegex(name, r"^[a-z][a-z0-9_]*$")
                 self.assertTrue(s["title"] and s["summary"])
-                self.assertIn(s["expect"], ("dock", "abort"))
+                self.assertIn(s["expect"], ("dock", "hold", "abort"))
 
     def test_faults_name_real_hardware_switches(self):
         for name, s in scenarios.load().items():
