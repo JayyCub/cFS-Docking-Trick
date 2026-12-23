@@ -3,7 +3,9 @@
 """
 Flies each scenario (sim/SIM_rpod/Modified_data/scenarios.py) once, unattended,
 through tools/closed_loop.sh, and checks that it ended as the scenario expects:
-"dock" is a hard mate with no abort, "abort" is an abort with no contact.
+"dock" is a hard mate with no abort, "hold" is fault protection's HOLD (LC's
+under-delivery, LIDAR or overspeed response) still in force at the end, "abort"
+is an abort with no contact.
 
     tools/run_scenarios.py                   all of them, about two minutes each
     tools/run_scenarios.py gps_outage ...    only these
@@ -17,6 +19,7 @@ Runs one after another: there is one cFS. Do not start it next to a Monte Carlo.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,10 +29,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ground"))
 sys.path.insert(0, str(ROOT / "tools"))
+import mission_db as db  # noqa: E402
 import scenarios  # noqa: E402
 from run_summary import summarize  # noqa: E402
 
+PHASE_HOLD = next(k for k, v in db.PHASES.items() if v == "HOLD")
 RUN_DIR = ROOT / "sim" / "SIM_rpod" / "RUN_nominal"
+
+
+# LC's own event when an actionpoint whose response is HOLD fires
+FDIR_HOLD = re.compile(r"LC \d+: [^\n]*: HOLD : AP = \d+")
 
 
 def verdict(expect, row):
@@ -44,6 +53,12 @@ def verdict(expect, row):
         if row.get("aborted"):
             return "aborted"
         return None if row.get("docked") else "did not reach hard mate"
+    if expect == "hold":
+        if "contact_t" in row or row.get("aborted"):
+            return "touched the ISS" if "contact_t" in row else "aborted"
+        if not row.get("fdir_hold"):
+            return "fault protection did not command HOLD"
+        return None if row.get("final_phase") == PHASE_HOLD else "did not stay in HOLD"
     if expect == "abort":
         if "contact_t" in row:
             return "touched the ISS"
@@ -67,7 +82,8 @@ def fly(name, out, stop_s):
         return {"docked": False, "auto_go_rc": rc, "error": "did not run (closed_loop exit %d)" % rc}
     if f"RPOD_SCENARIO {name}\n" not in log.read_text(errors="replace"):
         return {"docked": False, "auto_go_rc": rc, "error": "the sim did not fly this scenario"}
-    return dict(summarize(log, trk), auto_go_rc=rc)
+    cfs = (case / f"closed_loop_{name}_cfs.log").read_text(errors="replace")
+    return dict(summarize(log, trk), auto_go_rc=rc, fdir_hold=FDIR_HOLD.search(cfs) is not None)
 
 
 def main():

@@ -114,12 +114,12 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 | Name | What happens | Expected |
 |---|---|---|
 | `nominal` | 25 m, everything working (the default) | Docks |
-| `far_start` | Starts 55 m out and 4 m to the side | Docks |
-| `thruster_out` | One of the four forward-pushing Dracos stops firing at 60 s | Docks |
-| `lidar_dropout` | LIDAR blind for 15 s during the approach | Docks |
+| `far_start` | Starts 55 m out and about 7 m off the docking axis | Docks |
+| `thruster_out` | One of the four forward-pushing Dracos stops firing at 300 s, on the approach | Fault protection holds and waits for you |
+| `lidar_dropout` | LIDAR blind for 15 s from 300 s, on the approach | Docks |
 | `gps_outage` | Dragon's GPS receiver off from 60 s | Docks |
-| `star_tracker_outage` | No star tracker from 60 s to 180 s | Docks |
-| `imu_failure` | The inertial unit dies at 150 s | Aborts and retreats |
+| `star_tracker_outage` | No star tracker from 250 s to 370 s, on the approach | Docks |
+| `imu_failure` | The inertial unit dies at 300 s, on the approach | Aborts and retreats |
 
 `./run.sh --list-scenarios` prints this list. A console started by `run.sh` can also pick one ([below](#the-console-page)): `run.sh` restarts the flight software and the simulation with it, and the console stays up. Each restart gets its own logs (`run_<stamp>_2_cfs.log` and so on).
 
