@@ -84,6 +84,7 @@ The full map is in [ARCHITECTURE.md §15](ARCHITECTURE.md#15-repository-map).
 | 5006/udp | container → Mac | `THRUSTER_CMD` from cFS to the sim, via `host.docker.internal` |
 | 1234/udp | Mac → container | Ground commands into CI_LAB |
 | 2234/udp | container → Mac | TO_LAB telemetry to the ground console |
+| 2235/udp | Mac, local | Copy of the telemetry the console relays to the ground tools while it runs |
 | 7777/tcp | Mac | Trick variable server (viewer, `tools/sim_set.py`) |
 | 8080/tcp | Mac | Ground console and viewer |
 | 8090/tcp | Mac | Monte Carlo dashboard (`tools/mc_dashboard.py`) |
@@ -133,7 +134,7 @@ scripts/cfs-dev.sh bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1'
 
 # 2. ground console (new terminal)
 python3 ground/console_server.py           # http://localhost:8080, viewer at /viewer/
-python3 ground/console_server.py --demo    # scripted telemetry, no cFS or sim needed
+python3 ground/console_server.py --demo    # scripted telemetry, no cFS or sim needed; http://localhost:8081
 
 # 3. simulation (new terminal)
 source scripts/env.sh
@@ -225,7 +226,9 @@ python3 tools/make_replay.py run_logs/mc_<stamp>/seed_1/log_rpod.trk --site /tmp
 python3 -m http.server -d /tmp/replay 8765      # then open http://localhost:8765/
 ```
 
-`-o replay.json` writes only the data. The sim log and flight recorder files that `tools/closed_loop.sh` leaves beside a recording are used automatically (`--log` and `--fdr` name others). `--rate` sets the samples per sim second (5) and `--tail` how long after hard mate to keep (60 s; negative keeps everything). The site is about 12 MB, mostly the ISS model, with about 1 MB of replay data. It uses only relative URLs, so it works under a sub-path, and it carries the licence files its contents need. It must be served over HTTP: browsers do not load JavaScript modules from a file path. Nothing here publishes it.
+`-o replay.json` writes only the data. The sim log and flight recorder files that `tools/closed_loop.sh` leaves beside a recording are used automatically (`--log` and `--fdr` name others). `--rate` sets the samples per sim second (5) and `--tail` how long after hard mate to keep (60 s; negative keeps everything). The site is about 12 MB, mostly the ISS model, with about 1 MB of replay data. It uses only relative URLs, so it works under a sub-path, and it carries the licence files its contents need. It must be served over HTTP: browsers do not load JavaScript modules from a file path. The tool only writes files; it publishes nothing.
+
+The public copy, <https://jayycub.github.io/cFS-Docking-Trick/>, is GitHub Pages serving the `gh-pages` branch, which holds only a generated site. To update it, replace that branch's contents with a new `--site` folder and push.
 
 On the page: play/pause (`Space` or `K`), the scrub bar, `←` / `→` to step 5 s (30 s with `Shift`), speeds 1×, 5× and 20×, the cameras (`1`–`5`) and `G`. On a narrow screen the truth panel is behind the **data** button. `?t=475` in the address opens paused at that sim time, `?speed=1` sets the speed and `?cam=wide` the camera.
 
@@ -422,7 +425,7 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | Markdown link check | `python3 tools/check_docs_links.py` | seconds |
 | Flight vs sim table consistency | `python3 tools/check_consistency.py` | seconds |
 | World-model checks (no cFS): free drift vs closed-form CW, angular momentum vs predicted tidal torque, every sensor's bias and noise vs spec | `tools/check_world.py` | ~1 min |
-| SimLink smoke test (cFS + Python world stand-in, 14 FDIR / mode scenarios) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
+| SimLink smoke test (cFS + Python world stand-in, 14 FDIR / mode steps) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
 | Table integrity (CS → LC AP 6, with an MM poke into a live table) | start cFS, then `python3 tools/table_integrity_check.py` | ~1 min |
 | File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |
 | Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | 1–2 min |
@@ -431,7 +434,7 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20`, or `python3 tools/mc_compare.py <baseline> <candidate>` | seconds after the run |
 | Profiling (Trick per-job timing) | `tools/closed_loop.sh RUN_profile 1100`, then read `RUN_profile/log_frame_userjobs_main.trk` | ~1 min |
 
-`closed_loop.sh` exits 0 when GNC reports DOCKED, 2 on an ABORT, 1 on a timeout. Monte Carlo results land in `run_logs/mc_<stamp>/results.jsonl`, with each case's logs and truth recording beside it. Closed-loop runs are not bit-for-bit repeatable (cFS's background schedule and the host's UDP timing interleave with the lock-step cycle), so compare Monte Carlo runs statistically with `mc_compare.py`, not case by case.
+`closed_loop.sh` exits 0 when GNC reports DOCKED, 2 on an ABORT, 1 on a timeout, 3 if something failed to build or start. Monte Carlo results land in `run_logs/mc_<stamp>/results.jsonl`, with each case's logs and truth recording beside it. Closed-loop runs are not bit-for-bit repeatable (cFS's background schedule and the host's UDP timing interleave with the lock-step cycle), so compare Monte Carlo runs statistically with `mc_compare.py`, not case by case.
 
 ### Watching a Monte Carlo
 

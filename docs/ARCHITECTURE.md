@@ -38,7 +38,7 @@ The project splits the world the way a real spacecraft program does:
 |---|---|---|
 | The universe (orbits, gravity, atmosphere, contact) | Reality | **NASA Trick + JEOD**: both vehicles as 6-DOF bodies in Earth orbit, GGM05C gravity, MET drag, Sun/Moon, Earth rotation, contact |
 | The vehicle hardware (sensors, valves, latches, CMGs) | Avionics boxes, mechanisms | **C++ models on JEOD** (`sim/models/rpod`): sensors, Draco RCS, docking mechanism, ISS attitude control |
-| The flight computer | RTOS + flight software | **cFS** in a Docker container: the custom apps `sim_io`, `nav`, `gnc_app` and `rcs`, plus twelve NASA apps for fault protection, recording, health and safety, table integrity, housekeeping, memory diagnostics and file management |
+| The flight computer | RTOS + flight software | **cFS** in a Docker container: the custom apps `sim_io`, `nav`, `gnc_app` and `rcs`, plus thirteen NASA apps for commands and telemetry, scheduling, fault protection, recording, health and safety, table integrity, housekeeping, memory diagnostics and file management |
 | Mission control | Ground system | `ground/console_server.py` (browser console), the three.js viewer, `ground/gnc_cmd.py` (command uplink), `tools/fdr_decode.py` (recorder playback), all decoding through one mission database (`ground/mission_db.py`) |
 
 The rule that governs everything: **the simulation is only the physical world. All decision-making is flight software.** The sim doesn't know where the docking port is from flight software's point of view. It produces noisy sensor readings, and cFS has to work out its own navigation solution, decide what to do, choose thrusters and command valves. It also has to notice when something is wrong. That separation makes this a flight-software project rather than a game.
@@ -783,7 +783,7 @@ The Monte Carlo builds the sim and cFS once and flies every case on that build. 
 This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_filter_sim.c`) of the Unity era. Both carried their own simplified world in the old frames; the Trick/JEOD world is now the only truth model.
 
 ### 13.5 Continuous integration
-`.github/workflows/ci.yml` runs on every push and pull request:
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`:
 
 | Job | Runs |
 |---|---|
@@ -887,7 +887,7 @@ cFS-Docking-Trick/
 │   │   ├── S_overrides.mk        JEOD trickified build, include paths
 │   │   ├── Modified_data/        geometry.py (as-built geometry, shared with the viewer),
 │   │   │                         time_environment.py, vehicles.py, hardware.py, docking.py,
-│   │   │                         dispersions.py, logging.py
+│   │   │                         dispersions.py, logging.py, scenarios.py (selectable scenarios)
 │   │   └── RUN_nominal/, RUN_profile/, RUN_checks/   run inputs
 │   └── models/rpod/
 │       ├── rcs/                  DracoRcs
@@ -901,7 +901,9 @@ cFS-Docking-Trick/
 │   ├── mission_db.py             the mission database: MIDs, packet formats, commands, events
 │   ├── console_server.py         browser ground console (also serves the viewer)
 │   ├── web/console/              the console page
-│   ├── viewer/                   three.js viewer: index.html, viewer.js, crew_dragon.js, surface_paint.js, earth.js, plumes.js, iss_materials.js, model_align.js, assets/iss.glb
+│   ├── web/montecarlo/           the Monte Carlo dashboard page
+│   ├── scenarios.py              lists scenarios and passes the console's restart request to run.sh
+│   ├── viewer/                   three.js viewer: index.html, viewer.js, crew_dragon.js, surface_paint.js, earth.js, plumes.js, iss_materials.js, model_align.js, keys.js, replay.js (the replay page's player), assets/iss.glb
 │   ├── viewer_bridge.py          Trick variable server → viewer; hand controllers → sim
 │   ├── gnc_cmd.py                command uplink
 │   ├── cfs_link.py, cfdp.py      command/telemetry link for tools; CFDP class 1 receiver
@@ -912,6 +914,10 @@ cFS-Docking-Trick/
 │   ├── mm.py, fm.py, cfdp_get.py   memory diagnostics, file listings, CFDP file downlink
 │   ├── closed_loop.sh, auto_go.py   unattended cFS + sim run
 │   ├── monte_carlo.sh, run_summary.py, mc_compare.py   Monte Carlo, verdicts, regression gate
+│   ├── mc_dashboard.py           watch a Monte Carlo in a browser (read-only)
+│   ├── run_scenarios.py          fly every scenario, check each against its expected ending
+│   ├── make_replay.py            truth recording → static replay page
+│   ├── reboot_check.sh           repeated cFS starts inside one container
 │   ├── mc_verify.py, nav_accuracy.py   mission requirements over a Monte Carlo; NAV against truth
 │   ├── trace_matrix.py           requirements → evidence matrix (docs/VERIFICATION_MATRIX.md)
 │   ├── check_world.py            world-model checks (dynamics, momentum, sensor statistics)

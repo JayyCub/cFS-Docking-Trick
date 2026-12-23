@@ -8,18 +8,20 @@ A spacecraft rendezvous-and-docking simulator in which a Crew Dragon–style cha
 
 The rule that governs everything: **the simulation is only the physical world. All decision-making is flight software.** The sim produces noisy sensor readings and opens valves; cFS has to work out where it is, decide what to do, pick thrusters, and notice when something is wrong.
 
+**[Watch a recorded docking in your browser](https://jayycub.github.io/cFS-Docking-Trick/)**: a flight from a Monte Carlo run, played back in the 3D viewer on a desktop or a phone, with nothing to install.
+
 ![Dragon retracting onto the ISS forward port, with simulation truth and flight-software belief side by side](docs/img/Viewer_Wide_Retracting.png)
 
 ---
 
 ## Highlights
 
-- **Flight software that would fly.** Four mission apps (`sim_io`, `nav`, `gnc_app`, `rcs`) on cFE 7, configured by validated, uplinkable tables. Twelve NASA apps alongside them, each doing a real job through mission tables only: LC and SC (fault detection and stored responses), DS (flight recorder), HS (app health), CS (table checksums), HK (vehicle summary packet), MD (memory dwell of GNC internals), MM (memory peek and poke), CF and FM (files).
+- **Flight software that would fly.** Four mission apps (`sim_io`, `nav`, `gnc_app`, `rcs`) on cFE 7, configured by validated, uplinkable tables. Ten NASA apps alongside them, each doing a real job through mission tables only: LC and SC (fault detection and stored responses), DS (flight recorder), HS (app health), CS (table checksums), HK (vehicle summary packet), MD (memory dwell of GNC internals), MM (memory peek and poke), CF and FM (files). NASA's CI_LAB, TO_LAB and SCH_LAB carry commands, telemetry and the schedule.
 - **Navigation from raw sensors.** An inertial attitude MEKF with gyro-bias estimation and a 9-state translation Kalman filter in LVLH, fusing gyro, accelerometer, two-head star tracker, docking LIDAR, GPS and the ISS's state broadcast. Flight software builds its own LVLH frame from that broadcast.
 - **A real world to fly in.** JEOD 6-DOF dynamics in J2000 at 200 Hz: GGM05C gravity, MET drag, Sun and Moon, Earth rotation, gravity-gradient torque. A control-moment-gyro ISS, Draco thrusters with rise, tail-off and per-unit errors, propellant that moves the centre of mass.
 - **Docking is physics, not a trigger.** An IDSS-style soft-capture ring with guide petals on JEOD contact, load attenuation, three latches that only catch when they line up, then retraction and hard capture.
 - **Aborts are a manoeuvre.** ABORT backs away until a closed-form Clohessy-Wiltshire prediction shows the free drift stays clear of the station for an orbit.
-- **Verified in layers.** World-model checks against closed-form physics, a 14-scenario fault-injection smoke test against the real flight executable, a CS→LC integrity test, closed-loop dockings and a dispersed Monte Carlo with a statistical regression gate. CI builds the flight software and flies the smoke test on every push.
+- **Verified in layers.** World-model checks against closed-form physics, a 14-step fault-injection smoke test against the real flight executable, a CS→LC integrity test, closed-loop dockings and a dispersed Monte Carlo with a statistical regression gate. CI builds the flight software and flies the smoke test on every pull request and every push to `main`.
 
 ---
 
@@ -114,7 +116,7 @@ cd cFS-Docking-Trick
 2. **Take the sticks** at any point: WASD/RF and the arrow keys in the viewer put GNC in MANUAL; GO hands control back.
 3. **Break something** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1` fails the IMU in the running sim; two seconds later flight software declares navigation lost and LC/SC command the retreat. Set it back to 0, then press FDIR (re-arm) and GO.
 
-`./run.sh --fast` runs the sim as fast as cFS answers. With no Trick install, `python3 ground/console_server.py --demo` shows the console on scripted telemetry.
+`./run.sh --fast` runs the sim as fast as cFS answers. With no Trick install, `python3 ground/console_server.py --demo` shows the console on scripted telemetry at <http://localhost:8081>.
 
 ---
 
@@ -125,7 +127,7 @@ cd cFS-Docking-Trick
 | World-model checks (`tools/check_world.py`) | Free drift matches closed-form Clohessy-Wiltshire to 0.37 m over 10 minutes; angular momentum changes only by the predicted gravity-gradient torque; every sensor's bias and noise matches its spec |
 | Compile gates and static analysis | `-std=c99 -pedantic -Wall -Werror`; size and offset asserts on every interface struct, with the sim compiling the flight-software ICD header itself; cppcheck and CodeQL in CI |
 | Flight/ground parity tests | The ground's mission database agrees with the flight-software headers and tables: message IDs, layouts, command codes, actionpoints |
-| SimLink smoke test (`tools/simlink_smoke.py`) | The real cFS executable against a Python world: 14 scenarios including link loss, dead thrusters, a failed IMU, a LIDAR jump, overspeed, leaving the corridor, and HOLD after an abort |
+| SimLink smoke test (`tools/simlink_smoke.py`) | The real cFS executable against a Python world: 14 steps including link loss, dead thrusters, a failed IMU, a LIDAR jump, overspeed, leaving the corridor, and HOLD after an abort |
 | Table integrity (`tools/table_integrity_check.py`) | A byte flipped in a live table with MM is caught by CS and raised by LC |
 | Closed loop and Monte Carlo (`tools/monte_carlo.sh`) | Full dockings against the Trick/JEOD world with dispersed start state, mass properties, orbit geometry and hardware errors; compared statistically against a baseline (`tools/mc_compare.py`) |
 

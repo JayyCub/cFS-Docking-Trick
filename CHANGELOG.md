@@ -1,8 +1,10 @@
 # Changelog
 
-Notable changes to the project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases will use [Semantic Versioning](https://semver.org/). Before the first tagged release, milestones are listed by date.
+Notable changes to the project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use [Semantic Versioning](https://semver.org/). Before the first tagged release, milestones are listed by date.
 
 ## [Unreleased]
+
+## [1.0.0] — 2026-12-23
 
 The project becomes self-contained: the flight software lives here, the idle NASA apps do real jobs, and every layer has automated checks.
 
@@ -63,7 +65,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 - **Viewer:** the ISS port camera sits below the port, where Dragon's open nose cone does not block it, and Dragon's frame axes show only in the debug view.
 - `gnc_cmd.py` is generated from the command dictionary (`--list`).
 - The console relays every telemetry packet to a local tap port (2235), so the ground tools work while it runs, and shows CS's table-checksum state.
-- **Replay page** (`tools/make_replay.py`, `ground/viewer/replay.js`). A recorded run becomes a static web page that plays the docking in the 3D view with play/pause, a scrub bar and 1×/5×/20× speeds, on a desktop or a phone, with no server code. Values the recording lacks are derived from recorded ones or left out. The live view is unchanged.
+- **Replay page** (`tools/make_replay.py`, `ground/viewer/replay.js`). A recorded run becomes a static web page that plays the docking in the 3D view with play/pause, a scrub bar and 1×/5×/20× speeds, on a desktop or a phone, with no server code. Values the recording lacks are derived from recorded ones or left out. The live view is unchanged. One docking is published at <https://jayycub.github.io/cFS-Docking-Trick/>.
 
 ### Verification and tooling
 
@@ -84,7 +86,7 @@ The project becomes self-contained: the flight software lives here, the idle NAS
 ### Documentation
 
 - `docs/` reorganised: `ARCHITECTURE.md` (was `PROJECT_OVERVIEW.md`), the operations and developer guides brought up to date, and a known-limitations section added. The RCS thruster tables were regenerated in the right-handed body frame. The Unity-era documents and the project journal moved to `docs/history/`.
-- `docs/VV_REPORT.md`: a verification and validation report in the shape of NASA-STD-7009A. It covers intended use, results against the IDSS contact conditions, analyses, a credibility assessment and open findings. The closing rate at contact (4 of 20 cases at 0.1002–0.1010 m/s against the IDSS limit of 0.10) is finding F-1.
+- `docs/VV_REPORT.md`: a verification and validation report in the shape of NASA-STD-7009A. It covers intended use, results against the IDSS contact conditions, analyses, a credibility assessment and open findings. The closing rate at contact (4 of 20 cases at 0.1002–0.1010 m/s against the IDSS limit of 0.10) is finding F-1, now closed. An unusually wide spread of the alignment at hard mate in the last Monte Carlo before the release is finding F-7, open.
 - NAV accuracy restated from measurement: within about 0.5 cm of truth inside 2 m, up to 6.5 cm at the 25 m start (was "1–3 cm over the whole approach"). The requirement scales with range.
 - Licensing: Apache-2.0, with `NOTICE` and `THIRD_PARTY.md`. Each of the project's own source files carries an `SPDX-License-Identifier` line. NASA's files keep their own headers.
 
