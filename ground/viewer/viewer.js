@@ -14,6 +14,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ALIGN } from './model_align.js';
 import { buildCrewDragon } from './crew_dragon.js';
+import { buildEarth } from './earth.js';
 
 const params = new URLSearchParams(location.search);
 const EARTH_R = 6371000;
@@ -91,17 +92,9 @@ scene.add(stars);
   stars.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false })));
 }
 
-// Earth below (nadir = +Z), with a thin atmosphere rim.
-const earth = new THREE.Group();
-{
-  const geo = new THREE.SphereGeometry(EARTH_R, 128, 64);
-  earth.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1d4f8a, roughness: 0.9, metalness: 0 })));
-  const atm = new THREE.Mesh(new THREE.SphereGeometry(EARTH_R * 1.012, 128, 64),
-    new THREE.MeshBasicMaterial({ color: 0x5aa0ff, transparent: true, opacity: 0.12, side: THREE.BackSide,
-      blending: THREE.AdditiveBlending, depthWrite: false }));
-  earth.add(atm);
-}
-scene.add(earth);
+// Earth below (nadir = +Z), generated in code (earth.js).
+const earth = buildEarth(EARTH_R);
+scene.add(earth.mesh);
 
 // ---------------------------------------------------------------------------
 // Vehicles
@@ -302,9 +295,8 @@ function updateScene() {
     p.material.opacity = 0.55 * l;
   });
   if (Number.isFinite(truth.n) && Number.isFinite(truth.t)) stars.rotation.set(0, truth.n * truth.t, 0);
-  // Earth: centre straight down (nadir) by radius + altitude.
   const alt = truth.alt ?? 418000;
-  earth.position.set(0, 0, EARTH_R + alt);
+  let sunNow = null;
   // Sun, and whether the station is in Earth's shadow.
   if (truth.sun && !truth.sun.includes(null)) {
     const s = sunDir.fromArray(truth.sun).normalize();
@@ -313,8 +305,11 @@ function updateScene() {
     const eclipsed = s.dot(toEarth) > Math.cos(Math.asin(EARTH_R / (EARTH_R + alt)));
     sun.intensity = eclipsed ? 0.0 : SUN;
     scene.environmentIntensity = eclipsed ? 0.25 : 1;   // dim, but the crew view stays usable
+    sunNow = s;
     setText('sunlit', eclipsed ? 'eclipse' : 'sunlit', eclipsed ? 'warn' : 'ok');
   }
+  // Earth: centre straight down (nadir) by radius + altitude.
+  earth.set(alt, sunNow, truth.n, truth.t);
 }
 
 // ---------------------------------------------------------------------------

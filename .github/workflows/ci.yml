@@ -50,9 +50,9 @@ jobs:
         run: python -m unittest discover -s tests/ground -v
       - name: Tool unit tests
         run: python -m unittest discover -s tests/tools -v
-      - name: Dragon model against the sim's geometry
+      - name: Viewer tests (Dragon model against the sim's geometry, scenery)
         if: matrix.python == '3.12'
-        run: node --test tests/viewer/crew_dragon.test.mjs
+        run: node --test tests/viewer/*.test.mjs
       - name: Markdown links
         if: matrix.python == '3.12'
         run: python tools/check_docs_links.py
