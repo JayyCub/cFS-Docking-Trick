@@ -11,6 +11,8 @@
 #   RPOD_VS_PORT=<n>   Trick variable server port for the viewer (default 7777)
 #   RPOD_SEED=<n>      Monte Carlo case: disperse start pose, mass properties,
 #                      orbit geometry and hardware errors (Modified_data/dispersions.py)
+#   RPOD_SCENARIO=<name>  start pose and failures (Modified_data/scenarios.py;
+#                      default nominal)
 ################################################################################
 
 import os
@@ -22,6 +24,12 @@ def _exec(path):
 
 _exec("Modified_data/geometry.py")
 _exec("Modified_data/time_environment.py")
+
+_scenario = os.environ.get("RPOD_SCENARIO") or "nominal"
+_exec("Modified_data/scenarios.py")
+if _scenario not in SCENARIOS:
+    raise SystemExit("RPOD_SCENARIO=%s: no such scenario (%s)" % (_scenario, ", ".join(SCENARIOS)))
+DRAGON_CM_FROM_PORT_L, DRAGON_VEL_L = scenario_start(_scenario, DRAGON_CM_FROM_PORT_L, DRAGON_VEL_L)
 
 _seed = os.environ.get("RPOD_SEED")
 if _seed:
@@ -39,6 +47,10 @@ _exec("Modified_data/docking.py")
 _exec("Modified_data/logging.py")
 
 log_rpod(0.2)
+
+print("RPOD_SCENARIO %s" % _scenario)
+for _t, _event in scenario_events(_scenario):
+    trick.add_read(_t, _event)
 
 # Variable server on a fixed port, so the viewer / ground console can find it.
 trick.var_server_set_port(int(os.environ.get("RPOD_VS_PORT", "7777")))

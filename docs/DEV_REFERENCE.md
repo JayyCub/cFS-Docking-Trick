@@ -55,6 +55,7 @@ RpodTruth     → TRUTH (viewer, logs only)
 | `sim/SIM_rpod/Modified_data/hardware.py` | Sensor specs, RCS dispersions, ISS controller gains, SimLink endpoint | Changing a sensor, its noise or mounting |
 | `sim/SIM_rpod/Modified_data/docking.py` | Ring body, contact materials and stiffness, mechanism gains, latch windows, sequencing | Changing the docking system |
 | `sim/SIM_rpod/Modified_data/time_environment.py` | Epoch, time scales, gravity degree, atmosphere, integrator | Changing the environment |
+| `sim/SIM_rpod/Modified_data/scenarios.py` | Selectable scenarios (`RPOD_SCENARIO`): start pose, scheduled failures, expected ending. Also read by the ground (`ground/scenarios.py`) | Adding or changing a scenario |
 | `sim/SIM_rpod/Modified_data/dispersions.py` | Monte Carlo dispersions (`RPOD_SEED`) | Changing what the Monte Carlo varies |
 | `sim/models/rpod/sensors/` | `ChaserSensors`: gyro, accelerometer (lever arm), two-head star tracker, LIDAR, GPS, ISS broadcast, fault switches | Changing a sensor model |
 | `sim/models/rpod/rcs/` | `DracoRcs`: valve timing, rise/tail-off, unit errors, step-average force/torque, propellant flow | Changing thruster hardware behaviour |
