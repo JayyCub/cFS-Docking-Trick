@@ -1,0 +1,50 @@
+# CodeQL (security-and-quality) over the flight software as it is built.
+# Alerts are reported for the mission's own code; NASA's components are
+# compiled (the apps need them) but filtered out.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    name: Analyze (C)
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+    steps:
+      - name: Toolchain (as docker/Dockerfile)
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev make cmake git python3 ca-certificates
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: c-cpp
+          build-mode: manual
+          queries: security-and-quality
+          config: |
+            paths:
+              - fsw/apps/gnc_app
+              - fsw/apps/nav
+              - fsw/apps/rcs
+              - fsw/apps/sim_io
+              - fsw/rpod_defs
+      - name: Build
+        run: make -C fsw -j"$(nproc)"
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:c-cpp"

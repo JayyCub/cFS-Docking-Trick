@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 One-line JSON verdict for a closed-loop run, from the sim's console log and its
 truth recording:
@@ -7,11 +8,20 @@ truth recording:
 
 Fields: docked (hard mate reached), first-contact conditions (closing speed,
 lateral miss, angle), soft-capture and hard-mate times, hard-mate alignment,
-propellant used, peak ring load, aborts seen, lock-step timeouts, and the
-Monte Carlo dispersions if the run had RPOD_SEED set.
+propellant used, peak ring load, aborts seen, lock-step timeouts, link and
+actuator health (rx_bad: corrupt frames from cFS, rx_stale: answers to an
+older cycle, commands_rejected: invalid valve on-times; link_ok is false if
+rx_bad or commands_rejected is nonzero), and the Monte Carlo dispersions if
+the run had RPOD_SEED set.
+
+The docking events come from the recording's docking.mech.* channels. For a
+recording made before those were logged, they are parsed from the sim's
+DockingMechanism console messages instead.
 """
 
+import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -23,15 +33,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FLOAT = r"(-?[\d.]+(?:e-?\d+)?)"
 
 
-def summarize(sim_log, trk_path):
-    text = Path(sim_log).read_text(errors="replace")
-    out = {"docked": False}
-
-    m = re.search(r"RPOD_DISPERSIONS seed=(\d+) (\{.*\})", text)
-    if m:
-        out["seed"] = int(m.group(1))
-        out["dispersions"] = json.loads(m.group(2))
-
+def _mech_from_log(text, out):
+    """Docking events from the DockingMechanism console messages (recordings
+    made before docking.mech.* was logged)."""
     m = re.search(r"t=" + FLOAT + r" STOWED -> COMPLIANT \(port axial " + FLOAT + r" m, lateral " + FLOAT +
                   r" m, angle " + FLOAT + r" deg, rel speed " + FLOAT, text)
     if m:
@@ -45,26 +49,67 @@ def summarize(sim_log, trk_path):
     if m:
         out.update(docked=True, hard_mate_t=float(m.group(1)), mate_axial_m=float(m.group(2)),
                    mate_lateral_m=float(m.group(3)), mate_angle_deg=float(m.group(4)))
+
+
+def _mech_from_trk(d, out):
+    """Docking events from the recorded docking.mech.* channels (latched at
+    each event, -1 times until it happens), last record."""
+    last = {k: v[-1] for k, v in d.items() if k.startswith("docking.mech.") and v}
+    if last.get("docking.mech.first_contact_t", -1.0) >= 0.0:
+        out.update(contact_t=last["docking.mech.first_contact_t"],
+                   contact_lateral_m=last["docking.mech.contact_lateral_m"],
+                   contact_angle_deg=math.degrees(last["docking.mech.contact_angle_rad"]),
+                   contact_speed_mps=last["docking.mech.contact_speed_mps"])
+    if last.get("docking.mech.soft_capture_t", -1.0) >= 0.0:
+        out["soft_capture_t"] = last["docking.mech.soft_capture_t"]
+    if last.get("docking.mech.hard_mate_t", -1.0) >= 0.0:
+        out.update(docked=True, hard_mate_t=last["docking.mech.hard_mate_t"],
+                   mate_axial_m=last["docking.mech.mate_axial_m"],
+                   mate_lateral_m=last["docking.mech.mate_lateral_m"],
+                   mate_angle_deg=math.degrees(last["docking.mech.mate_angle_rad"]))
+
+
+def summarize(sim_log, trk_path):
+    text = Path(sim_log).read_text(errors="replace")
+    out = {"docked": False}
+
+    m = re.search(r"RPOD_DISPERSIONS seed=(\d+) (\{.*\})", text)
+    if m:
+        out["seed"] = int(m.group(1))
+        out["dispersions"] = json.loads(m.group(2))
+
+    d = read_trk(trk_path) if trk_path and Path(trk_path).exists() else None
+    if d is not None and "docking.mech.hard_mate_t" in d:
+        _mech_from_trk(d, out)
+    else:
+        _mech_from_log(text, out)
     out["sim_errors"] = len(re.findall(r"Traceback \(most recent call last\)", text)) + len(
         re.findall(r"DIAGNOSTIC: (?!Reached termination)", text))
 
-    if trk_path and Path(trk_path).exists():
-        d = read_trk(trk_path)
+    if d is not None:
         phases = d.get("hw.simlink.gnc_phase", [])
         out["aborted"] = 6 in phases
         out["final_phase"] = phases[-1] if phases else None
         out["prop_used_kg"] = round(max(d.get("hw.rcs.prop_used_kg", [0])), 3)
         out["timeouts"] = max(d.get("hw.simlink.timeouts", [0]))
         out["sim_end_t"] = d["sys.exec.out.time"][-1]
+        if "docking.mech.peak_ring_load_N" in d:
+            out["peak_ring_load_N"] = round(max(d["docking.mech.peak_ring_load_N"]), 1)
+        if "hw.simlink.rx_bad" in d:
+            for k in ("hw.simlink.rx_bad", "hw.simlink.rx_stale", "hw.rcs.commands_rejected"):
+                out[k.split(".")[-1]] = max(d.get(k, [0]))
+            out["link_ok"] = out["rx_bad"] == 0 and out["commands_rejected"] == 0
     return out
 
 
 def main():
-    if len(sys.argv) < 2:
-        print(__doc__)
-        return 1
-    trk = sys.argv[2] if len(sys.argv) > 2 else ROOT / "sim/SIM_rpod/RUN_nominal/log_rpod.trk"
-    print(json.dumps(summarize(sys.argv[1], trk)))
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("log", help="the sim's console log")
+    ap.add_argument("trk", nargs="?", default=ROOT / "sim/SIM_rpod/RUN_nominal/log_rpod.trk",
+                    help="the truth recording (default: %(default)s)")
+    a = ap.parse_args()
+    print(json.dumps(summarize(a.log, a.trk)))
     return 0
 
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # ISS and Dragon: mass properties, initial states, gravity and drag.
 # Requires geometry.py and time_environment.py to have been exec'd.

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Reader for Trick binary data recordings (*.trk, DRBinary).
 
@@ -15,6 +16,7 @@ parameter: int32 name length + name, int32 units length + units, int32 Trick typ
 int32 size; then fixed-size records of all parameters back to back.
 """
 
+import argparse
 import struct
 import sys
 
@@ -70,23 +72,36 @@ def read_trk(path):
     rec_size = struct.calcsize(rec_fmt)
     nrec = (len(buf) - off) // rec_size
     cols = {name: [] for name in names}
-    for k in range(nrec):
-        vals = struct.unpack_from(rec_fmt, buf, off + k * rec_size)
-        for name, v in zip(names, vals):
-            cols[name].append(v)
+    if len(cols) != len(names):
+        # A channel recorded twice: keep the interleaved per-record order.
+        for k in range(nrec):
+            vals = struct.unpack_from(rec_fmt, buf, off + k * rec_size)
+            for name, v in zip(names, vals):
+                cols[name].append(v)
+        return cols
+    # Every record in one unpack call, then one strided slice per channel (a
+    # trailing partial record, from a run killed mid-write, is ignored).
+    flat = struct.unpack_from(endian + "".join(fmts) * nrec, buf, off)
+    for k, name in enumerate(names):
+        cols[name] = list(flat[k::n])
     return cols
 
 
 def main(argv):
-    if len(argv) < 2:
-        print(__doc__)
-        return 1
-    data = read_trk(argv[1])
-    if len(argv) == 2:
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("file", help="Trick binary recording (*.trk)")
+    ap.add_argument("chans", nargs="*", help="channels to dump as CSV (omit to list the channels)")
+    a = ap.parse_args(argv[1:])
+    data = read_trk(a.file)
+    if not a.chans:
         for name in data:
             print(name)
         return 0
-    chans = argv[2:]
+    missing = [c for c in a.chans if c not in data]
+    if missing:
+        ap.error("no such channel: " + ", ".join(missing))
+    chans = a.chans
     print(",".join(chans))
     for row in zip(*(data[c] for c in chans)):
         print(",".join("%.10g" % v for v in row))

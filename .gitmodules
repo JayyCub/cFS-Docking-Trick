@@ -1,3 +1,54 @@
-[submodule "cFS"]
-	path = cFS
-	url = https://github.com/JayyCub/cFS-RPOD-Trick.git
+[submodule "fsw/cfe"]
+	path = fsw/cfe
+	url = https://github.com/nasa/cFE.git
+[submodule "fsw/osal"]
+	path = fsw/osal
+	url = https://github.com/nasa/osal.git
+[submodule "fsw/psp"]
+	path = fsw/psp
+	url = https://github.com/nasa/PSP.git
+[submodule "fsw/apps/ci_lab"]
+	path = fsw/apps/ci_lab
+	url = https://github.com/nasa/ci_lab.git
+[submodule "fsw/apps/to_lab"]
+	path = fsw/apps/to_lab
+	url = https://github.com/nasa/to_lab.git
+[submodule "fsw/apps/sch_lab"]
+	path = fsw/apps/sch_lab
+	url = https://github.com/nasa/sch_lab.git
+[submodule "fsw/apps/cf"]
+	path = fsw/apps/cf
+	url = https://github.com/nasa/CF.git
+[submodule "fsw/apps/cs"]
+	path = fsw/apps/cs
+	url = https://github.com/nasa/CS.git
+[submodule "fsw/apps/ds"]
+	path = fsw/apps/ds
+	url = https://github.com/nasa/DS.git
+[submodule "fsw/apps/fm"]
+	path = fsw/apps/fm
+	url = https://github.com/nasa/FM.git
+[submodule "fsw/apps/hk"]
+	path = fsw/apps/hk
+	url = https://github.com/nasa/HK.git
+[submodule "fsw/apps/hs"]
+	path = fsw/apps/hs
+	url = https://github.com/nasa/HS.git
+[submodule "fsw/apps/lc"]
+	path = fsw/apps/lc
+	url = https://github.com/nasa/LC.git
+[submodule "fsw/apps/md"]
+	path = fsw/apps/md
+	url = https://github.com/nasa/MD.git
+[submodule "fsw/apps/mm"]
+	path = fsw/apps/mm
+	url = https://github.com/nasa/MM.git
+[submodule "fsw/apps/sc"]
+	path = fsw/apps/sc
+	url = https://github.com/nasa/SC.git
+[submodule "fsw/tools/elf2cfetbl"]
+	path = fsw/tools/elf2cfetbl
+	url = https://github.com/nasa/elf2cfetbl.git
+[submodule "fsw/tools/tblCRCTool"]
+	path = fsw/tools/tblCRCTool
+	url = https://github.com/nasa/tblCRCTool.git

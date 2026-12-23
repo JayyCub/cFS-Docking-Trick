@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Dragon reaction control system "hardware": 16 Draco thrusters driven by
@@ -11,8 +12,12 @@ PURPOSE:
      impulse, which moves the vehicle's centre of mass and inertia in JEOD.
 
      The force and torque handed to JEOD are the exact averages over the coming
-     integration step, so a valve edge that falls inside a step still delivers
-     the right impulse.)
+     integration step (the thrust profile is integrated in closed form), so a
+     valve edge that falls inside a step still delivers the right impulse.
+
+     Configuration: Modified_data/hardware.py sets every configuration value
+     and is the source of truth; the constructor values are only fallbacks
+     for a bare instance.)
 
 REFERENCE:
     (((Draco thruster: 400 N vacuum thrust, ~300 s Isp, SpaceX Dragon user guide)))

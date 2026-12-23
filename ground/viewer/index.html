@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dragon / ISS — 3D view</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6.5' fill='none' stroke='%235cc8d6' stroke-width='2'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%235cc8d6'/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #05070b; --panel: rgba(10, 14, 22, 0.82); --edge: rgba(120, 150, 190, 0.25);
+    --text: #d6e2f0; --dim: #7f93ab; --truth: #7fd3ff; --fsw: #ffd27f; --ok: #6ee7a0; --warn: #ffb35c; --bad: #ff6b6b;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+    font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  canvas { display: block; }
+  .panel { position: absolute; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px;
+    padding: 8px 10px; backdrop-filter: blur(4px); }
+  #top { top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 14px; align-items: center;
+    white-space: nowrap; }
+  #top b { font-weight: 600; }
+  .pill { padding: 1px 7px; border-radius: 9px; border: 1px solid var(--edge); }
+  #truth { top: 52px; left: 10px; width: 250px; }
+  #fsw { top: 52px; right: 10px; width: 250px; }
+  h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  #truth h3 { color: var(--truth); }  #fsw h3 { color: var(--fsw); }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 1px 0; }  td:first-child { color: var(--dim); }  td:last-child { text-align: right; }
+  #cams { bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+  button { background: transparent; color: var(--text); border: 1px solid var(--edge); border-radius: 4px;
+    padding: 4px 9px; font: inherit; cursor: pointer; }
+  button.on { border-color: var(--truth); color: var(--truth); }
+  #help { bottom: 10px; left: 10px; width: 250px; color: var(--dim); }
+  #help kbd { color: var(--text); }
+  #hc { bottom: 10px; right: 10px; width: 250px; }
+  #reticle { position: absolute; inset: 0; pointer-events: none; display: none; }
+  #reticle::before, #reticle::after { content: ""; position: absolute; background: rgba(110, 231, 160, 0.7); }
+  #reticle::before { left: 50%; top: 35%; width: 1px; height: 30%; }
+  #reticle::after { top: 50%; left: 35%; height: 1px; width: 30%; }
+  #banner { top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 14px; display: none; text-align: center; }
+  .nav { display: flex; gap: 2px; }
+  .nav a { color: var(--dim); text-decoration: none; padding: 1px 7px; border-radius: 9px; border: 1px solid transparent; }
+  .nav a:hover { color: var(--text); border-color: var(--edge); }
+  .nav a[aria-current="page"] { color: var(--text); border-color: var(--edge); }
+  #f_link { float: right; text-transform: none; letter-spacing: 0; }
+  #fsw.stale table { opacity: 0.5; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="reticle"></div>
+<div id="top" class="panel">
+  <nav class="nav"><a href="/">Console</a><a href="/viewer/" aria-current="page">3D View</a></nav>
+  <span>sim <b id="simt">—</b></span>
+  <span>GNC <b id="phase" class="pill">—</b></span>
+  <span>dock <b id="mech" class="pill">—</b></span>
+  <span>link <b id="link" class="pill">—</b></span>
+  <span id="sunlit" class="pill">—</span>
+</div>
+
+<div id="truth" class="panel">
+  <h3>Truth (simulation)</h3>
+  <table>
+    <tr><td>port range (axial)</td><td id="t_axial">—</td></tr>
+    <tr><td>lateral miss</td><td id="t_lat">—</td></tr>
+    <tr><td>closing speed</td><td id="t_close">—</td></tr>
+    <tr><td>attitude error</td><td id="t_att">—</td></tr>
+    <tr><td>relative rate</td><td id="t_rate">—</td></tr>
+    <tr><td>propellant used</td><td id="t_prop">—</td></tr>
+    <tr><td>ring load (peak)</td><td id="t_load">—</td></tr>
+    <tr><td>latches</td><td id="t_latch">—</td></tr>
+    <tr><td>ISS attitude error</td><td id="t_issatt">—</td></tr>
+    <tr><td>ISS CMG momentum</td><td id="t_cmg">—</td></tr>
+    <tr><td>altitude</td><td id="t_alt">—</td></tr>
+    <tr><td>star tracker head</td><td id="t_st">—</td></tr>
+  </table>
+</div>
+
+<div id="fsw" class="panel">
+  <h3>Flight software (cFS) <span id="f_link">no tlm</span></h3>
+  <table>
+    <tr><td>range</td><td id="f_range">—</td></tr>
+    <tr><td>lateral</td><td id="f_lat">—</td></tr>
+    <tr><td>closing speed</td><td id="f_close">—</td></tr>
+    <tr><td>pitch / yaw / roll err</td><td id="f_pyr">—</td></tr>
+    <tr><td>nav σ pos / vel</td><td id="f_sig">—</td></tr>
+    <tr><td>relative nav</td><td id="f_relnav">—</td></tr>
+    <tr><td>LVLH frame</td><td id="f_lvlh">—</td></tr>
+    <tr><td>attitude source</td><td id="f_attsrc">—</td></tr>
+    <tr><td>drift-safe range</td><td id="f_drift">—</td></tr>
+    <tr><td>FDIR</td><td id="f_fdir">—</td></tr>
+  </table>
+</div>
+
+<div id="help" class="panel">
+  <b>Hand controllers</b> (crew, through cFS)<br>
+  translate <kbd>W</kbd>/<kbd>S</kbd> fwd/aft, <kbd>A</kbd>/<kbd>D</kbd> left/right, <kbd>R</kbd>/<kbd>F</kbd> up/down<br>
+  rotate <kbd>↑</kbd>/<kbd>↓</kbd> pitch, <kbd>←</kbd>/<kbd>→</kbd> yaw, <kbd>Q</kbd>/<kbd>E</kbd> roll<br>
+  cameras <kbd>1</kbd>–<kbd>5</kbd>, debug geometry <kbd>G</kbd>
+</div>
+<div id="hc" class="panel">
+  <h3>Sticks</h3>
+  <table>
+    <tr><td>THC x / y / z</td><td id="hc_t">0 / 0 / 0</td></tr>
+    <tr><td>RHC p / y / r</td><td id="hc_r">0 / 0 / 0</td></tr>
+  </table>
+</div>
+
+<div id="cams" class="panel">
+  <button data-cam="chase">1 chase</button>
+  <button data-cam="dock">2 docking cam</button>
+  <button data-cam="iss">3 ISS port cam</button>
+  <button data-cam="wide">4 wide</button>
+  <button data-cam="free">5 free</button>
+</div>
+<div id="banner" class="panel"></div>
+
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

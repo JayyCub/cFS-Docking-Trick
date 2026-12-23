@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 World-model verification: runs (or reads) sim/SIM_rpod/RUN_checks and checks
 
@@ -9,7 +10,7 @@ World-model verification: runs (or reads) sim/SIM_rpod/RUN_checks and checks
      the Dragon + capture-ring pair about its CoM is gravity gradient across
      the ring's 4 m offset. The change in the pair's inertial angular momentum
      must match that tidal torque integrated from the recorded positions.
-  3. Sensor statistics vs the hardware spec in Docs/SIMLINK_ICD.md: gyro bias
+  3. Sensor statistics vs the hardware spec in docs/SIMLINK_ICD.md: gyro bias
      and noise, accelerometer bias and noise, star tracker cross / roll noise,
      LIDAR range and angle noise, GPS error size.
 
@@ -19,6 +20,7 @@ World-model verification: runs (or reads) sim/SIM_rpod/RUN_checks and checks
 Exit status 0 if every check passes.
 """
 
+import argparse
 import math
 import os
 import statistics as st
@@ -32,7 +34,7 @@ from trk import read_trk  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 SIM = ROOT / "sim" / "SIM_rpod"
 
-# Hardware spec (Docs/SIMLINK_ICD.md, Modified_data/hardware.py)
+# Hardware spec (docs/SIMLINK_ICD.md, Modified_data/hardware.py)
 GYRO_BIAS = (1.5e-6, -1.0e-6, 2.0e-6)
 GYRO_NOISE = 1.0e-5
 ACCEL_BIAS = (2.0e-5, -1.5e-5, 3.0e-5)
@@ -96,7 +98,11 @@ def check(name, ok, detail):
 
 
 def main():
-    if "--no-run" not in sys.argv:
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("--no-run", action="store_true", help="check the last recording instead of running the sim")
+    a = ap.parse_args()
+    if not a.no_run:
         exe = next(SIM.glob("S_main_*.exe"), None)
         if exe is None:
             print("build the sim first: sim/build.sh")
@@ -175,7 +181,8 @@ def main():
         dt = t[i] - t[i - 1]
         pred = [pred[j] + 0.5 * dt * (prev[j] + cur[j]) for j in range(3)]
         prev = cur
-        dH = [H(i)[j] - H0[j] for j in range(3)]
+        Hi = H(i)
+        dH = [Hi[j] - H0[j] for j in range(3)]
         actual_end = math.hypot(*dH)
         worst_res = max(worst_res, math.dist(dH, pred))
     Hm = math.hypot(*H0)

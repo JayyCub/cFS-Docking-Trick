@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Dragon Draco RCS hardware model; see draco_rcs.hh.)
@@ -108,40 +109,69 @@ void DracoRcs::close_all(double t_now)
     }
 }
 
-/* Thrust fraction at time t for thruster i: linear rise after open, linear tail
-** off after close (from whatever level it had reached). */
-static double level_at(double t, double t_open, double t_close, double rise, double tail)
+/* Integral over [a, b] of the straight line through (x0, l0) and (x1, l1),
+** restricted to [x0, x1]. */
+static double line_integral(double a, double b, double x0, double x1, double l0, double l1)
 {
-    if(t < t_open)
+    const double lo = std::max(a, x0);
+    const double hi = std::min(b, x1);
+    if(hi <= lo)
     {
         return 0.0;
     }
-    auto rising = [&](double tt) { return (rise > 0.0) ? std::min(1.0, (tt - t_open) / rise) : 1.0; };
-    if(t <= t_close)
-    {
-        return rising(t);
-    }
-    const double at_close = rising(t_close);
-    if(tail <= 0.0)
-    {
-        return 0.0;
-    }
-    return std::max(0.0, at_close * (1.0 - (t - t_close) / tail));
+    const double slope = (l1 - l0) / (x1 - x0);
+    return (hi - lo) * (l0 + slope * (0.5 * (lo + hi) - x0));
 }
 
+/* Average thrust fraction of thruster i over [t0, t1], exactly.
+**
+** The thrust profile of one pulse is piecewise linear: a linear rise from
+** valve open (reaching full thrust after rise_time_s, or the level reached
+** if the valve closes first), full thrust until close, then a linear tail-off
+** from that level to zero over tail_off_s. The integral is the sum of each
+** linear piece's integral over its overlap with the step.
+**
+** (Earlier versions used a 16-panel Simpson rule per step. Simpson is not
+** exact across the slope kinks at rise end, close and tail end: up to about
+** 1.4e-3 N s per pulse, ~0.02 % of the 8 N s minimum impulse bit, and 17
+** profile evaluations per thruster per step, valves closed or not.) */
 double DracoRcs::average_level(int i, double t0, double t1) const
 {
-    /* The profile is piecewise linear, so Simpson on a fine grid is exact to
-    ** well below a micro-newton-second; 16 panels per step. */
-    const int n = 16;
-    const double h = (t1 - t0) / n;
-    double sum = 0.0;
-    for(int k = 0; k <= n; ++k)
+    const double t_open = valve_open_t[i];
+    const double t_close = valve_close_t[i];
+    const double rise = rise_time_s;
+    const double tail = tail_off_s;
+    const double t_end = (tail > 0.0) ? t_close + tail : t_close;
+    if(t1 <= t_open || t0 >= t_end)
     {
-        const double w = (k == 0 || k == n) ? 1.0 : ((k % 2) ? 4.0 : 2.0);
-        sum += w * level_at(t0 + k * h, valve_open_t[i], valve_close_t[i], rise_time_s, tail_off_s);
+        return 0.0; // valve shut and thrust gone for the whole step
     }
-    return sum * h / 3.0 / (t1 - t0);
+
+    double sum = 0.0;
+    /* rise, up to full thrust or to close */
+    double plateau_start = t_open;
+    double level_close = 1.0;
+    if(rise > 0.0)
+    {
+        const double rise_end = std::min(t_open + rise, t_close);
+        level_close = std::min(1.0, (t_close - t_open) / rise);
+        if(rise_end > t_open)
+        {
+            sum += line_integral(t0, t1, t_open, rise_end, 0.0, (rise_end - t_open) / rise);
+        }
+        plateau_start = t_open + rise;
+    }
+    /* full thrust */
+    if(t_close > plateau_start)
+    {
+        sum += line_integral(t0, t1, plateau_start, t_close, 1.0, 1.0);
+    }
+    /* tail-off from the level reached at close */
+    if(tail > 0.0)
+    {
+        sum += line_integral(t0, t1, t_close, t_end, level_close, 0.0);
+    }
+    return sum / (t1 - t0);
 }
 
 void DracoRcs::update(double t, double dt, const double com_struct[3])

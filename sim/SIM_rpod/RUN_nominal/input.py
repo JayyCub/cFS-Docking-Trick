@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # Nominal Dragon -> ISS IDA-2 approach from ~25 m, flown by cFS.
 #

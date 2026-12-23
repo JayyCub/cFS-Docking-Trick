@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Truth relative-motion quantities for logging, the 3D viewer's "truth" HUD

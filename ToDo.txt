@@ -1,3 +1,0 @@
-Things to do:
-More tuning up
-Fix UI, make it good
