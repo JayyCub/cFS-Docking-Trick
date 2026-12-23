@@ -14,14 +14,20 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ALIGN } from './model_align.js';
 import { buildCrewDragon } from './crew_dragon.js';
+import { buildEarth } from './earth.js';
+import { paintIss } from './iss_materials.js';
+import { buildPlumes } from './plumes.js';
 
 const params = new URLSearchParams(location.search);
+// A static replay page (tools/make_replay.py) names its recording here. It has
+// no console or sim behind it, so nothing live is requested or sent.
+const REPLAY = document.querySelector('meta[name="rpod-replay"]')?.content;
 const EARTH_R = 6371000;
 const ZENITH = new THREE.Vector3(0, 0, -1);
 // GNC phase names from the ground's mission database (ground/mission_db.py,
 // served by the console as /defs.json), so they match the flight software.
 let PHASES = {};
-fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
+if (!REPLAY) fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
 const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED'];
 
 // ---------------------------------------------------------------------------
@@ -88,20 +94,15 @@ scene.add(stars);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  stars.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false })));
+  const points = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.2, sizeAttenuation: false,
+    depthWrite: false }));
+  points.renderOrder = -1;    // first, so the Earth is painted over them
+  stars.add(points);
 }
 
-// Earth below (nadir = +Z), with a thin atmosphere rim.
-const earth = new THREE.Group();
-{
-  const geo = new THREE.SphereGeometry(EARTH_R, 128, 64);
-  earth.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x1d4f8a, roughness: 0.9, metalness: 0 })));
-  const atm = new THREE.Mesh(new THREE.SphereGeometry(EARTH_R * 1.012, 128, 64),
-    new THREE.MeshBasicMaterial({ color: 0x5aa0ff, transparent: true, opacity: 0.12, side: THREE.BackSide,
-      blending: THREE.AdditiveBlending, depthWrite: false }));
-  earth.add(atm);
-}
-scene.add(earth);
+// Earth below (nadir = +Z), generated in code (earth.js).
+const earth = buildEarth(EARTH_R);
+scene.add(earth.mesh);
 
 // ---------------------------------------------------------------------------
 // Vehicles
@@ -117,7 +118,7 @@ debugGroup.visible = params.has('debug');
 scene.add(debugGroup);
 
 let G = null;               // vehicle geometry from the sim (/viewer/geometry.json)
-const plumes = [];          // one per Draco thruster
+let plumes = null;          // one per Draco thruster (plumes.js)
 let corridor = null;
 let craft = null;           // the Dragon model (crew_dragon.js)
 
@@ -144,20 +145,9 @@ function buildFromGeometry(g) {
   G = g;
   const portT = g.DRAGON_PORT_T;
 
-  // Plumes: a soft additive cone from each nozzle, opposite to its force.
-  const plumeGeo = new THREE.ConeGeometry(0.18, 1, 16, 1, true);
-  plumeGeo.translate(0, -0.5, 0);   // apex at the nozzle, opening along -Y
-  g.DRACO.forEach(([pos, dir]) => {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0, depthWrite: false,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    const m = new THREE.Mesh(plumeGeo, mat);
-    m.position.copy(v3(pos));
-    // cone opens along -Y; point -Y along the exhaust (= -force direction)
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), v3(dir).normalize().negate());
-    m.scale.set(1, 0.001, 1);
-    dragon.add(m);
-    plumes.push(m);
-  });
+  // Plumes: one at each nozzle, opposite to its force.
+  plumes = buildPlumes(g.DRACO);
+  dragon.add(...plumes.objects);
 
   // Approach corridor: 15 deg cone out of the ISS port, 30 m long.
   {
@@ -210,7 +200,7 @@ function setDebug(on) {
 
 // Models
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-function loadModel(cfg, parent) {
+function loadModel(cfg, parent, paint) {
   loader.load(cfg.url, (gltf) => {
     const holder = new THREE.Group();
     holder.matrixAutoUpdate = false;
@@ -218,6 +208,7 @@ function loadModel(cfg, parent) {
     holder.add(gltf.scene);
     parent.add(holder);
     gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+    paint?.(gltf.scene);
   }, undefined, (e) => console.error('model load failed', cfg.url, e));
 }
 
@@ -226,9 +217,9 @@ fetch('geometry.json').then(r => r.json()).then(g => {
   buildFromGeometry(g);
   craft = buildCrewDragon(g);
   dragon.add(craft.body);
-  craft.nozzles.forEach(([pos], i) => plumes[i].position.copy(pos));
+  craft.nozzles.forEach(([pos], i) => plumes.setPosition(i, pos));
   ring.add(craft.ring);       // moves with the simulated ring
-  loadModel(ALIGN.iss, iss);
+  loadModel(ALIGN.iss, iss, paintIss);
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
 
 // ---------------------------------------------------------------------------
@@ -237,22 +228,30 @@ fetch('geometry.json').then(r => r.json()).then(g => {
 let truth = null, fsw = {}, lastTruthWall = 0, fswSeenAt = null;
 let hudDirty = true, hudAt = 0;     // the HUD redraws on new data, and twice a second for the age markers
 
-const truthSrc = new EventSource('stream');
-truthSrc.addEventListener('truth', (e) => {
-  const d = JSON.parse(e.data);
-  if (d.connected === false) { truth = null; return; }
-  truth = d;
-  lastTruthWall = performance.now();
-  hudDirty = true;
-});
-const fswSrc = new EventSource('../events');
-fswSrc.addEventListener('gnc', (e) => {
-  const d = JSON.parse(e.data);
-  Object.assign(fsw, d);
-  // GNC HK/STATE carry the console's receive time (the snapshot on connect may be old)
-  if (d.rx_epoch) fswSeenAt = performance.now() - Math.max(Date.now() / 1000 - d.rx_epoch, 0) * 1000;
-  hudDirty = true;
-});
+let replay = null;          // replay mode's player (replay.js)
+if (REPLAY) {
+  import('./replay.js').then(m => m.startReplay(REPLAY, {
+    phases: (p) => { PHASES = p; },
+    show: (d) => { truth = d; hudDirty = true; },
+  })).then(r => { replay = r; }).catch(e => banner('Could not load the replay: ' + e.message));
+} else {
+  const truthSrc = new EventSource('stream');
+  truthSrc.addEventListener('truth', (e) => {
+    const d = JSON.parse(e.data);
+    if (d.connected === false) { truth = null; return; }
+    truth = d;
+    lastTruthWall = performance.now();
+    hudDirty = true;
+  });
+  const fswSrc = new EventSource('../events');
+  fswSrc.addEventListener('gnc', (e) => {
+    const d = JSON.parse(e.data);
+    Object.assign(fsw, d);
+    // GNC HK/STATE carry the console's receive time (the snapshot on connect may be old)
+    if (d.rx_epoch) fswSeenAt = performance.now() - Math.max(Date.now() / 1000 - d.rx_epoch, 0) * 1000;
+    hudDirty = true;
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Pose updates
@@ -271,11 +270,12 @@ const ringT = new THREE.Matrix3(), ringRot = new THREE.Matrix4(), ringBack = new
 const sunDir = new THREE.Vector3(), toEarth = new THREE.Vector3(0, 0, 1);
 
 function updateRing(d) {
-  if (!ring.userData.rest || !d.ring_disp) return;
+  // a recording has no ring deflection, only the retraction (extend)
+  if (!ring.userData.rest || (!d.ring_disp && d.extend === undefined)) return;
   const r0 = ringR0.fromArray(ring.userData.rest);
   // retraction moves the rest point back along the port axis
   const T = G.DRAGON_PORT_T, zAx = ringZ.set(T[0][2], T[1][2], T[2][2]);
-  const disp = ringDisp.fromArray(d.ring_disp).applyMatrix3(ringT.set(...T.flat()));
+  const disp = ringDisp.fromArray(d.ring_disp || [0, 0, 0]).applyMatrix3(ringT.set(...T.flat()));
   disp.addScaledVector(zAx, (d.extend ?? G.RING_EXTEND) - G.RING_EXTEND);
   const tilt = ringTilt.fromArray(d.ring_tilt || [0, 0, 0]), ang = tilt.length();
   const R = ringRot.identity();
@@ -285,7 +285,7 @@ function updateRing(d) {
     .multiply(R).multiply(ringBack.makeTranslation(-r0.x, -r0.y, -r0.z));
   if (craft) {
     craft.setRing(ring.matrix);
-    craft.setLatches(d.latched);
+    craft.setLatches(d.latched || []);
   }
 }
 
@@ -294,17 +294,10 @@ function updateScene() {
   applyPose(dragon, truth.dragon_p, truth.dragon_q);
   applyPose(iss, truth.iss_p, truth.iss_q);
   updateRing(truth);
-  (truth.rcs || []).forEach((lvl, i) => {
-    const p = plumes[i];
-    if (!p) return;
-    const l = Math.max(0, Math.min(1, lvl || 0));
-    p.scale.set(0.6 + 0.6 * l, 0.001 + 2.2 * l, 0.6 + 0.6 * l);
-    p.material.opacity = 0.55 * l;
-  });
+  (truth.rcs || []).forEach((lvl, i) => plumes?.setLevel(i, lvl));
   if (Number.isFinite(truth.n) && Number.isFinite(truth.t)) stars.rotation.set(0, truth.n * truth.t, 0);
-  // Earth: centre straight down (nadir) by radius + altitude.
   const alt = truth.alt ?? 418000;
-  earth.position.set(0, 0, EARTH_R + alt);
+  let sunNow = null;
   // Sun, and whether the station is in Earth's shadow.
   if (truth.sun && !truth.sun.includes(null)) {
     const s = sunDir.fromArray(truth.sun).normalize();
@@ -313,8 +306,11 @@ function updateScene() {
     const eclipsed = s.dot(toEarth) > Math.cos(Math.asin(EARTH_R / (EARTH_R + alt)));
     sun.intensity = eclipsed ? 0.0 : SUN;
     scene.environmentIntensity = eclipsed ? 0.25 : 1;   // dim, but the crew view stays usable
+    sunNow = s;
     setText('sunlit', eclipsed ? 'eclipse' : 'sunlit', eclipsed ? 'warn' : 'ok');
   }
+  // Earth: centre straight down (nadir) by radius + altitude.
+  earth.set(alt, sunNow, truth.n, truth.t);
 }
 
 // ---------------------------------------------------------------------------
@@ -396,9 +392,9 @@ function updateHud() {
     fswAge === null ? 'bad' : fswStale ? 'warn' : 'ok');
   document.getElementById('fsw').classList.toggle('stale', fswStale);
 
-  const stale = !truth || performance.now() - lastTruthWall > 3000;
+  const stale = !truth || (!REPLAY && performance.now() - lastTruthWall > 3000);
   if (stale) {
-    banner('Waiting for the simulation (Trick variable server on port 7777)…');
+    banner(REPLAY ? 'Loading the replay…' : 'Waiting for the simulation (Trick variable server on port 7777)…');
     setText('link', 'no sim', 'bad');
     return;
   }
@@ -477,23 +473,25 @@ function postHc(s, keepalive = false) {
     .finally(() => { hcInFlight = false; });
 }
 
-function centreSticks() {
-  keys.clear();
-  postHc(HC_CENTRED, true);   // keepalive: still delivered as the page unloads
-}
-addEventListener('pagehide', centreSticks);
-document.addEventListener('visibilitychange', () => { if (document.hidden) centreSticks(); });
+if (!REPLAY) {
+  function centreSticks() {
+    keys.clear();
+    postHc(HC_CENTRED, true);   // keepalive: still delivered as the page unloads
+  }
+  addEventListener('pagehide', centreSticks);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) centreSticks(); });
 
-setInterval(() => {
-  const thc = [axis('KeyA', 'KeyD'), axis('KeyR', 'KeyF'), axis('KeyW', 'KeyS')];
-  const rhc = [axis('ArrowDown', 'ArrowUp'), axis('ArrowLeft', 'ArrowRight'), axis('KeyE', 'KeyQ')];
-  const s = JSON.stringify({ thc, rhc });
-  setText('hc_t', thc.join(' / '));
-  setText('hc_r', rhc.join(' / '));
-  const now = performance.now();
-  if (hcInFlight || now < hcRetryAt) return;
-  if (s !== hcSent || (s !== HC_CENTRED && now - hcSentAt > HC_HEARTBEAT_MS)) postHc(s);
-}, 100);
+  setInterval(() => {
+    const thc = [axis('KeyA', 'KeyD'), axis('KeyR', 'KeyF'), axis('KeyW', 'KeyS')];
+    const rhc = [axis('ArrowDown', 'ArrowUp'), axis('ArrowLeft', 'ArrowRight'), axis('KeyE', 'KeyQ')];
+    const s = JSON.stringify({ thc, rhc });
+    setText('hc_t', thc.join(' / '));
+    setText('hc_r', rhc.join(' / '));
+    const now = performance.now();
+    if (hcInFlight || now < hcRetryAt) return;
+    if (s !== hcSent || (s !== HC_CENTRED && now - hcSentAt > HC_HEARTBEAT_MS)) postHc(s);
+  }, 100);
+}
 
 // ---------------------------------------------------------------------------
 addEventListener('resize', () => {
@@ -504,7 +502,9 @@ addEventListener('resize', () => {
 
 setCam(camMode);
 renderer.setAnimationLoop((now) => {
+  replay?.tick(now);
   updateScene();
+  plumes?.tick(now / 1000);
   updateCamera();
   if (hudDirty || now - hudAt > 500) {
     updateHud();
