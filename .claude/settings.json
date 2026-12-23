@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -m unittest discover -s tests/ground)",
+      "Bash(python3 -m unittest discover -s tests/tools)",
+      "Bash(python3 tools/check_docs_links.py)",
+      "Bash(python3 tools/mc_compare.py *)",
+      "mcp__claude-in-chrome__find",
+      "mcp__claude-in-chrome__get_page_text",
+      "mcp__claude-in-chrome__read_page",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "mcp__playwright__browser_take_screenshot",
+      "mcp__playwright__browser_console_messages"
+    ]
+  }
+}

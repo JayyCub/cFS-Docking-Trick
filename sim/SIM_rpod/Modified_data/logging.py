@@ -1,5 +1,7 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
-# Data recording: truth, actuator and sensor channels at the GNC rate.
+# Data recording: truth, actuator and sensor channels, docking events and link
+# health at the GNC rate. tools/run_summary.py reads its verdict from here.
 ################################################################################
 
 def log_rpod(cycle=0.2, name="rpod"):
@@ -28,6 +30,16 @@ def log_rpod(cycle=0.2, name="rpod"):
               "hw.simlink.last_rtt_ms", "hw.simlink.mech_flags",
               "dragon.dyn_body.mass.composite_properties.mass",
               "iss.aero_drag.aero_force[0]", "dragon.aero_drag.aero_force[0]"]
+    # Docking mechanism: mode and the conditions latched at each event
+    # (-1 times until the event happens).
+    chans += ["docking.mech.mode", "docking.mech.ring_load_N", "docking.mech.peak_ring_load_N",
+              "docking.mech.first_contact_t", "docking.mech.contact_speed_mps",
+              "docking.mech.contact_lateral_m", "docking.mech.contact_angle_rad",
+              "docking.mech.soft_capture_t", "docking.mech.hard_mate_t",
+              "docking.mech.mate_axial_m", "docking.mech.mate_lateral_m", "docking.mech.mate_angle_rad"]
+    # Link and actuator health counters (cumulative).
+    chans += ["hw.simlink.tx_frames", "hw.simlink.rx_frames", "hw.simlink.rx_bad", "hw.simlink.rx_stale",
+              "hw.rcs.commands_received", "hw.rcs.commands_rejected"]
     for c in chans:
         dr.add_variable(c)
     trick.add_data_record_group(dr, trick.DR_Buffer)

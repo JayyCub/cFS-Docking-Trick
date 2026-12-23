@@ -1,19 +1,22 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Dragon docking mechanism; see docking_mechanism.hh.)
 *******************************************************************************/
 
 #include "../include/docking_mechanism.hh"
+#include "interactions/contact/include/contact_facet.hh"
+#include "interactions/contact/include/contact_params.hh"
+#include "../../common/rpod_body.hh"
 #include "../../common/rpod_math.hh"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
-/* Must match SIMLINK_MECH_* in cFS/apps/sim_io/fsw/inc/simlink_icd.h */
-#define RPOD_MECH_CAPTURE      0x1u
-#define RPOD_MECH_RING_CONTACT 0x2u
-#define RPOD_MECH_HARD_MATE    0x4u
+/* The cFS ICD header, compiled unchanged (common_types.h comes from
+** rpod/simlink/shim): mech_flags carries the SimLink SIMLINK_MECH_* bits. */
+#include "simlink_icd.h"
 
 namespace rpod
 {
@@ -43,6 +46,10 @@ DockingMechanism::DockingMechanism()
       hard_axial_tol_m(0.006),
       hard_angle_tol_rad(0.0105),
       auto_retract(1),
+      hull_gate(0),
+      hull_gate_material("hull_iss"),
+      hull_gate_on_m(1.0),
+      hull_gate_off_m(2.0),
       mode(DOCK_STOWED),
       mode_time(0.0),
       extend_now_m(0.30),
@@ -55,9 +62,15 @@ DockingMechanism::DockingMechanism()
       contact_speed_mps(0.0),
       contact_lateral_m(0.0),
       contact_angle_rad(0.0),
+      mate_axial_m(0.0),
+      mate_lateral_m(0.0),
+      mate_angle_rad(0.0),
       mech_flags(0),
       ring_contact_on(-1),
-      retract_requested(false)
+      hull_facets_active(-1),
+      hull_reach_m(0.0),
+      retract_requested(false),
+      hull_gate_ready(false)
 {
     for(int i = 0; i < 3; ++i)
     {
@@ -71,6 +84,7 @@ DockingMechanism::DockingMechanism()
         att_kr[i] = 1.0e3;
         att_cr[i] = 4.0e2;
         ring_disp[i] = ring_tilt[i] = 0.0;
+        hull_ref_struct[i] = 0.0;
         ring_force[i] = ring_torque[i] = dragon_force[i] = dragon_torque[i] = iss_force[i] = iss_torque[i] = 0.0;
     }
     m_identity(chaser_port_T);
@@ -94,18 +108,6 @@ void DockingMechanism::command_retract()
 /* ---------------------------------------------------------------------------
 ** Kinematics helpers
 ** ------------------------------------------------------------------------- */
-
-/* Inertial position / velocity of a point fixed in a body (structural coords). */
-static void point_state(const jeod::DynBody & b, const double p[3], double pos_I[3], double vel_I[3])
-{
-    const double(*T)[3] = b.structure.state.rot.T_parent_this;
-    double d[3], w_I[3], wxr[3];
-    mt_xv(T, p, d);
-    v_add(b.structure.state.trans.position, d, pos_I);
-    mt_xv(T, b.structure.state.rot.ang_vel_this, w_I);
-    v_cross(w_I, d, wxr);
-    v_add(b.structure.state.trans.velocity, wxr, vel_I);
-}
 
 /* Torque about the composite CoM (structural) of a force F (structural)
 ** applied at point p (structural). */
@@ -137,37 +139,102 @@ void DockingMechanism::port_alignment(const jeod::DynBody & dragon,
                                       double & angle,
                                       double & rel_speed) const
 {
-    double cp_I[3], cp_v[3], tp_I[3], tp_v[3], dr[3], dv[3], r_tp[3];
-    point_state(dragon, chaser_port_pos, cp_I, cp_v);
-    point_state(iss, target_port_pos, tp_I, tp_v);
-    v_sub(cp_I, tp_I, dr);
-    v_sub(cp_v, tp_v, dv);
-    /* Rate as seen from the (rotating) ISS: remove w_T x dr. */
-    {
-        double wT_I[3], wxr[3];
-        mt_xv(iss.structure.state.rot.T_parent_this, iss.structure.state.rot.ang_vel_this, wT_I);
-        v_cross(wT_I, dr, wxr);
-        v_sub(dv, wxr, dv);
-    }
-    double T_TP_I[3][3];
-    mt_xm(target_port_T, iss.structure.state.rot.T_parent_this, T_TP_I);
-    m_xv(T_TP_I, dr, r_tp);
-    axial = r_tp[2];
-    lateral = std::hypot(r_tp[0], r_tp[1]);
-    rel_speed = v_mag(dv);
+    PortRelState p;
+    port_relative_state(dragon, iss, chaser_port_pos, chaser_port_T, target_port_pos, target_port_T, p);
+    axial = p.pos_tp[2];
+    lateral = std::hypot(p.pos_tp[0], p.pos_tp[1]);
+    rel_speed = v_mag(p.dv_I);
+    angle = v_mag(p.att_rotvec);
+}
 
-    /* T_TP_CP vs docked diag(-1, 1, -1) */
-    double T_I_CP[3][3], T_TP_CP[3][3], T_D_CP[3][3], rv[3];
-    mt_xm(dragon.structure.state.rot.T_parent_this, chaser_port_T, T_I_CP);
-    m_xm(T_TP_I, T_I_CP, T_TP_CP);
-    for(int j = 0; j < 3; ++j)
+/* ---------------------------------------------------------------------------
+** Hull contact broad phase (once per dynamics step)
+**
+** Every active hull pair costs JEOD a relative-state update and a narrow-phase
+** test at each derivative evaluation (the contact model's own range limit is
+** off: contact_limit_factor 0). Most ISS hull elements are tens of metres from
+** Dragon for the whole approach, so with hull_gate set an ISS hull facet is
+** active only while Dragon's hull could reach it.
+**
+** Bound: a capsule facet F (radius r_F, length L_F, position = its midpoint)
+** and a Dragon hull sphere D (radius r_D) can touch only if
+**   |mid_F - c_D| < r_F + L_F/2 + r_D <= max_dim_F + max_dim_D
+** (JEOD's max_dimension: r + L for a capsule, r for a sphere). With
+** hull_reach_m = max over D of (|c_D - ref| + max_dim_D) about a fixed point
+** ref of Dragon's structure, any possible contact of F needs
+**   |mid_F - ref| < hull_reach_m + max_dim_F.
+** F is switched on once it is within hull_gate_on_m of that bound and off
+** only beyond hull_gate_off_m. The gate is re-evaluated every 5 ms step, so a
+** contact could be missed only if the facet closed more than hull_gate_on_m
+** (1 m) on Dragon within one step: 200 m/s, against approach speeds of
+** 0.1-0.3 m/s and rotation-induced speeds of centimetres per second.
+** ------------------------------------------------------------------------- */
+void DockingMechanism::gate_hull(const jeod::DynBody & dragon,
+                                 const jeod::DynBody & iss,
+                                 jeod::ContactSurface & iss_surface,
+                                 const jeod::ContactSurface & dragon_surface)
+{
+    if(!hull_gate)
     {
-        T_D_CP[0][j] = -T_TP_CP[0][j];
-        T_D_CP[1][j] = T_TP_CP[1][j];
-        T_D_CP[2][j] = -T_TP_CP[2][j];
+        if(hull_facets_active >= 0)
+        {
+            /* Gate switched off at run time: evaluate every hull facet again. */
+            for(unsigned int i = 0; i < iss_surface.facets_size; ++i)
+            {
+                jeod::ContactFacet * f = iss_surface.contact_facets[i];
+                if(f->surface_type && f->surface_type->name == hull_gate_material)
+                {
+                    f->active = true;
+                }
+            }
+            hull_facets_active = -1;
+        }
+        return;
     }
-    rotvec_from_T(T_D_CP, rv);
-    angle = v_mag(rv);
+    if(!hull_gate_ready)
+    {
+        const unsigned int n = dragon_surface.facets_size;
+        for(unsigned int i = 0; i < n; ++i)
+        {
+            v_add(hull_ref_struct, dragon_surface.contact_facets[i]->position, hull_ref_struct);
+        }
+        if(n > 0)
+        {
+            v_scale(hull_ref_struct, 1.0 / n, hull_ref_struct);
+        }
+        hull_reach_m = 0.0;
+        for(unsigned int i = 0; i < n; ++i)
+        {
+            const jeod::ContactFacet * d = dragon_surface.contact_facets[i];
+            double r[3];
+            v_sub(d->position, hull_ref_struct, r);
+            hull_reach_m = std::max(hull_reach_m, v_mag(r) + d->max_dimension);
+        }
+        hull_gate_ready = true;
+    }
+
+    double ref_I[3];
+    point_position(dragon, hull_ref_struct, ref_I);
+    int on = 0;
+    for(unsigned int i = 0; i < iss_surface.facets_size; ++i)
+    {
+        jeod::ContactFacet * f = iss_surface.contact_facets[i];
+        if(!f->surface_type || f->surface_type->name != hull_gate_material)
+        {
+            continue;
+        }
+        double f_I[3], d[3];
+        point_position(iss, f->position, f_I);
+        v_sub(f_I, ref_I, d);
+        const double dist = v_mag(d);
+        const double bound = hull_reach_m + f->max_dimension;
+        if(f->active ? (dist > bound + hull_gate_off_m) : (dist < bound + hull_gate_on_m))
+        {
+            f->active = !f->active;
+        }
+        on += f->active ? 1 : 0;
+    }
+    hull_facets_active = on;
 }
 
 /* ---------------------------------------------------------------------------
@@ -181,6 +248,8 @@ void DockingMechanism::update(double t,
                               const double ring_contact_force[3],
                               jeod::Contact & contact,
                               jeod::ContactSurface & ring_surface,
+                              jeod::ContactSurface & iss_surface,
+                              const jeod::ContactSurface & dragon_surface,
                               jeod::DynManager & dyn_manager,
                               jeod::BodyAttachMatrix & mate_attach,
                               jeod::BodyAttachMatrix & ring_attach)
@@ -212,6 +281,8 @@ void DockingMechanism::update(double t,
             ring_surface.contact_facets[i]->active = want_ring;
         }
     }
+
+    gate_hull(dragon, iss, iss_surface, dragon_surface);
 
     /* Latch engagement: striker inside the latch window, slow enough. */
     if(mode == DOCK_COMPLIANT || mode == DOCK_SOFT_CAPTURE)
@@ -301,6 +372,9 @@ void DockingMechanism::update(double t,
 
                 mode = DOCK_HARD_MATED;
                 hard_mate_t = t;
+                mate_axial_m = axial;
+                mate_lateral_m = lateral;
+                mate_angle_rad = angle;
                 for(int l = 0; l < RPOD_NUM_LATCHES; ++l)
                 {
                     latched[l] = 0; /* the hooks carry the load now */
@@ -344,19 +418,22 @@ void DockingMechanism::update(double t,
                     ring_load_N);
     }
 
+    /* Mechanism switches reported to flight software (SIMLINK_MECH_*). Ring
+    ** contact: the ring is loaded or deflected off its rest pose, between first
+    ** contact and hard mate. */
     mech_flags = 0;
     if(mode == DOCK_SOFT_CAPTURE || mode == DOCK_RETRACTING || mode == DOCK_HARD_MATED)
     {
-        mech_flags |= RPOD_MECH_CAPTURE;
+        mech_flags |= SIMLINK_MECH_CAPTURE;
     }
     if(mode != DOCK_STOWED && mode != DOCK_HARD_MATED &&
        (ring_load_N > contact_detect_N || v_mag(ring_disp) > 0.005 || v_mag(ring_tilt) > 0.005))
     {
-        mech_flags |= RPOD_MECH_RING_CONTACT;
+        mech_flags |= SIMLINK_MECH_RING_CONTACT;
     }
     if(mode == DOCK_HARD_MATED)
     {
-        mech_flags |= RPOD_MECH_HARD_MATE;
+        mech_flags |= SIMLINK_MECH_HARD_MATE;
     }
 }
 

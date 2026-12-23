@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (Small vector / rotation helpers shared by the RPOD models.
@@ -26,6 +27,9 @@ LIBRARY DEPENDENCY:
 
 namespace rpod
 {
+
+/* WGS-84 equatorial radius (m). */
+static const double RPOD_R_EARTH_EQ = 6378137.0;
 
 inline void v_copy(const double a[3], double out[3])
 {
@@ -301,6 +305,16 @@ inline void lvlh_T_I_L(const double r[3], const double v[3], double T[3][3])
         T[i][1] = y[i];
         T[i][2] = z[i];
     }
+}
+
+/* Angular velocity of the LVLH frame relative to inertial, inertial
+** components, from an inertial position and velocity: h / |r|^2. */
+inline void lvlh_rate_I(const double r[3], const double v[3], double w_I[3])
+{
+    double h[3];
+    v_cross(r, v, h);
+    const double r2 = v_dot(r, r);
+    v_scale(h, 1.0 / r2, w_I);
 }
 
 } // namespace rpod

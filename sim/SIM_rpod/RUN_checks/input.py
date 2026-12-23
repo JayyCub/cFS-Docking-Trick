@@ -1,9 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # World-only verification run (no flight software), analysed by
 # tools/check_world.py:
 #   - free drift of Dragon vs the closed-form Clohessy-Wiltshire solution
 #   - angular momentum of the torque-free Dragon + capture-ring system
-#   - sensor error statistics vs the hardware spec (Docs/SIMLINK_ICD.md)
+#   - sensor error statistics vs the hardware spec (docs/SIMLINK_ICD.md)
 #
 #   cd sim/SIM_rpod && RPOD_NO_CFS=1 ./S_main_*.exe RUN_checks/input.py
 ################################################################################

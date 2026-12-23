@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*******************************************************************************
 PURPOSE:
     (ISS attitude control: a control-moment-gyro (CMG) style controller that
@@ -14,7 +15,11 @@ PURPOSE:
 
      The point of modelling this rather than locking the ISS in place: contact
      loads during docking, gravity-gradient and aerodynamic torques really do
-     move the station, and the control system really does push back slowly.)
+     move the station, and the control system really does push back slowly.
+
+     Configuration: Modified_data/hardware.py sets every configuration value
+     and is the source of truth; the constructor values are only fallbacks
+     for a bare instance.)
 
 REFERENCE:
     (((ISS CMG: 4 x 4760 N*m*s, ~258 N*m output torque per CMG)))

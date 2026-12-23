@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """
 Set (or read) a variable in the running Trick simulation through its variable
 server, e.g. to inject a fault mid-run:
@@ -11,6 +12,7 @@ server, e.g. to inject a fault mid-run:
 Port: RPOD_VS_PORT (default 7777).
 """
 
+import argparse
 import os
 import socket
 import sys
@@ -18,10 +20,12 @@ import time
 
 
 def main():
-    if len(sys.argv) not in (2, 3):
-        print(__doc__)
-        return 1
-    var = sys.argv[1]
+    ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
+                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    ap.add_argument("var", help="Trick variable, e.g. hw.sensors.imu_fail")
+    ap.add_argument("value", nargs="?", help="value to set (omit to read)")
+    a = ap.parse_args()
+    var = a.var
     port = int(os.environ.get("RPOD_VS_PORT", "7777"))
     try:
         s = socket.create_connection(("127.0.0.1", port), timeout=3)
@@ -29,8 +33,8 @@ def main():
         print("cannot reach the sim's variable server on port %d: %s" % (port, e))
         return 1
     with s:
-        if len(sys.argv) == 3:
-            s.sendall(('trick.var_set("%s", %s)\n' % (var, sys.argv[2])).encode())
+        if a.value is not None:
+            s.sendall(('trick.var_set("%s", %s)\n' % (var, a.value)).encode())
             time.sleep(0.2)
         s.sendall(('trick.var_pause()\ntrick.var_ascii()\ntrick.var_add("%s")\ntrick.var_send()\n' % var).encode())
         reply = s.recv(4096).decode(errors="replace").strip().split("\t")

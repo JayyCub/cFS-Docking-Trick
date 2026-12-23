@@ -1,0 +1,128 @@
+# Continuous integration: everything that runs without NASA Trick/JEOD.
+#
+#   ground  Python byte-compile, ground and tool unit tests (with the FSW
+#           parity checks) on Python 3.10 (Ubuntu 22.04, the fsw job's) and
+#           3.12; Markdown links and shellcheck once
+#   fsw     the flight software built exactly as docker/Dockerfile builds it,
+#           then run: the SimLink lock-step smoke test (14 scenarios, FDIR
+#           included), the table-integrity check (CS + LC + MM), MM memory
+#           reads, an FM listing and a CFDP downlink of the recorder files
+#   static  cppcheck on the four mission apps
+#
+# The closed loop and the Monte Carlo need the Trick/JEOD simulation and run
+# locally (tools/closed_loop.sh, tools/monte_carlo.sh).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ground:
+    name: Ground tools, tests and docs (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false            # report each Python version on its own
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive   # the parity tests read NASA's headers
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Byte-compile
+        run: python -m compileall -q ground tools tests sim/SIM_rpod
+      - name: Ground unit and parity tests
+        run: python -m unittest discover -s tests/ground -v
+      - name: Tool unit tests
+        run: python -m unittest discover -s tests/tools -v
+      - name: Markdown links
+        if: matrix.python == '3.12'
+        run: python tools/check_docs_links.py
+      - name: shellcheck
+        if: matrix.python == '3.12'
+        run: >
+          shellcheck -x run.sh scripts/*.sh tools/*.sh sim/build.sh
+          ground/viewer/tools/*.sh fsw/rpod_defs/cpu1/container-start
+
+  fsw:
+    name: Flight software build and SimLink smoke test
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+      # cFS queues need more than the default 10 messages; SIM_IO answers the
+      # simulation at host.docker.internal, which here is this container
+      options: --sysctl fs.mqueue.msg_max=256 --add-host=host.docker.internal:127.0.0.1
+    steps:
+      - name: Toolchain (as docker/Dockerfile)
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            gcc libc6-dev make cmake git python3 ca-certificates
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build (fsw/Makefile, -Werror)
+        run: make -C fsw -j"$(nproc)"
+      - name: Run cFS; SimLink smoke test; table integrity; file downlink
+        env:
+          RPOD_TLM_DEST: 127.0.0.1     # cFS runs in this job's own container, not behind Docker
+        run: |
+          log="$GITHUB_WORKSPACE/cfs.log"
+          (cd fsw/build/exe/cpu1 && exec ./core-cpu1) >"$log" 2>&1 &
+          cfs=$!
+          trap 'kill -INT "$cfs" 2>/dev/null; wait "$cfs" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            grep -q 'SIM_IO: listening' "$log" && grep -q 'Set LC state command: new state = 1' "$log" && break
+            sleep 1
+          done
+          grep -q 'Set LC state command: new state = 1' "$log" || { cat "$log"; exit 1; }
+          sleep 4
+          python3 tools/simlink_smoke.py
+          python3 tools/table_integrity_check.py
+          python3 tools/mm.py lookup GNC_APP_Data
+          python3 tools/mm.py dump GNC_APP_Data 32
+          python3 tools/fm.py ls /cf
+          python3 tools/cfdp_get.py --close-ds --fdr --out "$GITHUB_WORKSPACE/downlink"
+          python3 tools/fdr_decode.py "$GITHUB_WORKSPACE"/downlink/fdr_gnc*.dat
+      - name: cFS console log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfs-log
+          path: cfs.log
+          if-no-files-found: ignore
+
+  static:
+    name: cppcheck (mission apps)
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04
+    steps:
+      - name: cppcheck
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cppcheck git ca-certificates
+      - uses: actions/checkout@v4
+      - name: Analyse gnc_app, nav, rcs, sim_io
+        # variableScope is style only: the numerical code keeps its
+        # declarations together at the top of each block on purpose
+        run: |
+          cd fsw
+          cppcheck --enable=warning,style,performance,portability --std=c99 --inline-suppr \
+            --error-exitcode=1 --quiet -D_LINUX_OS_ \
+            --suppress=missingIncludeSystem --suppress=missingInclude --suppress=variableScope \
+            -I rpod_defs/inc \
+            -I apps/gnc_app/fsw/inc -I apps/nav/fsw/inc -I apps/rcs/fsw/inc -I apps/sim_io/fsw/inc \
+            apps/gnc_app/fsw apps/nav/fsw apps/rcs/fsw apps/sim_io/fsw

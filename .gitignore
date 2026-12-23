@@ -1,18 +1,21 @@
-# Claude / local tools
-.claude
+# Local tool state
 .claude/*
+!.claude/agents/
+!.claude/settings.json
+.playwright-mcp/
+.vscode/
+.DS_Store
+__pycache__/
 temp_*
 
-# macOS
-.DS_Store
+# Run outputs (launch logs, Monte Carlo cases)
+run_logs/
 
-# Plastic SCM
-.plastic
+# Flight software builds (also listed in fsw/.gitignore)
+fsw/build/
+fsw/build-ut/
 
-# Editor
-.vscode
-
-# ---- Trick / JEOD simulation (sim/) ----
+# Trick / JEOD simulation build products and run outputs
 sim/SIM_*/build/
 sim/SIM_*/.trick/
 sim/SIM_*/DP_Product/
@@ -21,11 +24,9 @@ sim/SIM_*/S_source.hh
 sim/SIM_*/S_sie.resource
 sim/SIM_*/trick.zip
 sim/SIM_*/makefile
-sim/SIM_*/build.log
 sim/SIM_*/RUN_*/*
 !sim/SIM_*/RUN_*/input.py
 sim/SIM_*/MONTE_*/
-__pycache__/
-run_logs/
-.playwright-mcp/
-viewer/node_modules/
+
+# Viewer model-conversion tooling
+node_modules/

@@ -1,8 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
 ################################################################################
 # Monte Carlo dispersions, driven by RPOD_SEED (see tools/monte_carlo.sh).
 #
 #   disperse_geometry(rng)  before vehicles.py: start pose, mass properties, orbit
-#   disperse_hardware(rng)  after hardware.py: sensor and thruster unit errors
+#   disperse_hardware(rng, seed)
+#                           after hardware.py: sensor and thruster unit errors;
+#                           seed also reseeds the sensor and RCS generators
 #
 # Each draw is a plausible as-built / as-flown variation, not a fault. Flight
 # software keeps its nominal tables, so every dispersion is a modelling error it
@@ -10,7 +13,6 @@
 ################################################################################
 
 import math
-import random
 
 DISPERSION_LOG = {}
 
