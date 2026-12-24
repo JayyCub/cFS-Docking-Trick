@@ -5,10 +5,10 @@
 # Requires geometry.py, time_environment.py and vehicles.py.
 #
 # IDSS-style interface (androgynous): each side has a rim and three guide
-# petals that lean inward. Dragon's petals sit at 90/210/330 deg in its port
-# frame and the ISS petals at 30/150/270 deg in the ISS port frame, so when the
-# vehicles line up the petals interleave; when they don't, petal edges ride on
-# each other and cam the chaser into line, or knock it away.
+# petals that lean inward, at 60/180/300 deg in its own port frame, with a latch
+# in each petal and a striker in each gap. Face to face, one side's petals fill
+# the other's gaps; when the vehicles are not lined up, petal edges ride on each
+# other and cam the chaser into line, or knock it away.
 ################################################################################
 
 import math
@@ -97,24 +97,21 @@ ring.dyn_body.rotational_dynamics = True
 # ---- contact parameters and interactions -------------------------------------------
 # Off until the mechanism's first update turns it on. (JEOD evaluates
 # derivatives once during initialization, before the relative states are
-# meaningful.) From then on hull contact is always evaluated; the ring's
-# petal / rim facets only near the port.
+# meaningful.) From then on hull contact is always evaluated.
 contact.contact.active = False
 # Every facet pair without a registered interaction (most of them, by design)
 # produces this warning at initialization.
 trick.MessageHandler.add_suppressed_code("interactions/contactinitialization_warns")
 
 # Each body gets its own material names and only cross-body pairs interact:
-# JEOD would otherwise pair facets of the same body (adjacent rim segments
-# overlap by construction).
-for _pname in ("scs_active", "scs_passive", "hull_dragon", "hull_iss"):
+# JEOD would otherwise pair facets of the same body.
+for _pname in ("hull_dragon", "hull_iss"):
     _cp = trick.ContactParams()
     _cp.thisown = 0
     _cp.set_name(_pname)
     contact.factory.add_facet_params(_cp)
 
-for _p1, _p2, _k, _c, _mu in (("scs_active", "scs_passive", SCS_K, SCS_C, SCS_MU),
-                              ("hull_dragon", "hull_iss", HULL_K, HULL_C, HULL_MU)):
+for _p1, _p2, _k, _c, _mu in (("hull_dragon", "hull_iss", HULL_K, HULL_C, HULL_MU),):
     _pi = trick.SpringPairInteraction()
     _pi.thisown = 0
     _pi.params_1 = _p1
@@ -124,17 +121,8 @@ for _p1, _p2, _k, _c, _mu in (("scs_active", "scs_passive", SCS_K, SCS_C, SCS_MU
     _pi.mu = _mu
     contact.contact.register_interaction(_pi)
 
-# ---- ring (Dragon soft-capture system) geometry, ring structural = port axes --------
-contact.ring_model.struct_body_name = RING_NAME
-for _i, (_a, _b, _r) in enumerate(interface_segments(CHASER_PETALS_DEG)):
-    add_capsule(contact.ring_model, "ring_scs_%02d" % _i, RING_NAME, "scs_active", _a, _b, _r)
-
-# ---- ISS: IDA-2 passive interface + coarse hull, ISS structural ---------------------
+# ---- ISS: coarse hull, ISS structural -----------------------------------------------
 contact.iss_model.struct_body_name = "iss"
-for _i, (_a, _b, _r) in enumerate(interface_segments(TARGET_PETALS_DEG)):
-    add_capsule(contact.iss_model, "ida2_scs_%02d" % _i, "iss", "scs_passive",
-                port_to_struct(ISS_PORT_POS, ISS_PORT_T, _a), port_to_struct(ISS_PORT_POS, ISS_PORT_T, _b), _r)
-
 for _n, _c, _ax, _len, _r in ISS_HULL:
     _h = [0.5 * _len * a for a in _ax]
     add_capsule(contact.iss_model, "iss_hull_" + _n, "iss", "hull_iss",
@@ -155,10 +143,10 @@ m.ring_extend_m = RING_EXTEND
 m.extend_now_m = RING_EXTEND
 for _l in range(3):
     _a = math.radians(CHASER_LATCH_DEG[_l])
-    m.latch_pos_ring[_l] = [LATCH_RADIUS * math.cos(_a), LATCH_RADIUS * math.sin(_a), 0.0]
+    m.latch_pos_ring[_l] = [LATCH_RADIUS * math.cos(_a), LATCH_RADIUS * math.sin(_a), LATCH_HEIGHT]
     _b = math.radians(TARGET_STRIKER_DEG[_l])
     m.striker_pos_iss[_l] = port_to_struct(ISS_PORT_POS, ISS_PORT_T,
-                                           [LATCH_RADIUS * math.cos(_b), LATCH_RADIUS * math.sin(_b), 0.0])
+                                           [LATCH_RADIUS * math.cos(_b), LATCH_RADIUS * math.sin(_b), -LATCH_HEIGHT])
 
 m.lock_k = [4.0e5, 4.0e5, 4.0e5]
 m.lock_c = [8.0e3, 8.0e3, 8.0e3]
@@ -171,6 +159,22 @@ m.att_cr = [4.0e2, 4.0e2, 4.0e2]
 m.stroke_axial_m = 0.12
 m.stroke_lateral_m = 0.10
 m.stroke_angle_rad = math.radians(5.0)
+# Soft-capture contact: the ring's rim and petals (ring structural = port axes)
+# against IDA-2's (ISS structural)
+_segs = interface_segments(CHASER_PETALS_DEG)
+m.scs_ring_n = len(_segs)
+for _i, (_a, _b, _r) in enumerate(_segs):
+    m.scs_ring[_i] = list(_a) + list(_b) + [_r]
+_segs = interface_segments(TARGET_PETALS_DEG)
+m.scs_iss_n = len(_segs)
+for _i, (_a, _b, _r) in enumerate(_segs):
+    m.scs_iss[_i] = (port_to_struct(ISS_PORT_POS, ISS_PORT_T, _a) +
+                     port_to_struct(ISS_PORT_POS, ISS_PORT_T, _b) + [_r])
+m.scs_k = SCS_K
+m.scs_damping = SCS_DAMPING
+m.scs_mu = SCS_MU
+m.scs_slip_ref = SCS_SLIP_REF
+
 m.latch_k = 1.0e5
 m.latch_c = 3.0e3
 m.latch_axial_window_m = 0.012

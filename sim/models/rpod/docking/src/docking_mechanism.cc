@@ -25,6 +25,12 @@ static const char * const MODE_NAMES[] = {"STOWED", "COMPLIANT", "SOFT_CAPTURE",
 
 DockingMechanism::DockingMechanism()
     : ring_extend_m(0.30),
+      scs_ring_n(0),
+      scs_iss_n(0),
+      scs_k(5.0e4),
+      scs_damping(12.0),
+      scs_mu(0.10),
+      scs_slip_ref(0.002),
       stroke_axial_m(0.12),
       stroke_lateral_m(0.10),
       stroke_angle_rad(0.09),
@@ -66,7 +72,7 @@ DockingMechanism::DockingMechanism()
       mate_lateral_m(0.0),
       mate_angle_rad(0.0),
       mech_flags(0),
-      ring_contact_on(-1),
+      ring_contact_on(0),
       hull_facets_active(-1),
       hull_reach_m(0.0),
       retract_requested(false),
@@ -83,9 +89,16 @@ DockingMechanism::DockingMechanism()
         att_c[i] = 1.5e3;
         att_kr[i] = 1.0e3;
         att_cr[i] = 4.0e2;
-        ring_disp[i] = ring_tilt[i] = 0.0;
+        ring_disp[i] = ring_tilt[i] = ring_contact_force[i] = 0.0;
         hull_ref_struct[i] = 0.0;
         ring_force[i] = ring_torque[i] = dragon_force[i] = dragon_torque[i] = iss_force[i] = iss_torque[i] = 0.0;
+    }
+    for(int i = 0; i < RPOD_SCS_MAX; ++i)
+    {
+        for(int c = 0; c < 7; ++c)
+        {
+            scs_ring[i][c] = scs_iss[i][c] = 0.0;
+        }
     }
     m_identity(chaser_port_T);
     m_identity(target_port_T);
@@ -245,9 +258,7 @@ void DockingMechanism::update(double t,
                               jeod::DynBody & dragon,
                               jeod::DynBody & ring,
                               jeod::DynBody & iss,
-                              const double ring_contact_force[3],
                               jeod::Contact & contact,
-                              jeod::ContactSurface & ring_surface,
                               jeod::ContactSurface & iss_surface,
                               const jeod::ContactSurface & dragon_surface,
                               jeod::DynManager & dyn_manager,
@@ -262,25 +273,16 @@ void DockingMechanism::update(double t,
     ring_load_N = v_mag(ring_contact_force);
     peak_ring_load_N = std::max(peak_ring_load_N, ring_load_N);
 
-    /* Contact is always on: the hull pairs (a few dozen) catch a collision
-    ** anywhere on the station. The ring's petal / rim facets (hundreds of
-    ** pairs, the most expensive part of the sim) are only evaluated from just
-    ** before the ring reaches the ISS interface until the latches carry it
-    ** (retraction onward). A pair is active only if both its facets are, and
-    ** JEOD skips pairs inside one mass tree, so after hard mate the stack
-    ** doesn't collide with itself. */
+    /* JEOD's contact is always on: the hull pairs (a few dozen) catch a
+    ** collision anywhere on the station. It skips pairs inside one mass tree,
+    ** so after hard mate the stack doesn't collide with itself. The ring's
+    ** petal / rim contact (ring_contact) is evaluated from just before the ring
+    ** reaches the ISS interface until the latches carry it (retraction on). */
     contact.active = true;
     const bool near_port = (std::fabs(axial) < contact_enable_range_m + ring_extend_m) && (lateral < 5.0);
     const bool want_ring =
         near_port && (mode == DOCK_STOWED || mode == DOCK_COMPLIANT || mode == DOCK_SOFT_CAPTURE);
-    if((want_ring ? 1 : 0) != ring_contact_on)
-    {
-        ring_contact_on = want_ring ? 1 : 0;
-        for(unsigned int i = 0; i < ring_surface.facets_size; ++i)
-        {
-            ring_surface.contact_facets[i]->active = want_ring;
-        }
-    }
+    ring_contact_on = want_ring ? 1 : 0;
 
     gate_hull(dragon, iss, iss_surface, dragon_surface);
 
@@ -446,9 +448,14 @@ void DockingMechanism::compute_forces(const jeod::DynBody & dragon, const jeod::
     {
         ring_force[i] = ring_torque[i] = dragon_force[i] = dragon_torque[i] = iss_force[i] = iss_torque[i] = 0.0;
     }
+    v_scale(ring_contact_force, 0.0, ring_contact_force);
     if(mode == DOCK_HARD_MATED)
     {
         return;
+    }
+    if(ring_contact_on)
+    {
+        ring_contact(ring, iss);
     }
 
     const double(*T_D_I)[3] = dragon.structure.state.rot.T_parent_this;
@@ -568,6 +575,88 @@ void DockingMechanism::compute_forces(const jeod::DynBody & dragon, const jeod::
         moment_about_cm(iss, striker_pos_iss[l], F_T, tq);
         v_add(iss_force, F_T, iss_force);
         v_add(iss_torque, tq, iss_torque);
+    }
+}
+
+/* ---------------------------------------------------------------------------
+** Soft-capture contact: every ring capsule against every ISS interface capsule
+** ------------------------------------------------------------------------- */
+void DockingMechanism::ring_contact(const jeod::DynBody & ring, const jeod::DynBody & iss)
+{
+    const double(*T_R_I)[3] = ring.structure.state.rot.T_parent_this;
+    const double(*T_T_I)[3] = iss.structure.state.rot.T_parent_this;
+    const double * iss_o = iss.structure.state.trans.position;
+
+    /* Ring capsules in ISS structural */
+    const int nr = std::min(std::max(scs_ring_n, 0), RPOD_SCS_MAX);
+    const int ni = std::min(std::max(scs_iss_n, 0), RPOD_SCS_MAX);
+    double a[RPOD_SCS_MAX][2][3];
+    for(int i = 0; i < nr; ++i)
+    {
+        for(int e = 0; e < 2; ++e)
+        {
+            double p_I[3], d_I[3];
+            point_position(ring, &scs_ring[i][3 * e], p_I);
+            v_sub(p_I, iss_o, d_I);
+            m_xv(T_T_I, d_I, a[i][e]);
+        }
+    }
+
+    for(int i = 0; i < nr; ++i)
+    {
+        double mid_a[3], half_a[3];
+        for(int c = 0; c < 3; ++c)
+        {
+            mid_a[c] = 0.5 * (a[i][0][c] + a[i][1][c]);
+            half_a[c] = a[i][1][c] - mid_a[c];
+        }
+        const double reach_a = v_mag(half_a) + scs_ring[i][6];
+        for(int j = 0; j < ni; ++j)
+        {
+            const double * b = scs_iss[j];
+            /* Quick reject: bounding spheres apart */
+            double gap[3], half_b[3];
+            for(int c = 0; c < 3; ++c)
+            {
+                gap[c] = mid_a[c] - 0.5 * (b[c] + b[c + 3]);
+                half_b[c] = 0.5 * (b[c + 3] - b[c]);
+            }
+            const double reach = reach_a + v_mag(half_b) + b[6];
+            if(v_dot(gap, gap) > reach * reach)
+            {
+                continue;
+            }
+
+            double n_T[3], x_T[3];
+            const double overlap = capsule_overlap(a[i][0], a[i][1], scs_ring[i][6], b, b + 3, b[6], n_T, x_T);
+            if(overlap <= 0.0)
+            {
+                continue;
+            }
+
+            /* The same point on both bodies, and its relative velocity */
+            double x_I[3], vi_I[3], d_I[3], x_R[3], xr_I[3], vr_I[3], v_I[3], v_T[3];
+            point_state(iss, x_T, x_I, vi_I);
+            v_sub(x_I, ring.structure.state.trans.position, d_I);
+            m_xv(T_R_I, d_I, x_R);
+            point_state(ring, x_R, xr_I, vr_I);
+            v_sub(vr_I, vi_I, v_I);
+            m_xv(T_T_I, v_I, v_T);
+
+            double F_T[3], F_I[3], F_R[3], tq[3];
+            contact_force(overlap, n_T, v_T, scs_k, scs_damping, scs_mu, scs_slip_ref, F_T); // on the ring
+            mt_xv(T_T_I, F_T, F_I);
+            m_xv(T_R_I, F_I, F_R);
+            moment_about_cm(ring, x_R, F_R, tq);
+            v_add(ring_force, F_R, ring_force);
+            v_add(ring_torque, tq, ring_torque);
+            v_add(ring_contact_force, F_R, ring_contact_force);
+
+            v_scale(F_T, -1.0, F_T);
+            moment_about_cm(iss, x_T, F_T, tq);
+            v_add(iss_force, F_T, iss_force);
+            v_add(iss_torque, tq, iss_torque);
+        }
     }
 }
 

@@ -5,10 +5,10 @@ PURPOSE:
      against the ISS IDA-2 passive interface.
 
      The soft-capture ring is its own JEOD body. It touches the ISS only
-     through real contact geometry (JEOD contact model: guide petals and ring
-     rims as capsule facets, defined in the input file), so a misaligned
-     vehicle is cammed into line by the petals or knocked away, never
-     snapped into place. This model supplies the rest of the mechanism:
+     through real contact geometry (guide petals and ring rims as capsules,
+     defined in the input file; capsule_contact.hh), so a misaligned vehicle
+     is cammed into line by the petals or knocked away, never snapped into
+     place. Hull contact is JEOD's contact model. The mechanism:
 
        ring <-> Dragon   six-DOF spring-damper "load attenuation" with stroke
                          limits. Stowed / before contact the ring is held
@@ -52,6 +52,7 @@ LIBRARY DEPENDENCY:
 #include "dynamics/dyn_manager/include/dyn_manager.hh"
 #include "interactions/contact/include/contact.hh"
 #include "interactions/contact/include/contact_surface.hh"
+#include "capsule_contact.hh"
 
 #include <string>
 
@@ -59,6 +60,7 @@ namespace rpod
 {
 
 #define RPOD_NUM_LATCHES 3
+#define RPOD_SCS_MAX 64
 
 enum DockMode
 {
@@ -82,6 +84,17 @@ public:
     double ring_extend_m;             //!< trick_units(m) ring face ahead of the port when extended
     double latch_pos_ring[RPOD_NUM_LATCHES][3];  //!< trick_units(m) ring structural
     double striker_pos_iss[RPOD_NUM_LATCHES][3]; //!< trick_units(m) ISS structural
+
+    /* ---- soft-capture contact (ring <-> ISS interface): rim and petal capsules, each two end points
+    ** and a radius (x1 y1 z1 x2 y2 z2 r) ---- */
+    int scs_ring_n;                   //!< trick_units(--) capsules on the ring
+    int scs_iss_n;                    //!< trick_units(--) capsules on the ISS
+    double scs_ring[RPOD_SCS_MAX][7]; //!< trick_units(m) ring structural
+    double scs_iss[RPOD_SCS_MAX][7];  //!< trick_units(m) ISS structural
+    double scs_k;                     //!< trick_units(N/m) stiffness of one capsule pair
+    double scs_damping;               //!< trick_units(s/m) force grows by this fraction per m/s of closing
+    double scs_mu;                    //!< trick_units(--) friction
+    double scs_slip_ref;              //!< trick_units(m/s) sliding speed at which friction is fully developed
 
     /* ---- attenuation (ring <-> Dragon), per ring axis x, y, z ---- */
     double lock_k[3];                 //!< trick_units(N/m) stowed / retracted stiffness
@@ -150,7 +163,8 @@ public:
     unsigned int mech_flags;          //!< trick_units(--) SIMLINK_MECH_* bits: CAPTURE from soft capture on,
                                       //!<   RING_CONTACT while the ring is loaded or deflected off its rest
                                       //!<   pose (before hard mate), HARD_MATE once the hooks close
-    int ring_contact_on;              //!< trick_units(--) ring petal / rim facets being evaluated
+    int ring_contact_on;              //!< trick_units(--) ring petal / rim contact being evaluated
+    double ring_contact_force[3];     //!< trick_units(N) contact force on the ring, ring structural (last evaluation)
     int hull_facets_active;           //!< trick_units(--) gated ISS hull facets being evaluated
     double hull_reach_m;              //!< trick_units(m) Dragon hull reach about hull_ref_struct (incl. facet sizes)
 
@@ -170,9 +184,7 @@ public:
                 jeod::DynBody & dragon,
                 jeod::DynBody & ring,
                 jeod::DynBody & iss,
-                const double ring_contact_force[3],
                 jeod::Contact & contact,
-                jeod::ContactSurface & ring_surface,
                 jeod::ContactSurface & iss_surface,
                 const jeod::ContactSurface & dragon_surface,
                 jeod::DynManager & dyn_manager,
@@ -193,6 +205,7 @@ private:
                    const jeod::DynBody & iss,
                    jeod::ContactSurface & iss_surface,
                    const jeod::ContactSurface & dragon_surface);
+    void ring_contact(const jeod::DynBody & ring, const jeod::DynBody & iss);
     void current_gains(double k[3], double c[3], double kr[3], double cr[3]) const;
     void port_alignment(const jeod::DynBody & dragon,
                         const jeod::DynBody & iss,

@@ -276,9 +276,10 @@ HardwareSimObject hw(dragon.dyn_body, iss.dyn_body, earth.planet.inertial, sun.p
 ContactSimObject: JEOD contact model. Each body's contact geometry is a JEOD
 surface model of capsule (line) and sphere (point) facets, built in the input
 file (Modified_data/docking.py):
-  ring    soft-capture guide petals and ring rim          (param "scs")
-  iss     IDA-2 passive petals and rim ("scs"), hull ("hull")
-  dragon  capsule / trunk hull                             (param "hull")
+  iss     station hull           (param "hull_iss")
+  dragon  capsule / trunk hull   (param "hull_dragon")
+The soft-capture ring's petals and rim are the docking mechanism's own contact
+(rpod/docking).
 Pairs only form between parameter types that have a registered interaction.
 *****************************************************************************/
 ##include "interactions/contact/include/contact.hh"
@@ -295,10 +296,8 @@ class ContactSimObject : public Trick::SimObject
 {
 public:
     jeod::Contact contact;
-    jeod::SurfaceModel ring_model;
     jeod::SurfaceModel iss_model;
     jeod::SurfaceModel dragon_model;
-    jeod::ContactSurface ring_surface;
     jeod::ContactSurface iss_surface;
     jeod::ContactSurface dragon_surface;
     jeod::ContactSurfaceFactory factory;
@@ -306,19 +305,15 @@ public:
     ContactSimObject(jeod::DynManager & dyn_manager_in)
         : dyn_manager(dyn_manager_in)
     {
-        P_BODY("initialization") ring_model.initialize_mass_connections(dyn_manager);
         P_BODY("initialization") iss_model.initialize_mass_connections(dyn_manager);
         P_BODY("initialization") dragon_model.initialize_mass_connections(dyn_manager);
-        P_BODY("initialization") factory.create_surface(&ring_model, &ring_surface);
         P_BODY("initialization") factory.create_surface(&iss_model, &iss_surface);
         P_BODY("initialization") factory.create_surface(&dragon_model, &dragon_surface);
-        P_BODY("initialization") contact.register_contact(ring_surface.contact_facets, ring_surface.facets_size);
         P_BODY("initialization") contact.register_contact(iss_surface.contact_facets, iss_surface.facets_size);
         P_BODY("initialization") contact.register_contact(dragon_surface.contact_facets, dragon_surface.facets_size);
         P_DYN("initialization") contact.initialize_contact(&dyn_manager);
 
         P_DYN("derivative") contact.check_contact();
-        P_DYN("derivative") ring_surface.collect_forces_torques();
         P_DYN("derivative") iss_surface.collect_forces_torques();
         P_DYN("derivative") dragon_surface.collect_forces_torques();
     }
@@ -358,8 +353,8 @@ public:
           simlink(simlink_in)
     {
         P1 (DYNAMICS, "scheduled") mech.update(exec_get_sim_time(), DYNAMICS, dragon_body, ring_body, iss_body,
-                                               contact_obj.ring_surface.contact_force, contact_obj.contact,
-                                               contact_obj.ring_surface, contact_obj.iss_surface,
+                                               contact_obj.contact,
+                                               contact_obj.iss_surface,
                                                contact_obj.dragon_surface, dyn_manager, mate_attach, ring_attach);
         P1 (DYNAMICS, "scheduled") publish_switches();
         P_DYN("derivative") mech.compute_forces(dragon_body, ring_body, iss_body);
@@ -397,10 +392,8 @@ vcollect dragon.dyn_body.collect.collect_no_xmit_torq jeod::CollectTorque::creat
 vcollect dragon.dyn_body.collect.collect_effector_forc jeod::CollectForce::create{hw.rcs.force_struct};
 vcollect dragon.dyn_body.collect.collect_effector_torq jeod::CollectTorque::create{hw.rcs.torque_struct};
 
-vcollect ring.dyn_body.collect.collect_environ_forc jeod::CollectForce::create{contact.ring_surface.contact_force,
-                                                                              docking.mech.ring_force};
-vcollect ring.dyn_body.collect.collect_environ_torq jeod::CollectTorque::create{contact.ring_surface.contact_torque,
-                                                                               docking.mech.ring_torque};
+vcollect ring.dyn_body.collect.collect_environ_forc jeod::CollectForce::create{docking.mech.ring_force};
+vcollect ring.dyn_body.collect.collect_environ_torq jeod::CollectTorque::create{docking.mech.ring_torque};
 vcollect dragon.dyn_body.collect.collect_environ_forc jeod::CollectForce::create{contact.dragon_surface.contact_force,
                                                                                 docking.mech.dragon_force};
 vcollect dragon.dyn_body.collect.collect_environ_torq jeod::CollectTorque::create{contact.dragon_surface.contact_torque,

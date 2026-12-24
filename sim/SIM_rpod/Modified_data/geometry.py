@@ -114,24 +114,37 @@ RING_MASS = 80.0
 RING_CM = [0.0, 0.0, -0.03]                   # ring structural (face centre origin)
 RING_INERTIA = [14.4, 14.4, 28.8]             # kg m^2, ~0.6 m radius ring
 
-RIM_RADIUS = 0.60
-RIM_TUBE = 0.03                                # capsule radius
-RIM_SEGMENTS = 12
-PETAL_BASE_R = 0.50
-PETAL_BASE_HALF_SPAN = math.radians(22.0)
-PETAL_TIP_R = 0.33
-PETAL_HEIGHT = 0.22
-PETAL_TUBE = 0.02
-CHASER_PETALS_DEG = [90.0, 210.0, 330.0]       # Dragon port frame
-TARGET_PETALS_DEG = [30.0, 150.0, 270.0]       # ISS port frame
+# Both sides follow the androgynous interface of the International Docking System
+# Standard (IDSS IDD Rev F, 3.1.1.1 and 3.2.2): identical ports, which interleave
+# face to face. Port angles run from port +X toward port +Y, seen from ahead of
+# the port. Dragon's petals are where NASA photographs iss063e021563 and
+# iss058e027548 show them (nose hinge at +Y); the station's are those of NASA's
+# ISS model.
+RIM_RADIUS = 0.595                             # capture ring 1160-1220 mm in diameter: the
+RIM_TUBE = 0.015                               # centre and radius of its tube
+RIM_SEGMENTS = 24
+PETAL_BASE_R = 0.600                           # petal's outer face, on the mating plane
+PETAL_HALF_SPAN = math.radians(30.0)           # half the petal's width at its base
+PETAL_HEIGHT = 0.200                           # the face leans in at 45 deg, so the tips
+PETAL_TIP_HALF_WIDTH = 0.080                   # leave an 800 mm passage (width: NASA's model)
+PETAL_TUBE = 0.012                             # contact capsules, set inside the outline
+PETAL_GAP = 0.003                              # clearance to the mated port (the many-sided rim takes some)
+CHASER_PETALS_DEG = [60.0, 180.0, 300.0]       # Dragon port frame
+TARGET_PETALS_DEG = [60.0, 180.0, 300.0]       # ISS port frame
+# Each latch is in the face of a petal and catches a striker in the gap facing it
 LATCH_RADIUS = 0.55
-CHASER_LATCH_DEG = [30.0, 150.0, 270.0]        # Dragon port frame
-# Docked: Dragon port angle a sits at ISS port angle 180 - a.
+LATCH_HEIGHT = PETAL_BASE_R - LATCH_RADIUS     # ahead of the mating plane, on the face
+CHASER_LATCH_DEG = list(CHASER_PETALS_DEG)     # Dragon port frame
+# Docked: Dragon port angle a sits at ISS port angle 180 - a, and what is ahead
+# of Dragon's mating plane is behind the station's.
 TARGET_STRIKER_DEG = [(180.0 - a) % 360.0 for a in CHASER_LATCH_DEG]
 
-SCS_K = 1.0e5                                  # N/m  petal / rim contact stiffness
-SCS_C = 2.5e3                                  # N s/m
+# Soft-capture contact, for each pair of capsules (docking.py). The damping gives
+# a rebound of about 0.3 of the closing speed at 0.08 m/s.
+SCS_K = 5.0e4                                  # N/m
+SCS_DAMPING = 12.0                             # s/m, fraction of the force per m/s of closing
 SCS_MU = 0.10
+SCS_SLIP_REF = 0.002                           # m/s
 HULL_K = 2.0e5
 HULL_C = 1.0e4
 HULL_MU = 0.30
@@ -152,13 +165,19 @@ def interface_segments(petal_angles_deg):
         a1 = 2.0 * math.pi * (i + 1) / RIM_SEGMENTS
         segs.append(([RIM_RADIUS * math.cos(a0), RIM_RADIUS * math.sin(a0), z_rim],
                      [RIM_RADIUS * math.cos(a1), RIM_RADIUS * math.sin(a1), z_rim], RIM_TUBE))
+    # Petals: the two side edges and the tip. The capsules lie inside the real
+    # outline, by as much as keeps them clear of the mated side: along the 45 deg
+    # face to pass its rim, and across it at the base, where its petals start.
+    base_r = RIM_RADIUS + RIM_TUBE - math.sqrt(2.0) * (RIM_TUBE + PETAL_TUBE + PETAL_GAP)
+    tip_z = PETAL_HEIGHT - PETAL_TUBE
+    tip_r = base_r - tip_z
+    base_a = PETAL_HALF_SPAN - math.asin((PETAL_TUBE + 0.5 * PETAL_GAP) / base_r)
+    tip_a = math.asin((PETAL_TIP_HALF_WIDTH - PETAL_TUBE) / tip_r)
     for ad in petal_angles_deg:
         a = math.radians(ad)
-        tip = [PETAL_TIP_R * math.cos(a), PETAL_TIP_R * math.sin(a), PETAL_HEIGHT]
-        for s in (-1.0, 1.0):
-            b = a + s * PETAL_BASE_HALF_SPAN
-            base = [PETAL_BASE_R * math.cos(b), PETAL_BASE_R * math.sin(b), 0.0]
-            segs.append((base, tip, PETAL_TUBE))
+        base, tip = ([[r * math.cos(a + s * h), r * math.sin(a + s * h), z] for s in (-1.0, 1.0)]
+                     for r, h, z in ((base_r, base_a, 0.0), (tip_r, tip_a, tip_z)))
+        segs += [(base[0], tip[0], PETAL_TUBE), (base[1], tip[1], PETAL_TUBE), (tip[0], tip[1], PETAL_TUBE)]
     return segs
 
 

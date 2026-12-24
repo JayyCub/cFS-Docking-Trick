@@ -95,7 +95,7 @@ The full map is in [ARCHITECTURE.md §15](ARCHITECTURE.md#15-repository-map).
 
 ```bash
 ./run.sh             # real time, for watching
-./run.sh --fast      # as fast as cFS answers (~18x real time)
+./run.sh --fast      # as fast as cFS answers (~29x real time)
 ./run.sh --scenario thruster_out    # another start or a failure (below)
 ```
 
