@@ -1,7 +1,8 @@
 # Plan: thruster health panel
 
-Status: first version built on branch `sim/thruster-health`; test flights and the
-Monte Carlo gate still to run (24 December 2026). Written so that a new session
+Status: first version built, flown and through the Monte Carlo gate (24 December
+2026); the flights' results are finding F-8 of [VV_REPORT.md](../VV_REPORT.md). The
+second version is not started. Written so that a new session
 can build it without other context. Read [CLAUDE.md](../../CLAUDE.md) first: its
 rules on the Monte Carlo gate, ports, commits and pushing apply here.
 
