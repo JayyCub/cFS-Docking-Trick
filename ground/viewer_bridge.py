@@ -259,7 +259,8 @@ def geometry():
     exec(compile(GEOMETRY_PY.read_text(), str(GEOMETRY_PY), "exec"), ns)
     keys = ["DRAGON_PORT_POS", "DRAGON_PORT_T", "DRACO", "LIDAR_POS", "ISS_PORT_POS", "ISS_PORT_T", "ISS_CM",
             "DRAGON_DRY_CM", "RING_EXTEND", "ISS_HULL", "DRAGON_HULL", "CHASER_PETALS_DEG", "TARGET_PETALS_DEG",
-            "RIM_RADIUS", "LATCH_RADIUS", "CHASER_LATCH_DEG", "TARGET_STRIKER_DEG"]
+            "RIM_RADIUS", "PETAL_BASE_R", "PETAL_HALF_SPAN", "PETAL_HEIGHT", "PETAL_TIP_HALF_WIDTH",
+            "LATCH_RADIUS", "LATCH_HEIGHT", "CHASER_LATCH_DEG", "TARGET_STRIKER_DEG"]
     g = {k: ns[k] for k in keys}
     g["chaser_interface"] = ns["interface_segments"](ns["CHASER_PETALS_DEG"])
     g["target_interface"] = ns["interface_segments"](ns["TARGET_PETALS_DEG"])

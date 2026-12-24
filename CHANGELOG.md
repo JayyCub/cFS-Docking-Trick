@@ -4,6 +4,16 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Simulation
+
+- **Docking ports to the real layout.** Dragon's three guide petals were turned 30° from where NASA photographs show them, with the latches between them. Petals now sit at 60/180/300° on both sides, with the docking standard's (IDSS) height, width and slope and a latch in each petal; the ring has its real diameter. The station's petals match NASA's ISS model.
+- **Exact contact between the rings and petals** (`capsule_contact.hh`), in place of JEOD's line-to-line contact, which could miss contacts or report loads between parts that were not touching. JEOD still handles hull collisions. The simulation takes about half the CPU time it did, and runs at about 29× real time.
+- All 20 Monte Carlo cases dock and meet every requirement. Peak ring load falls from 1.7 to 1.2 kN on average; hard mate is slightly looser, at worst 0.29 mm and 0.35° against tolerances of 6 mm and 0.6°. The Monte Carlo baseline is replaced.
+
+### Ground
+
+- **Viewer:** Dragon's petals, ring and latches are redrawn to match, and the ISS model moves 0.20 m forward so that its docking face, not the tips of its petals, is at the simulated port. The two vehicles used to be drawn 0.20 m apart when docked.
+
 ## [1.0.0] — 2026-12-23
 
 The project becomes self-contained: the flight software lives here, the idle NASA apps do real jobs, and every layer has automated checks.

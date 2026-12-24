@@ -58,7 +58,7 @@ flowchart LR
         JEOD["JEOD dynamics, J2000, RK4 @ 200 Hz<br/>ISS · Dragon (+ propellant body) · capture ring<br/>GGM05C 8×8 · Sun/Moon · MET drag · gravity-gradient torque"]
         SENS["ChaserSensors<br/>gyro · accel · 2-head star tracker · LIDAR · GPS · ISS link"]
         RCSM["DracoRcs<br/>16 valves, rise / tail-off, unit errors"]
-        DOCK["DockingMechanism + JEOD contact<br/>petals · rims · latches · retraction · hooks"]
+        DOCK["DockingMechanism<br/>petals · rims · latches · retraction · hooks"]
         ACS["IssAttitudeControl<br/>CMG hold of the equilibrium attitude"]
         BR["SimLinkBridge<br/>lock-step master"]
         TRUTH["RpodTruth<br/>(viewer / logs only)"]
@@ -147,7 +147,7 @@ Apps never call each other. Each publishes messages with a message ID (MID), and
 ### 3.4 Lock-step on simulation time
 cFS is never scheduled by a wall clock for control. **The arrival of a `SIM_STATE` is the clock tick.** The sim holds its integration until the answer comes back, so:
 - a slow frame or a breakpoint never desynchronises the two sides;
-- the simulation runs faster than real time (about 18×), or paced to the wall clock for watching;
+- the simulation runs faster than real time (about 29×), or paced to the wall clock for watching;
 - the world and its sensor noise are reproducible from the seed.
 
 The wall-clock work is the background schedule (`sch_lab_table.c`): 1 Hz housekeeping, LC sampling and the link-loss watchdog (which has to work precisely when no `SIM_STATE` arrives), plus CS's 2 Hz checksum pass and CF's 10 Hz engine tick. Because that schedule and the host's UDP timing interleave with the lock-step cycle, a closed-loop run is not bit-for-bit repeatable: two runs of the same seed agree to well within the dispersions, not to the last digit. Flight-software changes are therefore judged statistically, with a 20-seed Monte Carlo compared against a baseline (`tools/mc_compare.py`, §13.4).
@@ -287,7 +287,7 @@ The ISS is placed with orbital elements (418 km, 51.64°, e = 0.0004). Dragon st
 ### 7.4 ISS attitude control (`IssAttitudeControl`)
 The ISS isn't locked in place. A control-moment-gyro style controller holds it at the **gravity-gradient equilibrium of the current stack**: its principal axes on the LVLH axes, re-computed every 10 s from the root body's composite inertia. When Dragon hard-mates, the stack inertia changes and the station slowly re-trims, as the real one does. Output torque is limited to 500 N·m per axis and stored momentum to 19,000 N·m·s (four CMGs). Above 80 % of capacity, thrusters desaturate it. Contact loads during docking really move the station, and it really pushes back.
 
-### 7.5 The docking system (`DockingMechanism` + JEOD contact)
+### 7.5 The docking system (`DockingMechanism`)
 
 ```mermaid
 stateDiagram-v2
@@ -298,12 +298,13 @@ stateDiagram-v2
     RETRACTING --> HARD_MATED: ring retracted and interfaces inside<br/>guide-pin tolerances → JEOD mass attach
 ```
 
-- **Contact geometry.** Each side has an IDSS-style interface: a rim (12 capsule segments, 0.60 m radius) and three guide petals that lean inward (each two capsule edges). Dragon's petals sit at 90/210/330° in its port frame, the ISS's at 30/150/270°, so aligned vehicles interleave and misaligned ones ride petal edge on petal edge. Coarse hull capsules (Node 2, PMA-2, Lab, Columbus, Kibo, the truss) and spheres (Dragon capsule and trunk) catch gross collisions. All of it is JEOD's contact model: penalty springs with damping and Coulomb friction, evaluated at every integration stage. Each body has its own material names, so only cross-body pairs interact.
+- **Contact geometry.** Both sides have the androgynous interface of the docking standard (IDSS IDD Rev F): a ring 1160–1220 mm across, and three guide petals 200 mm high that lean in at 45°, each 60° wide at the base. The petals sit at 60/180/300° in each side's own port frame (from ahead of the port: +Y up, +X to the right), so face to face one side's petals fill the other's gaps, within millimetres. Dragon's angles are from NASA photographs, the station's from NASA's ISS model. For contact, the ring is 24 capsule segments and a petal is its two side edges and its tip, set just inside the real outline.
+- **Contact forces.** Ring and petal contact is this project's own (`capsule_contact.hh`): exact closest points between capsules, a spring whose damping grows with the overlap (Hunt–Crossley), and Coulomb friction. JEOD's line-to-line contact is approximate away from the middle of a segment; it can miss an overlap or report one that is not there, which matters with parts this close. Hull collisions are still JEOD's contact model: coarse capsules (Node 2, PMA-2, Lab, Columbus, Kibo, the truss) against spheres (Dragon capsule and trunk), penalty springs with damping and friction. Both are evaluated at every integration stage.
 - **Load attenuation.** The ring is tied to Dragon by a six-DOF spring-damper relative to its rest pose: stiff (4e5 N/m) while stowed, compliant (3e3 N/m, overdamped) once contact load is sensed, as the real system's force control does. End stops at ±0.12 m axial, 0.10 m lateral and 5° of tilt.
-- **Capture latches.** Three latches on the ring and three strikers on the ISS. A latch engages only when its striker is within 12 mm axially and 20 mm radially and moving slower than 0.2 m/s; then it holds as a stiff spring-damper. Soft capture means all three.
+- **Capture latches.** Three latches, one in the face of each of the ring's petals, and three strikers in the gaps between the ISS's. A latch engages only when its striker is within 12 mm axially and 20 mm radially and moving slower than 0.2 m/s; then it holds as a stiff spring-damper. Soft capture means all three.
 - **Retraction and hard capture.** After soft capture settles, the attenuators stiffen over 10 s and the ring retracts at 6 mm/s, pulling the vehicles together. When the interfaces are within 6 mm axially and laterally and 0.6° in angle, the hooks close: JEOD attaches Dragon to the ISS (and the ring to Dragon) at the pose actually reached. From then on the stack is one rigid body.
 - **Switches to flight software:** soft capture, ring contact and hard mate, as the `MechFlags` bits of `SIM_STATE`.
-- **Cost.** The ring's petal and rim pairs (324 of them) are the most expensive part of the sim, so they are evaluated only from 1 m before ring contact until retraction starts; the latches carry the interface after that. The hull pairs (24) are evaluated the whole run, so a collision anywhere on the modelled station is caught. After hard mate JEOD skips pairs inside the joined stack.
+- **Cost.** The ring's petal and rim pairs (1,089 of them, most rejected by a bounding-sphere test) are evaluated only from 1 m before ring contact until retraction starts; the latches carry the interface after that. The hull pairs (24) are evaluated the whole run, so a collision anywhere on the modelled station is caught. After hard mate JEOD skips pairs inside the joined stack.
 
 ### 7.6 Truth (`RpodTruth`)
 Port-to-port position and rate in the ISS port frame, attitude error to the docked attitude, Dragon's pose in LVLH, the ISS's attitude in LVLH, the Sun direction, altitude and mean motion. Used by the recorder, the viewer and the pass/fail tools. Never by flight software.
@@ -432,7 +433,7 @@ flowchart TB
 
 **Outputs, in the docking frame D.** Chaser-port position, **port point velocity** (v + ω×r, which matters because the port is 3.9 m from the CoM), range, closing speed, lateral offset, and the **quaternion attitude error** to the docking attitude. Also the measured Δv, σ's, consecutive LIDAR rejections, and the docking-frame quaternion so GNC can rotate its commands.
 
-**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within about 0.5 cm on every axis inside 2 m, growing with range to 6.5 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1°, the worst during filter start-up. `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
+**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within about 0.5 cm on every axis inside 2 m, growing with range to 6.5 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1° (0.093° worst). `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
 
 ### 9.5 `gnc_app`: guidance, navigation-use and control
 
@@ -648,7 +649,7 @@ A three.js page with no build step and no physics: it draws what the simulation 
 | Earth | Generated in the shader by `earth.js`: land, ocean, a cloud layer, sun glint, the day/night terminator under the sim's Sun, night-side lights and the atmosphere limb. The ground scrolls at the orbit rate. It is scenery, not geography: the continents are invented and Earth's rotation is ignored |
 | Cameras | chase, Dragon's docking camera, ISS port camera, wide, free orbit (keys 1–5) |
 | Sticks | WASD/RF translate, arrows + Q/E rotate: sent to the sim, which passes them to cFS in `SIM_STATE` |
-| Debug (`G`) | The JEOD contact geometry the sim actually uses (petals, rims, hull capsules) |
+| Debug (`G`) | The contact geometry the sim actually uses (petals, rims, hull capsules) |
 
 The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry, and `tests/viewer/scene.test.mjs` checks the Earth's noise and ground track, the plumes and the ISS material names.
 
@@ -742,7 +743,7 @@ python3 tools/table_integrity_check.py                                      # CS
 ### 13.3 Closed loop: `tools/closed_loop.sh`
 Starts cFS in Docker and the full Trick/JEOD sim, with `tools/auto_go.py` standing in for the operator (GO once NAV is valid and at each hold point). The sim runs as fast as cFS answers, so a docking from 25 m (approach, two holds, contact, soft capture, retraction, hard mate) takes one to two minutes. Logs land in `run_logs/closed_loop_<stamp>_{cfs,sim,auto_go}.log` and the truth recording in `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (read it with `tools/trk.py`). `tools/run_summary.py` turns a run into a JSON verdict: docked or not, contact conditions, capture and mate times, mate alignment, propellant, aborts.
 
-Nominal result: contact at 0.080 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.2°; about 19 kg of propellant from 25 m. NAV's docking-port estimate stays within a few centimetres of truth at 25 m and a few millimetres at contact.
+Nominal result: contact at 0.080 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.3 mm and 0.4°; about 20 kg of propellant from 25 m. NAV's docking-port estimate stays within a few centimetres of truth at 25 m and a few millimetres at contact.
 
 ### 13.4 Monte Carlo: `tools/monte_carlo.sh`
 The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/dispersions.py`:
@@ -763,13 +764,13 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
 | Closing speed at contact | 0.080 m/s mean (0.079–0.081; IDSS band 0.05–0.10) |
-| Lateral miss at contact | 1.0 cm mean, 2.0 cm worst |
-| Misalignment at contact | 0.64° mean, 0.92° worst |
+| Lateral miss at contact | 1.0 cm mean, 1.9 cm worst |
+| Misalignment at contact | 0.63° mean, 0.91° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.09 mm lateral and 0.22° worst |
-| Propellant, 25 m to contact | 19.3 kg mean, 22.7 kg worst |
+| Hard-mate alignment | 0.29 mm lateral and 0.35° worst |
+| Propellant, 25 m to contact | 19.6 kg mean, 22.6 kg worst |
 | Lock-step and link | no timeouts, no corrupt or rejected frames (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
-| Against the previous baseline | side Dracos moved to their photographed positions; every metric's mean within 0.6 baseline sd, spread within 0.54–1.25× (`tools/mc_compare.py`). Propellant is up 0.7 kg on average, from the shorter lever arms |
+| Against the previous baseline | docking ports to the real layout, with exact contact. Peak ring load falls from 1.7 to 1.2 kN on average and hard mate is slightly looser; contact comes 28 s later only because the stand-in operator waits on the wall clock ([VV_REPORT.md §5.3](VV_REPORT.md#53-monte-carlo-as-the-regression-gate)) |
 | IDSS contact conditions | all met in every case (`tools/mc_verify.py`; [VV_REPORT.md §4](VV_REPORT.md#4-mission-results-against-the-idss-contact-conditions)) |
 
 ```bash
@@ -797,7 +798,7 @@ This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_
 `closed-loop.yml` builds the all-in-one image (`docker/sim.Dockerfile`: Trick, JEOD, the sim and the flight software) and flies one unattended docking in it, on every push to `main` and on pull requests that touch flight, sim or container files. The Trick and JEOD layers are cached between runs. The world-model checks and the Monte Carlo take too long for CI and are run locally.
 
 ### 13.6 Profiling
-`RUN_profile` is the nominal run with Trick's frame logging on. `log_frame_userjobs_main.trk` gives each job's time per frame. It showed gravity evaluation dominating, which led to the 8×8 truncation and the narrower petal/rim contact window (6× → 29× real time); keeping hull contact on for the whole run brings it to about 18×.
+`RUN_profile` is the nominal run with Trick's frame logging on. `log_frame_userjobs_main.trk` gives each job's time per frame. It showed gravity evaluation dominating, which led to the 8×8 truncation and the narrower petal/rim contact window (6× → 29× real time); keeping hull contact on for the whole run brought it to about 18×, and replacing JEOD's ring contact with this project's own to about 35× by CPU time (29× by the wall clock).
 
 ### 13.7 Flight test
 `./run.sh`, the console and the viewer, flown by hand: GO, the sticks, faults.

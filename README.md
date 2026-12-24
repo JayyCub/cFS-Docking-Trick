@@ -19,7 +19,7 @@ The rule that governs everything: **the simulation is only the physical world. A
 - **Flight software that would fly.** Four mission apps (`sim_io`, `nav`, `gnc_app`, `rcs`) on cFE 7, configured by validated, uplinkable tables. Ten NASA apps alongside them, each doing a real job through mission tables only: LC and SC (fault detection and stored responses), DS (flight recorder), HS (app health), CS (table checksums), HK (vehicle summary packet), MD (memory dwell of GNC internals), MM (memory peek and poke), CF and FM (files). NASA's CI_LAB, TO_LAB and SCH_LAB carry commands, telemetry and the schedule.
 - **Navigation from raw sensors.** An inertial attitude MEKF with gyro-bias estimation and a 9-state translation Kalman filter in LVLH, fusing gyro, accelerometer, two-head star tracker, docking LIDAR, GPS and the ISS's state broadcast. Flight software builds its own LVLH frame from that broadcast.
 - **A real world to fly in.** JEOD 6-DOF dynamics in J2000 at 200 Hz: GGM05C gravity, MET drag, Sun and Moon, Earth rotation, gravity-gradient torque. A control-moment-gyro ISS, Draco thrusters with rise, tail-off and per-unit errors, propellant that moves the centre of mass.
-- **Docking is physics, not a trigger.** An IDSS-style soft-capture ring with guide petals on JEOD contact, load attenuation, three latches that only catch when they line up, then retraction and hard capture.
+- **Docking is physics, not a trigger.** A soft-capture ring with guide petals to the docking standard's (IDSS) layout, touching through real contact geometry, load attenuation, three latches that only catch when they line up, then retraction and hard capture.
 - **Aborts are a manoeuvre.** ABORT backs away until a closed-form Clohessy-Wiltshire prediction shows the free drift stays clear of the station for an orbit.
 - **Verified in layers.** World-model checks against closed-form physics, a 14-step fault-injection smoke test against the real flight executable, a CS→LC integrity test, closed-loop dockings and a dispersed Monte Carlo with a statistical regression gate. CI builds the flight software and flies the smoke test on every pull request and every push to `main`.
 
@@ -33,7 +33,7 @@ flowchart LR
         DYN["JEOD dynamics<br/>ISS · Dragon · capture ring<br/>GGM05C · MET drag · Sun/Moon"]
         SENS["Sensors<br/>gyro · accel · star tracker<br/>LIDAR · GPS · ISS link"]
         RCSM["Draco RCS<br/>16 valves"]
-        DOCK["Docking mechanism<br/>JEOD contact · latches · hooks"]
+        DOCK["Docking mechanism<br/>petal contact · latches · hooks"]
         ACS["ISS CMG attitude hold"]
         DYN --> SENS
         RCSM --> DYN
@@ -66,7 +66,7 @@ flowchart LR
     CMD -- "CCSDS commands · UDP 1234" --> CFS
 ```
 
-Every 0.2 s of simulated time the sim samples its sensors, sends one `SIM_STATE` frame and **waits**; `sim_io` validates it, `nav` estimates, `gnc_app` decides, `rcs` picks valve on-times, and the sim fires them and integrates the next 0.2 s. The arrival of `SIM_STATE` *is* the flight software's clock, so the sim runs as fast as cFS answers (about 18× real time) or paced to the wall clock for watching.
+Every 0.2 s of simulated time the sim samples its sensors, sends one `SIM_STATE` frame and **waits**; `sim_io` validates it, `nav` estimates, `gnc_app` decides, `rcs` picks valve on-times, and the sim fires them and integrates the next 0.2 s. The arrival of `SIM_STATE` *is* the flight software's clock, so the sim runs as fast as cFS answers (about 29× real time) or paced to the wall clock for watching.
 
 | Real program | This project |
 |---|---|
@@ -131,7 +131,7 @@ cd cFS-Docking-Trick
 | Table integrity (`tools/table_integrity_check.py`) | A byte flipped in a live table with MM is caught by CS and raised by LC |
 | Closed loop and Monte Carlo (`tools/monte_carlo.sh`) | Full dockings against the Trick/JEOD world with dispersed start state, mass properties, orbit geometry and hardware errors; compared statistically against a baseline (`tools/mc_compare.py`) |
 
-**Monte Carlo** (20 dispersed cases, December 2026): **20/20 hard-mated, no aborts**. Contact at 0.080 m/s, mid-band of the IDSS docking standard's 0.05–0.10 m/s; lateral miss 1.0 cm mean, 2.0 cm worst; misalignment 0.64° mean, 0.92° worst; hard mate within 0.2 mm; propellant 19.3 kg mean from 25 m. Every IDSS contact condition is met in every case. Details in [docs/ARCHITECTURE.md §13](docs/ARCHITECTURE.md#13-testing).
+**Monte Carlo** (20 dispersed cases, December 2026): **20/20 hard-mated, no aborts**. Contact at 0.080 m/s, mid-band of the IDSS docking standard's 0.05–0.10 m/s; lateral miss 1.0 cm mean, 1.9 cm worst; misalignment 0.63° mean, 0.91° worst; hard mate within 0.3 mm; propellant 19.6 kg mean from 25 m. Every IDSS contact condition is met in every case. Details in [docs/ARCHITECTURE.md §13](docs/ARCHITECTURE.md#13-testing).
 
 ---
 
