@@ -89,6 +89,9 @@ DockingMechanism::DockingMechanism()
         att_c[i] = 1.5e3;
         att_kr[i] = 1.0e3;
         att_cr[i] = 4.0e2;
+        cap_att_c[i] = cap_lock_c[i] = 6.0e3;
+        cap_att_cr[i] = (i < 2) ? 2.5e4 : 1.0e4;
+        cap_lock_cr[i] = (i < 2) ? 1.2e5 : 4.0e4;
         ring_disp[i] = ring_tilt[i] = ring_contact_force[i] = 0.0;
         hull_ref_struct[i] = 0.0;
         ring_force[i] = ring_torque[i] = dragon_force[i] = dragon_torque[i] = iss_force[i] = iss_torque[i] = 0.0;
@@ -546,6 +549,47 @@ void DockingMechanism::compute_forces(const jeod::DynBody & dragon, const jeod::
         v_add(dragon_force, F_D, dragon_force);
         v_add(dragon_torque, M_D, dragon_torque);
         v_add(dragon_torque, tq, dragon_torque);
+
+        /* ---- capture damping: Dragon vs the ISS, at the ring's rest point ----
+        ** Equal and opposite at one point, so momentum is conserved. */
+        if(mode == DOCK_SOFT_CAPTURE || mode == DOCK_RETRACTING)
+        {
+            double r_I[3], rest_T[3], T_I[3], T_v[3], u_I[3], u[3], wT_I[3], w_I[3], w[3];
+            v_sub(rest_I, iss.structure.state.trans.position, r_I);
+            m_xv(T_T_I, r_I, rest_T);
+            point_state(iss, rest_T, T_I, T_v);
+            v_sub(rest_v, T_v, u_I);
+            m_xv(T_Rest_I, u_I, u);
+            mt_xv(T_T_I, iss.structure.state.rot.ang_vel_this, wT_I);
+            v_sub(wD_I, wT_I, w_I);
+            m_xv(T_Rest_I, w_I, w);
+
+            const double s = std::max(0.0, std::min(1.0, gain_blend));
+            for(int i = 0; i < 3; ++i)
+            {
+                F[i] = -(cap_att_c[i] + s * (cap_lock_c[i] - cap_att_c[i])) * u[i];
+                M[i] = -(cap_att_cr[i] + s * (cap_lock_cr[i] - cap_att_cr[i])) * w[i];
+            }
+            mt_xv(T_Rest_I, F, F_I); // on Dragon
+            mt_xv(T_Rest_I, M, M_I);
+
+            m_xv(T_D_I, F_I, F_D);
+            m_xv(T_D_I, M_I, M_D);
+            moment_about_cm(dragon, rest_p, F_D, tq);
+            v_add(dragon_force, F_D, dragon_force);
+            v_add(dragon_torque, M_D, dragon_torque);
+            v_add(dragon_torque, tq, dragon_torque);
+
+            double F_T[3], M_T[3];
+            m_xv(T_T_I, F_I, F_T);
+            m_xv(T_T_I, M_I, M_T);
+            v_scale(F_T, -1.0, F_T);
+            v_scale(M_T, -1.0, M_T);
+            moment_about_cm(iss, rest_T, F_T, tq);
+            v_add(iss_force, F_T, iss_force);
+            v_add(iss_torque, M_T, iss_torque);
+            v_add(iss_torque, tq, iss_torque);
+        }
     }
 
     /* ---- latches: ring <-> ISS ---- */

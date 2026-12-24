@@ -156,6 +156,14 @@ m.att_k = [3.0e3, 3.0e3, 3.0e3]
 m.att_c = [1.5e3, 1.5e3, 1.5e3]
 m.att_kr = [1.0e3, 1.0e3, 1.0e3]
 m.att_cr = [4.0e2, 4.0e2, 4.0e2]
+# Capture damping (Dragon against the ISS, once all three latches hold). Sized
+# for this model, not from published data: about 0.8 of critical for Dragon
+# turning about the port on the compliant ring, and again on the stiffened one.
+# Without it Dragon was still swinging by up to 1.5 deg when the hooks closed.
+m.cap_att_c = [6.0e3, 6.0e3, 6.0e3]
+m.cap_att_cr = [2.5e4, 2.5e4, 1.0e4]
+m.cap_lock_c = [6.0e3, 6.0e3, 6.0e3]
+m.cap_lock_cr = [1.2e5, 1.2e5, 4.0e4]
 m.stroke_axial_m = 0.12
 m.stroke_lateral_m = 0.10
 m.stroke_angle_rad = math.radians(5.0)

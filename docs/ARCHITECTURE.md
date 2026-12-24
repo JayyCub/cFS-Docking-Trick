@@ -300,8 +300,9 @@ stateDiagram-v2
 
 - **Contact geometry.** Both sides have the androgynous interface of the docking standard (IDSS IDD Rev F): a ring 1160–1220 mm across, and three guide petals 200 mm high that lean in at 45°, each 60° wide at the base. The petals sit at 60/180/300° in each side's own port frame (from ahead of the port: +Y up, +X to the right), so face to face one side's petals fill the other's gaps, within millimetres. Dragon's angles are from NASA photographs, the station's from NASA's ISS model. For contact, the ring is 24 capsule segments and a petal is its two side edges and its tip, set just inside the real outline.
 - **Contact forces.** Ring and petal contact is this project's own (`capsule_contact.hh`): exact closest points between capsules, a spring whose damping grows with the overlap (Hunt–Crossley), and Coulomb friction. JEOD's line-to-line contact is approximate away from the middle of a segment; it can miss an overlap or report one that is not there, which matters with parts this close. Hull collisions are still JEOD's contact model: coarse capsules (Node 2, PMA-2, Lab, Columbus, Kibo, the truss) against spheres (Dragon capsule and trunk), penalty springs with damping and friction. Both are evaluated at every integration stage.
-- **Load attenuation.** The ring is tied to Dragon by a six-DOF spring-damper relative to its rest pose: stiff (4e5 N/m) while stowed, compliant (3e3 N/m, overdamped) once contact load is sensed, as the real system's force control does. End stops at ±0.12 m axial, 0.10 m lateral and 5° of tilt.
+- **Load attenuation.** The ring is tied to Dragon by a six-DOF spring-damper relative to its rest pose: stiff (4e5 N/m) while stowed, compliant (3e3 N/m) once contact load is sensed, as the real system's force control does. End stops at ±0.12 m axial, 0.10 m lateral and 5° of tilt.
 - **Capture latches.** Three latches, one in the face of each of the ring's petals, and three strikers in the gaps between the ISS's. A latch engages only when its striker is within 12 mm axially and 20 mm radially and moving slower than 0.2 m/s; then it holds as a stiff spring-damper. Soft capture means all three.
+- **Capture damping.** Once all three latches hold, the ring moves with the station, and the attenuators damp Dragon's motion against the ISS: about 0.8 of critical for Dragon turning about the port, first on the compliant ring and then on the stiffened one. The damping acts between the two vehicles rather than on the 80 kg ring, where it would be unstable at the 5 ms step. The values are sized for this model; none are published. Without it, Dragon swings on the ring until the hooks close.
 - **Retraction and hard capture.** After soft capture settles, the attenuators stiffen over 10 s and the ring retracts at 6 mm/s, pulling the vehicles together. When the interfaces are within 6 mm axially and laterally and 0.6° in angle, the hooks close: JEOD attaches Dragon to the ISS (and the ring to Dragon) at the pose actually reached. From then on the stack is one rigid body.
 - **Switches to flight software:** soft capture, ring contact and hard mate, as the `MechFlags` bits of `SIM_STATE`.
 - **Cost.** The ring's petal and rim pairs (1,089 of them, most rejected by a bounding-sphere test) are evaluated only from 1 m before ring contact until retraction starts; the latches carry the interface after that. The hull pairs (24) are evaluated the whole run, so a collision anywhere on the modelled station is caught. After hard mate JEOD skips pairs inside the joined stack.
@@ -433,7 +434,7 @@ flowchart TB
 
 **Outputs, in the docking frame D.** Chaser-port position, **port point velocity** (v + ω×r, which matters because the port is 3.9 m from the CoM), range, closing speed, lateral offset, and the **quaternion attitude error** to the docking attitude. Also the measured Δv, σ's, consecutive LIDAR rejections, and the docking-frame quaternion so GNC can rotate its commands.
 
-**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within about 0.5 cm on every axis inside 2 m, growing with range to 6.5 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1° (0.093° worst). `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
+**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within about 0.5 cm on every axis inside 2 m, growing with range to 6.5 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1° (0.083° worst in the current baseline, 0.095° in earlier runs). `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
 
 ### 9.5 `gnc_app`: guidance, navigation-use and control
 
@@ -743,7 +744,7 @@ python3 tools/table_integrity_check.py                                      # CS
 ### 13.3 Closed loop: `tools/closed_loop.sh`
 Starts cFS in Docker and the full Trick/JEOD sim, with `tools/auto_go.py` standing in for the operator (GO once NAV is valid and at each hold point). The sim runs as fast as cFS answers, so a docking from 25 m (approach, two holds, contact, soft capture, retraction, hard mate) takes one to two minutes. Logs land in `run_logs/closed_loop_<stamp>_{cfs,sim,auto_go}.log` and the truth recording in `sim/SIM_rpod/RUN_nominal/log_rpod.trk` (read it with `tools/trk.py`). `tools/run_summary.py` turns a run into a JSON verdict: docked or not, contact conditions, capture and mate times, mate alignment, propellant, aborts.
 
-Nominal result: contact at 0.080 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.3 mm and 0.4°; about 20 kg of propellant from 25 m. NAV's docking-port estimate stays within a few centimetres of truth at 25 m and a few millimetres at contact.
+Nominal result: contact at 0.080 m/s, under 1 cm lateral and under 1° misalignment; all three latches on first contact; hard mate within 0.5 mm and 0.01°; about 20 kg of propellant from 25 m. NAV's docking-port estimate stays within a few centimetres of truth at 25 m and a few millimetres at contact.
 
 ### 13.4 Monte Carlo: `tools/monte_carlo.sh`
 The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/dispersions.py`:
@@ -764,13 +765,13 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
 | Closing speed at contact | 0.080 m/s mean (0.079–0.081; IDSS band 0.05–0.10) |
-| Lateral miss at contact | 1.0 cm mean, 1.9 cm worst |
-| Misalignment at contact | 0.63° mean, 0.91° worst |
+| Lateral miss at contact | 1.0 cm mean, 2.2 cm worst |
+| Misalignment at contact | 0.65° mean, 0.79° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.29 mm lateral and 0.35° worst |
-| Propellant, 25 m to contact | 19.6 kg mean, 22.6 kg worst |
+| Hard-mate alignment | 0.003 mm lateral and 0.003° worst; the model has no manufacturing or alignment tolerances, so real ports would not line up this well |
+| Propellant, 25 m to contact | 19.8 kg mean, 22.8 kg worst |
 | Lock-step and link | no timeouts, no corrupt or rejected frames (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
-| Against the previous baseline | docking ports to the real layout, with exact contact. Peak ring load falls from 1.7 to 1.2 kN on average and hard mate is slightly looser; contact comes 28 s later only because the stand-in operator waits on the wall clock ([VV_REPORT.md §5.3](VV_REPORT.md#53-monte-carlo-as-the-regression-gate)) |
+| Against the previous baseline | capture damping added ([§7.5](#75-the-docking-system-dockingmechanism)): average peak ring load falls from 1.2 to 0.3 kN and hard-mate misalignment from 0.17° to 0.003°; every other metric's mean within 0.3 baseline sd, spread within 1.4× (`tools/mc_compare.py`) |
 | IDSS contact conditions | all met in every case (`tools/mc_verify.py`; [VV_REPORT.md §4](VV_REPORT.md#4-mission-results-against-the-idss-contact-conditions)) |
 
 ```bash

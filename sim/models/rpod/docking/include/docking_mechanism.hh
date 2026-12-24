@@ -19,6 +19,10 @@ PURPOSE:
                          striker physically enters the latch window (axial
                          and radial tolerance, closing speed); it then holds
                          as a stiff spring-damper. Soft capture = all three.
+                         Once all three hold, the ring moves with the ISS and
+                         the attenuators damp Dragon's motion against it
+                         (capture damping), so Dragon stops swinging on the
+                         ring before the hooks close.
        retraction        after soft capture settles, the ring stiffens and
                          retracts, pulling the vehicles together.
        hard capture      when the interfaces are within the guide-pin
@@ -105,6 +109,13 @@ public:
     double att_c[3];                  //!< trick_units(N*s/m)
     double att_kr[3];                 //!< trick_units(N*m/rad)
     double att_cr[3];                 //!< trick_units(N*m*s/rad)
+    /* Capture damping: with all three latches engaged, the attenuators also damp Dragon's motion
+    ** relative to the ISS, at the ring. It acts between the two vehicles, not on the ring, whose small
+    ** inertia (14 kg m^2) would make damping of this size unstable at the 5 ms step. */
+    double cap_att_c[3];              //!< trick_units(N*s/m) while compliant
+    double cap_att_cr[3];             //!< trick_units(N*m*s/rad)
+    double cap_lock_c[3];             //!< trick_units(N*s/m) once stiffened for retraction
+    double cap_lock_cr[3];            //!< trick_units(N*m*s/rad)
     double stroke_axial_m;            //!< trick_units(m) +/- axial travel before the stop
     double stroke_lateral_m;          //!< trick_units(m) radial travel before the stop
     double stroke_angle_rad;          //!< trick_units(rad) tilt before the stop
