@@ -65,7 +65,13 @@ NAV_CfgTbl_t NAV_CfgTbl = {
        tumble grows the attitude sigma until MaxAttSigma_rad declares the
        attitude invalid, rather than trusting a held attitude indefinitely. */
     .QuatNormTol          = 0.01f,
-    .Spare                = 0,
+
+    /* The broadcast ISS attitude drifts by ~0.02 deg over ~10 min. The limit is
+       about 7 sigma: no real drift reaches it, a misaligned LIDAR does. */
+    .IssAttErrSigma_rad = 3.5e-4f,
+    .IssAttErrTau_s     = 600.0f,
+    .IssAttErrMax_rad   = 2.6e-3f, /* 0.15 deg */
+
     .NoGyroRateSigma_rads = 0.003,
 };
 

@@ -124,7 +124,7 @@ that the probability of docking under these dispersions is at least 86 %
 (0.05^(1/20)). They cannot show a failure rate of one in a thousand. That
 would take about 3,000 cases without a failure. The Monte Carlo is a
 regression gate and a check of the margins; it does not demonstrate
-reliability. See [F-3](#f-3-statistical-power-of-the-monte-carlo).
+reliability. A campaign of 200 cases, all docked, raises the bound to 98.5 %. See [F-3](#f-3-statistical-power-of-the-monte-carlo).
 
 ## 5. Analyses
 
@@ -135,29 +135,29 @@ reliability. See [F-3](#f-3-statistical-power-of-the-monte-carlo).
 `tools/nav_accuracy.py` pairs every navigation solution in a run's flight
 recorder with the world model's truth at the same simulation time. It counts
 the cycles where NAV declares relative navigation and attitude valid, up to
-first contact. Over the 20-case baseline, about 2,600 solutions per case:
+first contact. Over seeds 1–20, about 2,600 solutions per case:
 
 | Range from the ISS port | Worst position error, x / y / z |
 |---|---|
-| 0–2 m | 0.42 / 0.33 / 0.28 cm |
-| 2–5 m | 0.72 / 0.61 / 0.56 cm |
-| 5–10 m | 1.24 / 1.09 / 0.64 cm |
-| 10–20 m | 1.88 / 1.62 / 0.87 cm |
-| 20–25 m | 6.48 / 4.92 / 3.45 cm |
+| 0–2 m | 0.36 / 0.43 / 0.50 cm |
+| 2–5 m | 0.48 / 0.60 / 0.43 cm |
+| 5–10 m | 0.77 / 0.91 / 0.76 cm |
+| 10–20 m | 1.14 / 1.34 / 0.94 cm |
+| 20–25 m | 5.47 / 4.66 / 3.50 cm |
 
-The worst attitude error disagreement is 0.083°. Earlier runs reached
-0.099°, in the first minute at 25 m, and 0.095° over seeds 21–60.
+The worst attitude error disagreement is 0.075°, in the first minute, and
+0.046° after it. Before NAV estimated the error of the station's broadcast
+attitude it reached 0.113° in one case of 200 ([F-2](#f-2-attitude-navigation-margin)).
 
 The error grows with range, as a relative sensor's does. The worst cases all
 fall in the first minute, while the filter converges at about 24 m. FSW-NAV-009
 was first written as a flat 5 cm over the whole approach. Three cases exceeded
-that, between 5.1 and 6.4 cm, all at 24–25 m (three also do in the current
-baseline, up to 6.5 cm). A flat limit is the wrong shape
+that, between 5.1 and 6.4 cm, all at 24–25 m. A flat limit is the wrong shape
 for this requirement: docking needs centimetres at contact, not at 25 m. The
 requirement now reads **1 cm + 0.3 % of range per axis, 0.1° in attitude**. At
 25 m that is 8.5 cm; at contact it is about 1 cm. All 20 cases pass at no more
-than 0.76 of the position limit. The change to the requirement is recorded here
-and in the changelog. The attitude margin is thin; see [F-2](#f-2-attitude-navigation-margin).
+than 0.64 of the position limit. The change to the requirement is recorded here
+and in the changelog.
 
 ### 5.2 World model against independent solutions
 
@@ -365,24 +365,65 @@ The baseline was replaced with that run.
 
 ### F-2 Attitude navigation margin
 
-**Requirement:** FSW-NAV-009. **Status:** watch.
+**Requirement:** FSW-NAV-009. **Status:** fixed.
 
-The worst attitude disagreement seen is 0.099° against a 0.1° limit, during the
-first seconds after the filter initialises at 25 m. The current baseline
-reaches 0.083°, but other runs since v1.0 reached 0.095°, and in one of them the
-worst error (0.093°, seed 20) was close in, at 2.7 m. So the thin margin
-is not only a start-up effect, as this finding first said. Docking does not
-depend on it (the IDSS limit at contact is 4°), but a larger Monte Carlo could
-cross 0.1°. If it does, look at the filter's converged error first; stating the
-requirement after convergence would not be enough.
+A 200-case campaign ([F-3](#f-3-statistical-power-of-the-monte-carlo)) crossed
+the limit once. In seed 116 NAV's attitude error reached 0.113° against 0.1°,
+about 17 m out, and was above the limit at times between 300 and 378 s. The
+flight docked normally; the IDSS limit at contact is 4°.
+
+**Cause.** NAV took the attitude the station broadcasts as exact. The simulated
+broadcast drifts, by 0.02° (1σ) per axis over about ten minutes, and the whole
+drift reached the attitude error and, through the range, the sideways position.
+The drift can be regenerated from each case's seed. It explains about 95 % of
+the variance of that error after the first minute, over the 200 flights. In seed 116 it
+reached five times its 1σ on one axis. Over 40,000 seeds the drift has its
+specified size and a normal spread, and exceeds 0.1° by itself in about one
+flight in 3,000: a rare draw, not a simulator error.
+
+**Fix.** NAV's attitude filter now estimates the broadcast's error from the
+LIDAR pose and the star tracker, and corrects the broadcast by it
+(FSW-NAV-012). Seed 116, flown again, peaks at 0.082°. Over seeds 1–20:
+
+| Attitude error | Before | After |
+|---|---|---|
+| RMS | 0.037° | 0.020° |
+| Worst | 0.083° | 0.075° |
+| Worst after the first minute | 0.083° | 0.046° |
+
+The Monte Carlo matches the baseline, which is unchanged, and all seven
+scenarios end as expected.
+
+**What remains.** In the first minute the LIDAR has not yet averaged enough to
+show the drift, so the margin there is still thin. The correction also relies
+on the LIDAR being aligned with Dragon's axes, as the simulated one is. In an
+offline replay of the 200 flights, a mounting error of 0.05° (1σ) per axis made
+the attitude error worse than no correction, up to 0.195°. The correction is
+limited to 0.15°, with an event when it gets there.
 
 ### F-3 Statistical power of the Monte Carlo
 
-**Status:** accepted for v1.0.
+**Status:** 200 cases flown; accepted.
 
 Twenty cases catch regressions and show margins. They do not demonstrate a
-low failure probability (§4). A campaign of several hundred cases would tighten
-the bound to about 99 %. It would take about a day on the development host.
+low failure probability (§4). In December 2026 seeds 1–200 were flown on the
+simulator with capture damping ([F-7](#f-7-spread-of-the-alignment-at-hard-mate)), before the
+thruster health model and the F-2 fix: 200 of 200 docked, every requirement
+that `tools/mc_verify.py` checks was met in every case, and the results match
+the baseline. That shows a docking probability of at least 98.5 % at 95 %
+confidence under these dispersions. `tools/nav_accuracy.py` found the one
+failure, F-2.
+
+| Over 200 cases | Limit | Worst |
+|---|---|---|
+| Closing rate | 0.05–0.10 m/s | 0.0785–0.0818 m/s |
+| Lateral misalignment | ≤ 0.10 m | 2.2 cm |
+| Pitch/yaw misalignment | ≤ 4.0° | 0.79° |
+| Roll misalignment | ≤ 4.0° | 0.61° |
+| Pitch/yaw rate | ≤ 0.20 °/s | 0.153 °/s |
+| Propellant, 25 m to contact | ≤ 30 kg | 24.8 kg |
+
+The 200 cases have not been flown again since the F-2 fix.
 
 ### F-4 No validation against flight data
 

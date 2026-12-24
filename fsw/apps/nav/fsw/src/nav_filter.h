@@ -14,13 +14,19 @@
 **      same broadcast gives q_L_T.
 **
 **   1. Attitude — multiplicative extended Kalman filter (MEKF).
-**      State: INERTIAL attitude q_I_B (kept as a quaternion) + gyro bias; the
-**      filter's 6-state error vector is [δθ (body), δb_gyro].
+**      State: INERTIAL attitude q_I_B (kept as a quaternion) + gyro bias +
+**      the error of the broadcast ISS attitude; the filter's 9-state error
+**      vector is [δθ (body), δb_gyro, δc (ISS structural)].
 **        propagate: bias-corrected gyro (inertial rate), trapezoidal
 **        update:    star tracker quaternion (inertial), and the LIDAR pose
 **                   solution (target port orientation) turned into a body
 **                   attitude through the broadcast ISS attitude and the port
-**                   geometry
+**                   geometry: it sees δθ and δc together, the star tracker
+**                   only δθ, so the two sensors tell them apart
+**      The broadcast's error c is a slow first-order Gauss-Markov process
+**      (IssAttErrSigma_rad, IssAttErrTau_s). Everything measured against the
+**      ISS (port, docking frame) uses the broadcast corrected by the estimate,
+**      which is held within IssAttErrMax_rad.
 **      Chi-square gate on every fix; re-initialise from the star tracker
 **      after MaxConsecRejects rejections.
 **
@@ -47,7 +53,8 @@
 #include "simlink_icd.h"
 
 #define NAV_NX 9 /* translation filter: r_L (3), v_L (3), accelerometer bias b_a (3, body) */
-#define NAV_NA 6 /* attitude filter error state: δθ (3, body), gyro bias δb (3)            */
+#define NAV_NA 9 /* attitude filter error state: δθ (3, body), gyro bias δb (3), ISS attitude
+                 ** broadcast error δc (3, ISS structural) */
 
 /* Event bits NAV_Step reports to the app (turned into EVS events there) */
 #define NAV_EVT_FILTER_INIT   0x01u /* translation: first initialisation, or after a reset command */
@@ -55,6 +62,7 @@
 #define NAV_EVT_SENSOR_REJECT 0x04u /* a reading flagged valid was malformed and discarded         */
 #define NAV_EVT_ATT_INIT      0x08u /* attitude: first initialisation                              */
 #define NAV_EVT_ATT_REINIT    0x10u /* attitude: divergence recovery / non-finite state reset      */
+#define NAV_EVT_ISS_ATT_LIMIT 0x20u /* the ISS attitude correction reached IssAttErrMax_rad        */
 
 typedef struct
 {
@@ -69,7 +77,10 @@ typedef struct
     bool   Initialized;
     float  Q[4];              /* q_I_B estimate (inertial, J2000)     */
     double Bias[3];           /* gyro bias estimate (rad/s)           */
-    double P[NAV_NA][NAV_NA]; /* covariance of [δθ, δb]               */
+    double IssErr[3];         /* estimated error of the broadcast ISS attitude: rotation
+                              ** vector, ISS structural axes, q_broadcast = q_I_T ⊗ δq(c) (rad) */
+    bool   IssErrLimited;     /* IssErr is being held at IssAttErrMax_rad */
+    double P[NAV_NA][NAV_NA]; /* covariance of [δθ, δb, δc]           */
     float  PrevGyro[3];       /* raw gyro of the previous cycle       */
     bool   HavePrevGyro;
     uint32 ConsecRejects;

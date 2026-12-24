@@ -83,6 +83,7 @@ moment the guide petals first touch.
 | FSW-NAV-009 | In the closed loop, while NAV declares relative navigation and attitude valid and before first contact, NAV's docking-port position shall agree with truth to within 1 cm + 0.3 % of range on each docking-frame axis, and its attitude error to within 0.1°. | Design: a relative sensor's error grows with range; MSN-006 needs centimetres at contact | A |
 | FSW-NAV-010 | NAV shall report each validity transition (relative nav, attitude, LIDAR, filter initialisation) with one event. | Design | T |
 | FSW-NAV-011 | NAV shall reject a configuration table with any field out of range. | Design | T |
+| FSW-NAV-012 | NAV shall estimate the error of the broadcast ISS attitude from the LIDAR pose and the star tracker, shall correct the broadcast by it by no more than 0.15°, and shall report when that limit is reached. | Design: the broadcast drifts, and FSW-NAV-009 has no margin for it ([F-2](VV_REPORT.md#f-2-attitude-navigation-margin)) | T |
 
 ## Flight software: guidance and control, `gnc_app` (FSW-GNC)
 
