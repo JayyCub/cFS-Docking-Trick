@@ -230,6 +230,23 @@ describe('Crew Dragon model', () => {
     near(front, tipZ, 0.05, 'petal tip height');
   });
 
+  it('draws the petals at the sim\'s angles, to the docking standard\'s outline', (t) => {
+    const { ring } = assemble();
+    const petal = vertices(ring.getObjectByName('ring:petal')).map(v => v.applyMatrix4(toPort)).map(v => v.setZ(v.z - E));
+    const angle = (v, deg) => ((Math.atan2(v.y, v.x) * 180 / Math.PI - deg + 540) % 360) - 180;
+    for (const deg of g.CHASER_PETALS_DEG) {
+      const mine = petal.filter(v => Math.abs(angle(v, deg)) < 60);
+      const [lo, hi] = [minOf(mine, v => angle(v, deg)), maxOf(mine, v => angle(v, deg))];
+      t.diagnostic(`petal at ${deg}: ${lo.toFixed(1)} to ${hi.toFixed(1)} deg, tip ${maxOf(mine, v => v.z).toFixed(3)} m`);
+      near(lo, -30, 0.7, 'petal edge'); near(hi, 30, 0.7, 'petal edge');
+      near(maxOf(mine, v => v.z), g.PETAL_HEIGHT, 0.001, 'petal height');
+    }
+    // clear of the station's petals, which fill the gaps, and of its tunnel
+    assert.ok(petal.every(v => g.CHASER_PETALS_DEG.some(d => Math.abs(angle(v, d)) < 30)), 'a petal crosses into a gap');
+    assert.ok(petal.every(v => radial(v) + v.z <= g.PETAL_BASE_R + 1e-6), 'a petal pokes out of the 45 deg cone');
+    assert.ok(minOf(petal, radial) > 0.38, 'the petals narrow the passage');
+  });
+
   const rest = new THREE.Vector3(0, 0, E).applyMatrix4(port);
   const poses = [
     ['retracted 0.30 m', along(-0.30)],

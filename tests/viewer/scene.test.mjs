@@ -7,9 +7,11 @@
 //   node --test tests/viewer/scene.test.mjs
 
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const viewer = new URL('../../ground/viewer/', import.meta.url).href;
 const vendor = `${viewer}vendor/three/`;
@@ -97,6 +99,59 @@ describe('ISS finishes', () => {
 
   it('names exactly the materials of the model', () => {
     assert.deepEqual(Object.keys(ISS_FINISH).sort(), gltf.materials.map((m) => m.name).sort());
+  });
+
+  // Vertices of the model near the forward port, as [ahead (model +X), port angle, radius]
+  // with the angle seen from ahead of the port, +Y up, as in the sim's port frame.
+  const portVertices = async () => {
+    const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
+    await MeshoptDecoder.ready;
+    const bin = glb.subarray(20 + glb.readUInt32LE(12) + 8), views = new Map(), out = [];
+    const node = gltf.nodes.find((n) => n.mesh !== undefined);
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(...(node.translation ?? [0, 0, 0])),
+      new THREE.Quaternion(...(node.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(node.scale ?? [1, 1, 1])));
+    if (node.matrix) m.fromArray(node.matrix);
+    for (const prim of gltf.meshes[node.mesh].primitives) {
+      const acc = gltf.accessors[prim.attributes.POSITION], view = gltf.bufferViews[acc.bufferView];
+      const x = view.extensions.EXT_meshopt_compression;
+      if (!views.has(acc.bufferView)) {
+        const to = new Uint8Array(x.count * x.byteStride);
+        MeshoptDecoder.decodeGltfBuffer(to, x.count, x.byteStride, bin.subarray(x.byteOffset ?? 0, (x.byteOffset ?? 0) + x.byteLength), x.mode, x.filter);
+        views.set(acc.bufferView, to);
+      }
+      const [Type, unit] = { 5122: [Int16Array, 32767], 5123: [Uint16Array, 65535], 5126: [Float32Array, 1] }[acc.componentType];
+      const raw = new Type(views.get(acc.bufferView).buffer), step = x.byteStride / Type.BYTES_PER_ELEMENT;
+      const from = (acc.byteOffset ?? 0) / Type.BYTES_PER_ELEMENT, k = acc.normalized ? 1 / unit : 1;
+      for (let i = 0; i < acc.count; i++) {
+        const v = new THREE.Vector3().fromArray(raw, from + i * step).multiplyScalar(k).applyMatrix4(m);
+        const r = Math.hypot(v.y, v.z);
+        if (v.x > 0.6 && r < 0.9) out.push([v.x, (Math.atan2(v.y, -v.z) * 180 / Math.PI + 360) % 360, r]);
+      }
+    }
+    return out;
+  };
+
+  it('has the station\'s petals where the sim has them, and its docking face on the sim\'s port', async (t) => {
+    const { ALIGN } = await import(`${viewer}model_align.js`);
+    const g = JSON.parse(execFileSync('python3', ['-c',
+      "import sys,json; sys.path.insert(0,'ground'); import viewer_bridge; print(json.dumps(viewer_bridge.geometry()))"],
+    { cwd: fileURLToPath(new URL('../../', import.meta.url)), encoding: 'utf8' }));
+    const all = await portVertices(), face = g.ISS_PORT_POS[0] - ALIGN.iss.t[0];
+    const tips = all.filter(([x]) => x > face + 0.8 * g.PETAL_HEIGHT);
+    const off = (a, b) => Math.abs((a - b + 540) % 360 - 180);
+    for (const want of g.TARGET_PETALS_DEG) {
+      const near = tips.filter(([, a]) => off(a, want) < 30).map(([, a]) => (a - want + 540) % 360 - 180);
+      assert.ok(near.length > 10, `no petal at ${want} deg`);
+      const mid = (Math.min(...near) + Math.max(...near)) / 2;
+      t.diagnostic(`petal at ${(want + mid).toFixed(1)} deg`);
+      assert.ok(Math.abs(mid) < 2, `petal ${mid.toFixed(1)} deg from ${want}`);
+    }
+    assert.ok(tips.every(([, a]) => g.TARGET_PETALS_DEG.some((p) => off(a, p) < 30)), 'something between the petals');
+    const top = Math.max(...all.filter(([, , r]) => r < 0.45).map(([x]) => x));
+    t.diagnostic(`petals ${(top - face).toFixed(3)} m high`);
+    assert.ok(Math.abs(top - face - g.PETAL_HEIGHT) < 0.01, 'the docking face is not on the sim\'s port');
+    // the broad flat ring round the petals lies on the mating plane
+    assert.ok(all.filter(([x, , r]) => r > 0.61 && Math.abs(x - face) < 0.002).length > 100, 'no docking face at the port');
   });
 
   it('adds the panel tint to three.js\'s standard shader', () => {
