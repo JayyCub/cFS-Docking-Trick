@@ -369,6 +369,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `LC 1004: Approach overspeed: HOLD …` | LC 1004 | Closing faster than the approach envelope for 5 cycles; RTS 3 (GNC HOLD). |
 | `LC 1005: Out of corridor: ABORT …` | LC 1005 | Outside the approach cone for 5 cycles while inside 20 m; RTS 2 (GNC ABORT → retreat). |
 | `LC 1006: Table checksum miscompare …` | LC 1006 | AP 6, the CS chain below. Monitor only: nothing is commanded. |
+| `LC 1007: Attitude control lost: ABORT …` | LC 1007 | Attitude error above 12° for 5 cycles after settling; RTS 2 (GNC ABORT → retreat). Usually failed thrusters. Do not send GO until you know why: GNC accepts it even while turning. |
 | `LC 60: AP failed while passive` | LC 60 | The fault is still present but the response already ran. Run `rearm` once recovered. For AP = 6 this is the table-checksum alert, which is always passive. |
 | `CS 29: Checksum Failure: Table T, Expected …, Calculated …` | CS 29 | Table T changed in memory without a table load (corruption). LC AP6 reports it. If you loaded T on purpose, send CS "Recompute Table" for it: CS keeps the old reference until then. |
 | `HS …: App Monitor Failure: APP:(NAME): Action: Event Only` | HS | A flight app stopped running (hung), not just a paused sim. |
@@ -388,6 +389,7 @@ cFS watches for these faults on its own (LC decides, SC responds). The response 
 | LIDAR disagreeing on approach | During APPROACH, 5 LIDAR fixes in a row rejected by NAV's innovation gate | **HOLD** |
 | Approach overspeed | During APPROACH or HOLD, closing faster than the approach envelope (0.36 m/s beyond 20 m, tapering to 0.15 m/s inside 10 m) for 5 cycles | **HOLD** |
 | Out of the approach corridor | Inside 20 m, outside the 15° approach cone for 5 cycles | **ABORT** |
+| Attitude control lost | During CORRECT, APPROACH or HOLD, an attitude error above 12° for 5 cycles, once Dragon has been within 6° since GO | **ABORT** |
 | Table corrupted | CS finds a checksummed table that no longer matches its reference | none: an alert for the ground (AP 6 is monitor-only) |
 
 Every ABORT, automatic or yours, is now an active **collision-avoidance manoeuvre** (DEPART on the console): the vehicle backs away along the docking axis and only then coasts. Watch the FDIR panel's *Free drift: closest approach*. It's GNC's prediction of how close the port would come if every thruster stopped now, and the retreat continues until it reads 10 m or more.

@@ -388,6 +388,7 @@ function updateFdir(d) {
   if (d.overspeed !== undefined) {
     tile('overspeed', String(d.overspeed), d.overspeed >= L.overspeed_cycles ? 'red' : d.overspeed > 0 ? 'yellow' : 'green');
     tile('corrstreak', String(d.corridor), d.corridor >= L.corridor_cycles ? 'red' : d.corridor > 0 ? 'yellow' : 'green');
+    tile('attstreak', String(d.att_loss), d.att_loss >= L.att_loss_cycles ? 'red' : d.att_loss > 0 ? 'yellow' : 'green');
     tile('drift', d.drift_safe_m > 0 ? d.drift_safe_m.toFixed(1) : '---',
          d.drift_safe_m >= L.passive_safe_range_m ? 'green' : d.drift_safe_m > 0 ? 'yellow' : 'gray');
     const showCam = d.phase === 'DEPART' || d.cam_dv > 0;

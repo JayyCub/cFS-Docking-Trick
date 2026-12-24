@@ -48,6 +48,7 @@ extern uint32             GNC_T_LcCount;
 extern uint32             GNC_T_OtherTxCount;
 extern GNC_APP_HkTlm_t    GNC_T_LastHk;
 extern LC_SampleAPCmd_t   GNC_T_LastLc;
+extern LC_SampleAPCmd_t   GNC_T_PrevLc; /* the request before it */
 extern uint32             GNC_T_TxOrder[GNC_T_MAX_LOG]; /* 1 = ACT_REQ 2 = STATE 3 = HK 4 = LC sample */
 extern uint32             GNC_T_TxTotal;
 

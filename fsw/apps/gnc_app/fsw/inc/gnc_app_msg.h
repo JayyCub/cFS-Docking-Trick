@@ -99,7 +99,8 @@ typedef struct
                                                    ** < 50% of predicted Δv (fault monitor; LC
                                                    ** decides when it counts as an anomaly)          */
     uint16                    SettleCounter;       /* CORRECT->APPROACH settle-gate progress (cycles) */
-    uint16                    Spare;
+    uint16                    AttLossStreak;       /* cycles with an attitude error above
+                                                   ** AttLossThreshold_deg (LC -> ABORT)              */
     float                     Range_m;             /* NAV: port to port                              */
     float                     ClosingSpeed_ms;     /* + = closing                                     */
     float                     LateralOffset_m;

@@ -60,6 +60,9 @@ MUT(m_settle65536, p->EntrySettleCycles = 65536)
 MUT(m_attRevert0, p->AttRevertThreshold_deg = 0.0f)
 MUT(m_attRevert181, p->AttRevertThreshold_deg = 181.0f)
 MUT(m_corrRangeNeg, p->CorridorCheckRange_m = -1.0f)
+MUT(m_attLossBelowRevert, p->AttLossThreshold_deg = 5.9f)
+MUT(m_attLoss181, p->AttLossThreshold_deg = 181.0f)
+MUT(m_attLossNan, p->AttLossThreshold_deg = NAN_F)
 /* ---- hold points */
 MUT(m_hp1Neg, p->HoldPoint1_m = -1.0f)
 MUT(m_hp2Nan, p->HoldPoint2_m = NAN_F)
@@ -149,6 +152,9 @@ static const Reject_t Rejects[] = {
     R(m_attRevert0, "AttRevertThreshold_deg outside (0, 180]"),
     R(m_attRevert181, "AttRevertThreshold_deg outside (0, 180]"),
     R(m_corrRangeNeg, "CorridorCheckRange_m must be finite and >= 0"),
+    R(m_attLossBelowRevert, "AttLossThreshold_deg outside [AttRevertThreshold_deg, 180]"),
+    R(m_attLoss181, "AttLossThreshold_deg outside [AttRevertThreshold_deg, 180]"),
+    R(m_attLossNan, "AttLossThreshold_deg outside [AttRevertThreshold_deg, 180]"),
     R(m_hp1Neg, "HoldPoint1_m and HoldPoint2_m must be finite and >= 0"),
     R(m_hp2Nan, "HoldPoint1_m and HoldPoint2_m must be finite and >= 0"),
     R(m_hpMisordered, "HoldPoint1_m must be greater than HoldPoint2_m"),
@@ -272,7 +278,7 @@ static void Test_CheckParams_RejectsNanInEveryFloatField(void)
             UtAssert_Failed("+Inf in table word %u accepted", (unsigned int)w);
         tested++;
     }
-    UtAssert_True(tested == 57, "non-finite value rejected in %u float fields", (unsigned int)tested);
+    UtAssert_True(tested == 58, "non-finite value rejected in %u float fields", (unsigned int)tested);
 }
 
 /* Boundary values inside the allowed range are accepted */
@@ -297,6 +303,7 @@ static void Test_CheckParams_AcceptsBoundaryValues(void)
     t.ConeHalfAngle_deg = 60.0f;
     t.CorridorMarginOut = 1.0f;
     t.AttRevertThreshold_deg = 180.0f;
+    t.AttLossThreshold_deg = 180.0f;
     t.AttDeadband_deg = 0.0f;
     t.AttDbApproachScale = 10.0f;
     t.LatVelAtPort = 0;

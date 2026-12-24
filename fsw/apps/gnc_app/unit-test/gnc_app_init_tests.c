@@ -106,17 +106,21 @@ static void Test_Init_AcceptsTableInfoUpdated(void)
     UtAssert_UINT32_EQ(GNC_T_EventCount(GNC_APP_TBL_ERR_EID), 0);
 }
 
-/* The LC sample request GNC sends at the end of each cycle names APs 1-5 */
+/* The LC sample requests GNC sends at the end of each cycle name APs 1-5, then 7,
+** never SCH_LAB's AP 6 */
 /* Verifies: FSW-GNC-013 */
 static void Test_Init_PreparesLcSampleRequestForCycleRateAps(void)
 {
     GNC_T_SetupInit();
     GNC_T_Step();
-    UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.StartIndex, GNC_APP_LC_CYCLE_AP_FIRST);
-    UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.EndIndex, GNC_APP_LC_CYCLE_AP_LAST);
+    UtAssert_UINT32_EQ(GNC_T_PrevLc.Payload.StartIndex, GNC_APP_LC_CYCLE_AP_FIRST);
+    UtAssert_UINT32_EQ(GNC_T_PrevLc.Payload.EndIndex, GNC_APP_LC_CYCLE_AP_LAST);
+    UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.StartIndex, GNC_APP_LC_ATT_LOSS_AP);
+    UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.EndIndex, GNC_APP_LC_ATT_LOSS_AP);
     UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.UpdateAge, 0);
     UtAssert_UINT32_EQ(GNC_APP_LC_CYCLE_AP_FIRST, 1);
     UtAssert_UINT32_EQ(GNC_APP_LC_CYCLE_AP_LAST, 5);
+    UtAssert_UINT32_EQ(GNC_APP_LC_ATT_LOSS_AP, 7);
 }
 
 /* Init failure: every cFE call it checks, with the status it must return and

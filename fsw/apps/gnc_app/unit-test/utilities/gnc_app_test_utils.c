@@ -28,6 +28,7 @@ uint32             GNC_T_LcCount;
 uint32             GNC_T_OtherTxCount;
 GNC_APP_HkTlm_t    GNC_T_LastHk;
 LC_SampleAPCmd_t   GNC_T_LastLc;
+LC_SampleAPCmd_t   GNC_T_PrevLc;
 uint32             GNC_T_TxOrder[GNC_T_MAX_LOG];
 uint32             GNC_T_TxTotal;
 
@@ -112,6 +113,7 @@ static void GNC_T_Handler_TransmitMsg(void *UserObj, UT_EntryKey_t FuncKey, cons
     }
     else if ((const void *)msg == (const void *)&GNC_APP_Data.LcSampleCmd)
     {
+        GNC_T_PrevLc = GNC_T_LastLc;
         GNC_T_LastLc = GNC_APP_Data.LcSampleCmd;
         GNC_T_LcCount++;
         kind = 4;
@@ -224,6 +226,7 @@ void GNC_T_ClearCaptures(void)
     GNC_T_ActCount = GNC_T_StateCount = GNC_T_HkCount = GNC_T_LcCount = GNC_T_OtherTxCount = 0;
     memset(&GNC_T_LastHk, 0, sizeof(GNC_T_LastHk));
     memset(&GNC_T_LastLc, 0, sizeof(GNC_T_LastLc));
+    memset(&GNC_T_PrevLc, 0, sizeof(GNC_T_PrevLc));
     memset(GNC_T_TxOrder, 0, sizeof(GNC_T_TxOrder));
     GNC_T_TxTotal = 0;
 }
