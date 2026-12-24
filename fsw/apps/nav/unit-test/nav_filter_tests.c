@@ -279,6 +279,25 @@ static void Test_NAV_CheckConfig_RejectsNoGyroRateSigmaOutOfRange(void)
     UtAssert_NULL(NAV_CheckConfig(&T));
 }
 
+CASE(IssErrSigmaNegative, T->IssAttErrSigma_rad = -1.0e-6f)
+CASE(IssErrSigmaTooLarge, T->IssAttErrSigma_rad = 0.2f)
+CASE(IssErrTauZero, T->IssAttErrTau_s = 0.0f)
+CASE(IssErrTauNaN, T->IssAttErrTau_s = NAN)
+CASE(IssErrMaxNegative, T->IssAttErrMax_rad = -1.0e-6f)
+CASE(IssErrMaxTooLarge, T->IssAttErrMax_rad = 0.2f)
+/* Verifies: FSW-NAV-011 */
+static void Test_NAV_CheckConfig_RejectsBadIssAttErrModel(void)
+{
+    static const CfgCase_t C[] = {ENTRY(IssErrSigmaNegative), ENTRY(IssErrSigmaTooLarge), ENTRY(IssErrTauZero),
+                                  ENTRY(IssErrTauNaN),        ENTRY(IssErrMaxNegative),   ENTRY(IssErrMaxTooLarge)};
+    NAV_CfgTbl_t           T = Cfg;
+
+    CheckCases(C, sizeof(C) / sizeof(C[0]), "the ISS attitude error model is out of range");
+    T.IssAttErrSigma_rad = 0.0f; /* trust the broadcast as it is */
+    T.IssAttErrMax_rad   = 0.0f;
+    UtAssert_NULL(NAV_CheckConfig(&T));
+}
+
 /* ======================================================================= */
 /* Quaternion helpers                                                       */
 /* ======================================================================= */
@@ -733,6 +752,113 @@ static void Test_NAV_Step_AttitudeInitialisesFromLidarPoseWithoutStarTracker(voi
     UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_ST_USED);
     UtAssert_True(NAV_UT_QuatAngle(Out.AttQuat_L, Tr.Q_L_B) < 1e-5, "attitude from the LIDAR pose: %g",
                   NAV_UT_QuatAngle(Out.AttQuat_L, Tr.Q_L_B));
+}
+
+/*
+** As Run, with the broadcast ISS attitude off by the rotation vector c (small,
+** ISS structural axes): q_broadcast = q_I_T (x) dq(c). Returns the number of
+** ISS-attitude-limit events.
+*/
+static uint32 RunWithIssAttError(uint32 from, uint32 count, const float c[3])
+{
+    const float dq[4] = {0.5f * c[0], 0.5f * c[1], 0.5f * c[2], 1.0f};
+    uint32      k, events = 0;
+
+    for (k = from; k < from + count; k++)
+    {
+        MakeIn(k);
+        NAV_QuatMul(In.IssQuat, dq, In.IssQuat);
+        NAV_Step(&St, &Cfg, &In, &Out);
+        events += (Out.Events & NAV_EVT_ISS_ATT_LIMIT) != 0;
+    }
+    return events;
+}
+
+#define ISS_ERR_CYCLES 3000 /* 10 minutes */
+
+/* README "Estimation" step 1: the LIDAR pose and the star tracker together show the broadcast's error */
+/* Verifies: FSW-NAV-012, FSW-NAV-009 */
+static void Test_NAV_Step_IssAttitudeErrorIsEstimatedAndRemoved(void)
+{
+    const float c[3] = {0.0010f, -0.0012f, 0.0008f}; /* 0.1 deg */
+    const float zero[3] = {0.0f, 0.0f, 0.0f};
+    const double mag = NAV_UT_Dist3(c, zero);
+    float       est[3];
+    double      lateral;
+    int         i;
+
+    UtAssert_UINT32_EQ(RunWithIssAttError(0, ISS_ERR_CYCLES, c), 0);
+    for (i = 0; i < 3; i++)
+        est[i] = (float)St.Att.IssErr[i];
+    UtAssert_True(NAV_UT_Dist3(est, c) < 0.25 * mag, "estimate off by %g of %g rad", NAV_UT_Dist3(est, c), mag);
+    UtAssert_True(NAV_UT_Dist3(Out.AttErr_B, Tr.AttErr_B) < 0.25 * mag, "attitude error off by %g of %g rad",
+                  NAV_UT_Dist3(Out.AttErr_B, Tr.AttErr_B), mag);
+    /* the chaser's own attitude is not what gets corrected */
+    UtAssert_True(NAV_UT_QuatAngle(Out.AttQuat_L, Tr.Q_L_B) < 0.05 * mag, "own attitude off by %g rad",
+                  NAV_UT_QuatAngle(Out.AttQuat_L, Tr.Q_L_B));
+    lateral = NAV_UT_Dist3(Out.PortPos_D, Tr.PortPos_D);
+
+    /* without the estimate the whole error reaches the solution, and swings the port by range x angle */
+    Cfg.IssAttErrSigma_rad = 0.0f;
+    NAV_Reset(&St);
+    UtAssert_UINT32_EQ(RunWithIssAttError(0, ISS_ERR_CYCLES, c), 0);
+    UtAssert_True(NAV_UT_Dist3(Out.AttErr_B, Tr.AttErr_B) > 0.9 * mag, "uncorrected: off by %g of %g rad",
+                  NAV_UT_Dist3(Out.AttErr_B, Tr.AttErr_B), mag);
+    UtAssert_True(lateral < 0.4 * NAV_UT_Dist3(Out.PortPos_D, Tr.PortPos_D), "port position error %g m, was %g m",
+                  lateral, NAV_UT_Dist3(Out.PortPos_D, Tr.PortPos_D));
+}
+
+/* README "Estimation" step 1: with no LIDAR pose there is nothing to check the broadcast against */
+/* Verifies: FSW-NAV-012 */
+static void Test_NAV_Step_IssAttitudeErrorNeedsLidarPose(void)
+{
+    const float c[3] = {0.0010f, -0.0012f, 0.0008f};
+
+    Sc.SensorValid &= ~SIMLINK_SENSOR_RPS_POSE;
+    (void)RunWithIssAttError(0, ISS_ERR_CYCLES, c);
+    UtAssert_True(fabs(St.Att.IssErr[0]) + fabs(St.Att.IssErr[1]) + fabs(St.Att.IssErr[2]) < 1e-9, "no estimate");
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_ATT_VALID);
+}
+
+/* README "Estimation" step 1: the correction is held within IssAttErrMax_rad, with one event per episode */
+/* Verifies: FSW-NAV-012 */
+static void Test_NAV_Step_IssAttitudeCorrectionIsLimited(void)
+{
+    const float c[3] = {0.0f, 0.0080f, 0.0f}; /* 0.46 deg: not a broadcast drift */
+    const float none[3] = {0.0f, 0.0f, 0.0f};
+    float       est[3];
+    int         i;
+
+    UtAssert_UINT32_EQ(RunWithIssAttError(0, ISS_ERR_CYCLES, c), 1);
+    for (i = 0; i < 3; i++)
+        est[i] = (float)St.Att.IssErr[i];
+    ASSERT_NEAR(NAV_UT_Dist3(est, none), Cfg.IssAttErrMax_rad, 1e-7, "held at the limit");
+    UtAssert_BOOL_TRUE(St.Att.IssErrLimited);
+
+    /* and released when the disagreement goes away */
+    UtAssert_UINT32_EQ(RunWithIssAttError(ISS_ERR_CYCLES, ISS_ERR_CYCLES, none), 0);
+    UtAssert_BOOL_FALSE(St.Att.IssErrLimited);
+}
+
+/* README "Estimation" step 1: started from the pose alone, the attitude carries the broadcast's error; the
+** first star tracker fixes move it out of the attitude and into the ISS estimate */
+/* Verifies: FSW-NAV-003, FSW-NAV-012 */
+static void Test_NAV_Step_StarTrackerSeparatesIssErrorAfterPoseStart(void)
+{
+    const float c[3] = {0.0010f, -0.0012f, 0.0008f};
+    uint32      sensors = Sc.SensorValid;
+
+    Sc.SensorValid &= ~SIMLINK_SENSOR_ST;
+    (void)RunWithIssAttError(0, 50, c);
+    UtAssert_True(NAV_UT_QuatAngle(Out.AttQuat_L, Tr.Q_L_B) > 1e-3, "attitude off with the broadcast");
+    UtAssert_True(NAV_UT_Dist3(Out.AttErr_B, Tr.AttErr_B) < 1e-4, "but right relative to the ISS");
+
+    Sc.SensorValid = sensors;
+    (void)RunWithIssAttError(50, 50, c);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_ST_USED);
+    UtAssert_True(NAV_UT_QuatAngle(Out.AttQuat_L, Tr.Q_L_B) < 2e-4, "own attitude: %g",
+                  NAV_UT_QuatAngle(Out.AttQuat_L, Tr.Q_L_B));
+    UtAssert_BOOL_TRUE(NAV_UT_OutputFinite(&Out));
 }
 
 /* README "Estimation" step 1: attitude is held (growing uncertainty) with no gyro and goes invalid past MaxAttSigma_rad */
@@ -1266,6 +1392,7 @@ void UtTest_Setup(void)
     ADD(Test_NAV_CheckConfig_RejectsNonPositiveValiditySigmaLimit);
     ADD(Test_NAV_CheckConfig_RejectsQuatNormTolOutOfRange);
     ADD(Test_NAV_CheckConfig_RejectsNoGyroRateSigmaOutOfRange);
+    ADD(Test_NAV_CheckConfig_RejectsBadIssAttErrModel);
 
     ADD(Test_NAV_QuatMul_IdentityIsNeutral);
     ADD(Test_NAV_QuatMul_HamiltonUnitProducts);
@@ -1292,6 +1419,10 @@ void UtTest_Setup(void)
     ADD(Test_NAV_Step_ReportsDeltaVAndAccelerometerBias);
     ADD(Test_NAV_Step_GyroBiasConvergesForConstantBias);
     ADD(Test_NAV_Step_AttitudeInitialisesFromLidarPoseWithoutStarTracker);
+    ADD(Test_NAV_Step_IssAttitudeErrorIsEstimatedAndRemoved);
+    ADD(Test_NAV_Step_IssAttitudeErrorNeedsLidarPose);
+    ADD(Test_NAV_Step_IssAttitudeCorrectionIsLimited);
+    ADD(Test_NAV_Step_StarTrackerSeparatesIssErrorAfterPoseStart);
     ADD(Test_NAV_Step_AttitudeInvalidWhenSigmaExceedsLimitWithoutGyro);
     ADD(Test_NAV_Step_RelNavNeedsImuMeasurement);
     ADD(Test_NAV_Step_RelNavValidityFollowsTableSigmaLimits);

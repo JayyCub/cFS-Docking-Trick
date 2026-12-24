@@ -309,6 +309,8 @@ def main():
         ("gyro noise per sample", rec["hw.sensors.gyro_noise"], c_field(nav_c, "GyroNoise_rads"), "rad/s"),
         ("accelerometer dv noise per cycle", rec["hw.sensors.dv_noise"], c_field(nav_c, "DeltaVNoise_ms"), "m/s"),
         ("ISS attitude jitter per broadcast", rec["hw.sensors.iss_att_white"], c_field(nav_c, "IssAttNoise_rad"), "rad"),
+        ("ISS attitude drift sigma", rec["hw.sensors.iss_att_sigma"], c_field(nav_c, "IssAttErrSigma_rad"), "rad"),
+        ("ISS attitude drift time", rec["hw.sensors.iss_att_tau"], c_field(nav_c, "IssAttErrTau_s"), "s"),
         ("relative GPS sigma (per axis)", rec["hw.sensors.gps_indep_sigma"] * math.sqrt(2.0),
          c_field(nav_c, "RelGpsSigma_m"), "m"),
     ]

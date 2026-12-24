@@ -387,7 +387,7 @@ The estimation maths is in `nav_filter.c`, which has no cFE dependencies. `nav.c
 flowchart TB
     IN["SIM_STATE<br/>gyro · Δv · star tracker · LIDAR (r, az, el) · LIDAR pose<br/>GPS · ISS broadcast"]
     LV["LVLH from the ISS broadcast<br/>(two-body propagated over its age)"]
-    subgraph ATT["Inertial attitude MEKF (6 error states: δθ, gyro bias)"]
+    subgraph ATT["Inertial attitude MEKF (9 error states: δθ, gyro bias, ISS attitude error)"]
         AP["Propagate: (gyro − bias) · dt<br/>trapezoidal between samples"]
         AU1["Update: star tracker quaternion"]
         AU2["Update: LIDAR pose → implied body attitude"]
@@ -412,10 +412,11 @@ flowchart TB
 **LVLH from the ISS broadcast (SimLink v6).** The ISS sends its own navigated state vector and attitude at 1 Hz. NAV holds the latest one, propagates it two-body over its age (at most 30 s) and builds the LVLH frame from it: +Z nadir, +Y negative orbit normal, +X completing (≈ velocity). The same state gives the mean motion n and the LVLH angular velocity, and the broadcast attitude gives q_L_T. Without a fresh enough broadcast LVLH is unknown, and NAV declares itself invalid rather than guess.
 
 **Attitude filter (multiplicative EKF).**
-- *State:* the **inertial** attitude q_I_B is kept as a quaternion, with a 6-state error vector: small rotation δθ (body) plus gyro bias. The gyro and the star tracker are both inertial instruments, so they feed it directly.
+- *State:* the **inertial** attitude q_I_B is kept as a quaternion, with a 9-state error vector: small rotation δθ (body), gyro bias, and the error δc of the broadcast ISS attitude. The gyro and the star tracker are both inertial instruments, so they feed it directly.
 - *Propagation:* the bias-corrected gyro, integrated trapezoidally between this cycle's and the previous cycle's sample.
 - *Process noise:* gyro noise on the angle, random walk on the bias.
 - *Updates:* the star tracker, and the LIDAR pose. The pose becomes an inertial body-attitude measurement through the broadcast ISS attitude, LVLH, and the port and sensor geometry.
+- *ISS attitude error:* the station's broadcast attitude drifts by about 0.02° per axis over ten minutes, and everything relative to the port inherits it. The star tracker sees only δθ, while the LIDAR pose sees δθ and δc together, so the filter can tell them apart. δc is a first-order Gauss-Markov state, and the broadcast is corrected by the estimate before use. The correction assumes the LIDAR is aligned with Dragon's axes: a mounting error looks the same as a broadcast error, so the correction is limited to 0.15° and reaching the limit raises NAV event 18.
 - *Outputs:* attitude in LVLH, q_L_B = conj(q_I_L) ⊗ q_I_B, and the body rate **relative to LVLH** (bias-corrected gyro minus the LVLH rate), which is what holding an LVLH-fixed docking attitude needs.
 - *Rejection:* every fix passes a chi-square gate (6σ). After 10 consecutive star-tracker rejections the filter re-initialises from the star tracker.
 - *Validity:* attitude is **valid** while its 1σ ≤ 0.005 rad. If the star tracker drops out, the gyro (with estimated bias) carries it; a 60 s outage drifts only about 0.003°.
@@ -715,7 +716,7 @@ The momentum check earned its keep: it showed that giving the ring a coarser gra
 ### 13.1 Compile gates, static analysis and unit tests
 The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the build. Every interface struct has size asserts, and the Trick sim compiles the cFS SimLink header (the v6 GPS and ISS blocks also have offset asserts), so a mismatched layout can't build on either side. Mission tables that copy fields by offset (HK, MD, LC) are checked with `CompileTimeAssert`s on the structures they name. cppcheck and CodeQL run over the mission apps and tables in CI.
 
-Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 381 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
+Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 387 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
 Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v6: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.

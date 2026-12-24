@@ -4,6 +4,14 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Flight software
+
+- **NAV estimates the error of the station's broadcast attitude.** NAV took the attitude the ISS sends as exact, so its slow drift went straight into Dragon's relative attitude and sideways position: in one flight of 200 (seed 116) the attitude error reached 0.113° against the 0.1° requirement. The attitude filter now tells the broadcast's error from Dragon's own, using the LIDAR pose and the star tracker, and corrects for it by up to 0.15° (new table fields `IssAttErrSigma_rad`, `IssAttErrTau_s`, `IssAttErrMax_rad`; new event NAV 18 at the limit). Seed 116 now peaks at 0.082°, and the typical error over 20 flights falls from 0.037° to 0.020°. The Monte Carlo matches the baseline, which is unchanged.
+
+### Verification
+
+- **200-case Monte Carlo** (before the change above): 200 of 200 dock and meet every mission requirement, which shows at least 98.5 % at 95 % confidence.
+
 ### Simulation
 
 - **Docking ports to the real layout.** Dragon's three guide petals were turned 30° from where NASA photographs show them, with the latches between them. Petals now sit at 60/180/300° on both sides, with the docking standard's (IDSS) height, width and slope and a latch in each petal; the ring has its real diameter. The station's petals match NASA's ISS model.

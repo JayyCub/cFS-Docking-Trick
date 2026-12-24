@@ -80,7 +80,15 @@ typedef struct
     /* Sensor quaternion screening and attitude without a gyro */
     float  QuatNormTol;          /* reject an ISS-broadcast, star-tracker or LIDAR-pose
                                  ** quaternion whose norm is off 1 by more than this     */
-    uint32 Spare;                /* explicit, keeps the double below 8-byte aligned     */
+
+    /* Slowly drifting error of the broadcast ISS attitude, estimated from the LIDAR
+    ** pose against the star tracker (first-order Gauss-Markov, per axis). With
+    ** QuatNormTol these are four 32-bit words: the double below stays aligned. */
+    float IssAttErrSigma_rad; /* its steady-state 1-sigma; 0 trusts the broadcast as it is */
+    float IssAttErrTau_s;     /* its correlation time                                     */
+    float IssAttErrMax_rad;   /* largest correction applied, so a misaligned LIDAR cannot
+                              ** pull a good broadcast further off than this              */
+
     double NoGyroRateSigma_rads; /* attitude sigma growth with no gyro (rad/s, an unseen
                                  ** slow tumble); double, as the covariance it feeds     */
 } NAV_CfgTbl_t;

@@ -823,6 +823,20 @@ static void Test_NAV_Events_FilterInitialisedAndRecovered(void)
     UtAssert_BOOL_TRUE(NAV_UT_TextHas(&NAV_UT_Events[6], "14.5 sigma"));
 }
 
+/* README "Events": the ISS attitude correction reaching its limit is reported */
+/* Verifies: FSW-NAV-012 */
+static void Test_NAV_Events_IssAttitudeCorrectionLimitReported(void)
+{
+    NAV_Output_t O = MakeOut(NAV_STATUS_POSE_USED, NAV_EVT_ISS_ATT_LIMIT, true);
+
+    NAV_UT_ScriptStep(&O);
+    QueueCycles(1);
+
+    NAV_Main();
+
+    UtAssert_UINT32_EQ(NAV_UT_CountEvents(NAV_ISS_ATT_LIM_EID), 1);
+}
+
 /* README "Events": a malformed-reading event is sent when the condition starts, not on every cycle of it */
 /* Verifies: */
 static void Test_NAV_Events_SensorRejectReportedOncePerEpisode(void)
@@ -909,6 +923,7 @@ void UtTest_Setup(void)
     ADD(Test_NAV_Events_LidarAcquiredAndLostReportedOncePerTransition);
     ADD(Test_NAV_Events_NoChangeSendsNoEvents);
     ADD(Test_NAV_Events_FilterInitialisedAndRecovered);
+    ADD(Test_NAV_Events_IssAttitudeCorrectionLimitReported);
     ADD(Test_NAV_Events_SensorRejectReportedOncePerEpisode);
     ADD(Test_NAV_Events_SkippedCycleReportsLossOfValidity);
 }

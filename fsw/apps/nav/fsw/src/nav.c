@@ -54,6 +54,10 @@ static void NAV_ReportTransitions(const NAV_Output_t *Out, uint32 Seq)
                           "NAV: attitude filter disagreed with the star tracker (%.1f sigma) — re-initialised (Seq %lu)",
                           (double)Out->AttInnovSigma, (unsigned long)Seq);
 
+    if (Out->Events & NAV_EVT_ISS_ATT_LIMIT)
+        CFE_EVS_SendEvent(NAV_ISS_ATT_LIM_EID, CFE_EVS_EventType_ERROR,
+                          "NAV: ISS attitude correction at its limit: check LIDAR alignment, ISS broadcast");
+
     if (Out->Events & NAV_EVT_SENSOR_REJECT)
     {
         if (!NAV_Data.SensorRejectLatched)

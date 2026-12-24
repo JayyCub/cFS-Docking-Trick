@@ -314,21 +314,33 @@ static bool Inverse3(const double *m, double *inv)
 }
 
 /*
-** Kalman update for a 3-vector measurement of the first three states
-** (H = [I 0]), Joseph form. x is the state (translation) or the error state
+** Kalman update for a 3-vector measurement of the first three states, plus,
+** when M is given, of M times states 6..8 (H = [I 0 M]; M NULL: H = [I 0]),
+** Joseph form. x is the state (translation) or the error state
 ** (attitude) the correction K·y is added to. Returns false and leaves x, P
 ** untouched if the innovation fails the chi-square gate.
 */
-static bool KalmanUpdate3(int n, double *x, double *P, const double y[3], const double Rm[9], double gate,
-                          double *mahal)
+static bool KalmanUpdate3(int n, double *x, double *P, const double y[3], const double Rm[9], const double *M,
+                          double gate, double *mahal)
 {
     double S[9], Si[9], K[NAV_NX * 3], IKH[NAV_NX * NAV_NX], T[NAV_NX * NAV_NX], Pn[NAV_NX * NAV_NX];
-    double KR[NAV_NX * 3], d2 = 0.0;
-    int    i, j;
+    double KR[NAV_NX * 3], PHt[NAV_NX * 3], d2 = 0.0;
+    int    i, j, k;
 
+    for (i = 0; i < n; i++)
+        for (j = 0; j < 3; j++)
+        {
+            PHt[i * 3 + j] = P[i * n + j];
+            for (k = 0; M != NULL && k < 3; k++)
+                PHt[i * 3 + j] += P[i * n + 6 + k] * M[j * 3 + k];
+        }
     for (i = 0; i < 3; i++)
         for (j = 0; j < 3; j++)
-            S[i * 3 + j] = P[i * n + j] + Rm[i * 3 + j];
+        {
+            S[i * 3 + j] = PHt[i * 3 + j] + Rm[i * 3 + j];
+            for (k = 0; M != NULL && k < 3; k++)
+                S[i * 3 + j] += M[i * 3 + k] * PHt[(6 + k) * 3 + j];
+        }
     if (!Inverse3(S, Si))
     {
         *mahal = INFINITY;
@@ -346,17 +358,21 @@ static bool KalmanUpdate3(int n, double *x, double *P, const double y[3], const 
     if (!(*mahal <= gate))
         return false;
 
-    /* K = P Hᵀ S⁻¹ = P[:, 0:3] S⁻¹ */
+    /* K = P Hᵀ S⁻¹ */
     for (i = 0; i < n; i++)
         for (j = 0; j < 3; j++)
-            K[i * 3 + j] = P[i * n + 0] * Si[0 * 3 + j] + P[i * n + 1] * Si[1 * 3 + j] + P[i * n + 2] * Si[2 * 3 + j];
+            K[i * 3 + j] = PHt[i * 3 + 0] * Si[0 * 3 + j] + PHt[i * 3 + 1] * Si[1 * 3 + j] + PHt[i * 3 + 2] * Si[2 * 3 + j];
     for (i = 0; i < n; i++)
         x[i] += K[i * 3 + 0] * y[0] + K[i * 3 + 1] * y[1] + K[i * 3 + 2] * y[2];
 
     /* P = (I - KH) P (I - KH)ᵀ + K R Kᵀ */
     for (i = 0; i < n; i++)
         for (j = 0; j < n; j++)
+        {
             IKH[i * n + j] = (i == j ? 1.0 : 0.0) - (j < 3 ? K[i * 3 + j] : 0.0);
+            for (k = 0; M != NULL && j >= 6 && k < 3; k++)
+                IKH[i * n + j] -= K[i * 3 + k] * M[k * 3 + j - 6];
+        }
     MatMul(IKH, P, T, n, n, n);
     MatMulT(T, IKH, Pn, n, n, n);
     MatMul(K, Rm, KR, n, 3, 3);
@@ -428,6 +444,9 @@ const char *NAV_CheckConfig(const NAV_CfgTbl_t *Cfg)
         return "a validity sigma limit is not positive";
     if (!(Cfg->QuatNormTol > 0.0f && Cfg->QuatNormTol <= 0.1f))
         return "QuatNormTol outside (0, 0.1]";
+    if (!(Cfg->IssAttErrSigma_rad >= 0.0f && Cfg->IssAttErrSigma_rad <= 0.1f) || !(Cfg->IssAttErrTau_s > 0.0f) ||
+        !(Cfg->IssAttErrMax_rad >= 0.0f && Cfg->IssAttErrMax_rad <= 0.1f))
+        return "the ISS attitude error model is out of range";
     if (!(Cfg->NoGyroRateSigma_rads > 0.0 && Cfg->NoGyroRateSigma_rads <= 1.0))
         return "NoGyroRateSigma_rads outside (0, 1]";
     return NULL;
@@ -451,21 +470,36 @@ void NAV_Reset(NAV_State_t *S)
 /* Attitude filter (MEKF)                                                   */
 /* ======================================================================= */
 
-static void AttInit(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q[4], double sigma, bool keepBias)
+/*
+** Start (or restart, keepBias) from one attitude fix. The gyro and the ISS are
+** the same ones after a restart, so their estimated errors are kept. M is given
+** when the fix came through the ISS broadcast (the LIDAR pose): its error is
+** then in the attitude too, δθ = -(M δc + noise).
+*/
+static void AttInit(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q[4], double sigma, const double *M,
+                    bool keepBias)
 {
-    double b[3] = {0.0, 0.0, 0.0};
+    double b[3] = {0.0, 0.0, 0.0}, c[3] = {0.0, 0.0, 0.0};
+    double sc   = Cfg->IssAttErrSigma_rad;
     double sb   = Cfg->InitGyroBiasSigma_rads;
-    int    i;
+    int    i, j;
 
     if (keepBias && A->Initialized)
+    {
         memcpy(b, A->Bias, sizeof(b));
+        memcpy(c, A->IssErr, sizeof(c));
+    }
     memset(A->P, 0, sizeof(A->P));
     memcpy(A->Q, q, sizeof(A->Q));
     memcpy(A->Bias, b, sizeof(A->Bias));
+    memcpy(A->IssErr, c, sizeof(A->IssErr));
     for (i = 0; i < 3; i++)
     {
-        A->P[i][i]         = sigma * sigma;
+        A->P[i][i]         = sigma * sigma + (M != NULL ? sc * sc : 0.0); /* M is a rotation */
         A->P[i + 3][i + 3] = sb * sb;
+        A->P[i + 6][i + 6] = sc * sc;
+        for (j = 0; M != NULL && j < 3; j++)
+            A->P[i][j + 6] = A->P[j + 6][i] = -M[i * 3 + j] * sc * sc;
     }
     A->Initialized   = true;
     A->ConsecRejects = 0;
@@ -476,6 +510,8 @@ static void AttInit(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q[4
 ** cycle's and the previous cycle's sample. Error-state transition (first order):
 **   Φ = [ I - [θ×]   -I·dt ]      θ = ω·dt
 **       [ 0           I    ]
+** and the ISS broadcast error decays on its own, δc' = δc·exp(-dt/τ), with the
+** noise that keeps its steady-state sigma.
 ** Process noise: gyro noise on the angle, random walk on the bias. With no
 ** gyro the attitude is held and its uncertainty grows at NoGyroRateSigma_rads.
 */
@@ -483,11 +519,15 @@ static void AttPropagate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, double dt,
 {
     double Phi[NAV_NA * NAV_NA];
     double qa, qb = (double)Cfg->GyroBiasWalk_rads * Cfg->GyroBiasWalk_rads * dt;
+    double phi_c = exp(-dt / Cfg->IssAttErrTau_s);
+    double qc    = (double)Cfg->IssAttErrSigma_rad * Cfg->IssAttErrSigma_rad * (1.0 - phi_c * phi_c);
     int    i;
 
     memset(Phi, 0, sizeof(Phi));
     for (i = 0; i < NAV_NA; i++)
-        Phi[i * NAV_NA + i] = 1.0;
+        Phi[i * NAV_NA + i] = (i < 6) ? 1.0 : phi_c;
+    for (i = 0; i < 3; i++)
+        A->IssErr[i] *= phi_c;
 
     if (imu)
     {
@@ -521,11 +561,14 @@ static void AttPropagate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, double dt,
     {
         A->P[i][i] += qa;
         A->P[i + 3][i + 3] += qb;
+        A->P[i + 6][i + 6] += qc;
     }
 }
 
-/* One attitude fix (star tracker, or the LIDAR pose turned into a body attitude) */
-static bool AttUpdate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q_meas[4], double sigma, double *mahal)
+/* One attitude fix: star tracker (M NULL), or the LIDAR pose turned into a body
+** attitude through the ISS broadcast (M: ISS structural axes -> body) */
+static bool AttUpdate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q_meas[4], double sigma,
+                      const double *M, double *mahal)
 {
     float  q_e[4], q_c[4], rv[3];
     double y[3], Rm[9], dx[NAV_NA];
@@ -540,13 +583,43 @@ static bool AttUpdate(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg, const float q
     Rm[0] = Rm[4] = Rm[8] = sigma * sigma;
     memset(dx, 0, sizeof(dx));
 
-    if (!KalmanUpdate3(NAV_NA, dx, &A->P[0][0], y, Rm, Cfg->GateSigma, mahal))
+    if (!KalmanUpdate3(NAV_NA, dx, &A->P[0][0], y, Rm, M, Cfg->GateSigma, mahal))
         return false;
 
     QuatApplyRotVec(A->Q, dx[0], dx[1], dx[2]);
     for (i = 0; i < 3; i++)
+    {
         A->Bias[i] += dx[i + 3];
+        A->IssErr[i] += dx[i + 6];
+    }
     return true;
+}
+
+/* Hold the ISS attitude correction within its limit; true when it first gets there */
+static bool IssErrLimit(NAV_AttFilter_t *A, const NAV_CfgTbl_t *Cfg)
+{
+    double mag = NormD(A->IssErr), max = Cfg->IssAttErrMax_rad;
+    bool   was = A->IssErrLimited;
+    int    i;
+
+    if (mag > max)
+    {
+        for (i = 0; i < 3; i++)
+            A->IssErr[i] *= max / mag;
+        A->IssErrLimited = true;
+    }
+    else if (mag < 0.9 * max) /* hysteresis: one event per episode */
+    {
+        A->IssErrLimited = false;
+    }
+    return A->IssErrLimited && !was;
+}
+
+/* The ISS attitude in LVLH: the broadcast less its estimated error */
+static void IssAttitude(const NAV_Iss_t *Iss, const NAV_AttFilter_t *A, float q_L_T[4])
+{
+    memcpy(q_L_T, Iss->Q_L_T, sizeof(Iss->Q_L_T));
+    QuatApplyRotVec(q_L_T, -A->IssErr[0], -A->IssErr[1], -A->IssErr[2]);
 }
 
 /* ======================================================================= */
@@ -794,6 +867,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
     float            dv_B[3] = {0.0f, 0.0f, 0.0f};
     float            q_st[4], q_pose[4], q_L_B[4], q_L_T[4];
     double           attSigma = 0.0;
+    double           M_B_T[9]; /* ISS structural -> body axes */
     int              i;
 
     memset(Out, 0, sizeof(*Out));
@@ -804,7 +878,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
     {
         Out->Status |= NAV_STATUS_LVLH_VALID;
         Out->MeanMotion_rads = (float)Iss->MeanMotion;
-        memcpy(q_L_T, Iss->Q_L_T, sizeof(q_L_T));
+        IssAttitude(Iss, A, q_L_T);
     }
 
     /* --- 1. Sensor sanity ----------------------------------------------- */
@@ -844,6 +918,12 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
             NAV_QuatMul(q_I_TP, q_tmp, q_I_S);
             RPOD_QuatConjf(Cfg->RpsQuat_B, q_tmp);
             NAV_QuatMul(q_I_S, q_tmp, q_pose);
+            /* and how an error of the ISS attitude turns it: M = R(q_B_T), from the
+            ** same measurement, q_B_T = q_B_S ⊗ q_S_TP ⊗ q_TP_T */
+            NAV_QuatMul(Cfg->RpsQuat_B, q_S_TP, q_I_S);
+            RPOD_QuatConjf(Cfg->TargetPortQuat_T, q_tmp);
+            NAV_QuatMul(q_I_S, q_tmp, q_I_TP);
+            QuatToDcm(q_I_TP, M_B_T);
             pose = true;
         }
         else
@@ -861,11 +941,11 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         double mahal = 0.0;
         if (!A->Initialized)
         {
-            AttInit(A, Cfg, q_st, Cfg->AttSigma_rad, false);
+            AttInit(A, Cfg, q_st, Cfg->AttSigma_rad, NULL, false);
             Out->Events |= NAV_EVT_ATT_INIT;
             Out->Status |= NAV_STATUS_ST_USED;
         }
-        else if (AttUpdate(A, Cfg, q_st, Cfg->AttSigma_rad, &mahal))
+        else if (AttUpdate(A, Cfg, q_st, Cfg->AttSigma_rad, NULL, &mahal))
         {
             A->ConsecRejects = 0;
             Out->Status |= NAV_STATUS_ST_USED;
@@ -875,7 +955,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
             Out->Status |= NAV_STATUS_ATT_REJECTED;
             if (++A->ConsecRejects >= Cfg->MaxConsecRejects)
             {
-                AttInit(A, Cfg, q_st, Cfg->AttSigma_rad, true);
+                AttInit(A, Cfg, q_st, Cfg->AttSigma_rad, NULL, true);
                 Out->Events |= NAV_EVT_ATT_REINIT;
                 Out->Status |= NAV_STATUS_ST_USED;
             }
@@ -888,11 +968,11 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         double mahal = 0.0;
         if (!A->Initialized)
         {
-            AttInit(A, Cfg, q_pose, Cfg->RpsPoseSigma_rad, false);
+            AttInit(A, Cfg, q_pose, Cfg->RpsPoseSigma_rad, M_B_T, false);
             Out->Events |= NAV_EVT_ATT_INIT;
             Out->Status |= NAV_STATUS_POSE_USED;
         }
-        else if (AttUpdate(A, Cfg, q_pose, Cfg->RpsPoseSigma_rad, &mahal))
+        else if (AttUpdate(A, Cfg, q_pose, Cfg->RpsPoseSigma_rad, M_B_T, &mahal))
         {
             Out->Status |= NAV_STATUS_POSE_USED;
         }
@@ -908,11 +988,16 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         memcpy(A->PrevGyro, gyro, sizeof(gyro));
     A->HavePrevGyro = imu;
 
-    if (A->Initialized && (!Finite(A->Q, 4) || !AllFinite(A->Bias, 3) || !AllFinite(&A->P[0][0], NAV_NA * NAV_NA)))
+    if (A->Initialized && (!Finite(A->Q, 4) || !AllFinite(A->Bias, 3) || !AllFinite(A->IssErr, 3) ||
+                           !AllFinite(&A->P[0][0], NAV_NA * NAV_NA)))
     {
         memset(A, 0, sizeof(*A));
         Out->Events |= NAV_EVT_ATT_REINIT;
     }
+    if (IssErrLimit(A, Cfg))
+        Out->Events |= NAV_EVT_ISS_ATT_LIMIT;
+    if (Iss->Lvlh)
+        IssAttitude(Iss, A, q_L_T); /* with this cycle's estimate */
     if (A->Initialized)
     {
         attSigma = MaxDiagSigma(&A->P[0][0], NAV_NA, 0, 3);
@@ -966,7 +1051,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
             {
                 for (i = 0; i < 3; i++)
                     y[i] = z[i] - F->X[i];
-                if (KalmanUpdate3(NAV_NX, F->X, &F->P[0][0], y, Rm, Cfg->GateSigma, &mahal))
+                if (KalmanUpdate3(NAV_NX, F->X, &F->P[0][0], y, Rm, NULL, Cfg->GateSigma, &mahal))
                 {
                     F->ConsecRejects = 0;
                     Out->Status |= NAV_STATUS_RPS_USED;
@@ -1021,7 +1106,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         {
             for (i = 0; i < 3; i++)
                 y[i] = z[i] - F->X[i];
-            if (KalmanUpdate3(NAV_NX, F->X, &F->P[0][0], y, Rm, Cfg->GateSigma, &mahal))
+            if (KalmanUpdate3(NAV_NX, F->X, &F->P[0][0], y, Rm, NULL, Cfg->GateSigma, &mahal))
                 Out->Status |= NAV_STATUS_GPS_USED;
         }
     }

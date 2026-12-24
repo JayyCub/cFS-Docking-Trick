@@ -27,5 +27,6 @@
 #define NAV_BAD_DT_EID        15 /* SIM_STATE CycleDt_s out of range                */
 #define NAV_ATT_FILTER_INF_EID 16 /* attitude filter initialised                    */
 #define NAV_ATT_FILTER_ERR_EID 17 /* attitude filter divergence recovery / reset    */
+#define NAV_ISS_ATT_LIM_EID   18 /* ISS attitude correction held at its limit        */
 
 #endif /* NAV_EVENTIDS_H */

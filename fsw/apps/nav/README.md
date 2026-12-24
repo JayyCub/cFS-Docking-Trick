@@ -19,9 +19,13 @@ Each cycle `NAV_Step` runs:
    age (at most `IssLinkMaxAge_s`). This gives the LVLH frame, its angular rate
    and the mean motion. With no fresh broadcast, LVLH is unknown and the
    solution is invalid.
-1. **Attitude**: a multiplicative EKF on the inertial attitude plus gyro bias.
-   It propagates on the bias-corrected gyro and updates on the star tracker and
-   the LIDAR pose solution. Every fix goes through a chi-square gate, and the
+1. **Attitude**: a multiplicative EKF on the inertial attitude, the gyro bias
+   and the error of the broadcast ISS attitude, which drifts slowly. It
+   propagates on the bias-corrected gyro and updates on the star tracker and
+   the LIDAR pose solution. The pose is measured against the ISS, so it sees the
+   chaser's attitude error and the broadcast's together; the star tracker sees
+   only the chaser's, and that separates them. The broadcast is corrected by the
+   estimate, up to `IssAttErrMax_rad`, before anything uses it. Every fix goes through a chi-square gate, and the
    filter re-initialises after `MaxConsecRejects` rejections in a row.
 2. **Translation**: a 9-state Kalman filter (chaser CoM relative to the ISS CoM
    in LVLH, plus accelerometer bias). It propagates with Clohessy-Wiltshire
@@ -67,7 +71,7 @@ load. NAV holds the table address only while one cycle runs, and calls
 
 IDs are in `fsw/inc/nav_eventids.h`. Events are sent on transitions only
 (relative nav valid or lost, attitude valid or lost, LIDAR acquired or lost,
-filter initialised or recovered). `tools/auto_go.py` waits for
+filter initialised or recovered, ISS attitude correction at its limit). `tools/auto_go.py` waits for
 "relative nav VALID". `NAV_TBL_ERR_EID`, `NAV_BAD_DT_EID` and `NAV_MSG_ERR_EID`
 are binary-filtered: the first 8 are sent, and `RESET_COUNTERS` re-arms them.
 
