@@ -37,6 +37,7 @@ DracoRcs::DracoRcs()
         dir_struct[i][0] = dir_struct[i][1] = 0.0;
         dir_struct[i][2] = 1.0;
         enabled[i] = 1;
+        health[i] = 1.0;
         thrust_scale[i] = 1.0;
         dir_actual[i][0] = dir_actual[i][1] = 0.0;
         dir_actual[i][2] = 1.0;
@@ -182,7 +183,10 @@ void DracoRcs::update(double t, double dt, const double com_struct[3])
 
     for(int i = 0; i < num_thrusters; ++i)
     {
-        level[i] = (dt > 0.0 && enabled[i]) ? average_level(i, t, t + dt) : 0.0;
+        /* The variable server can write anything here, so limit it, and keep
+        ** the limited value: what is reported is what is flown. */
+        health[i] = std::isfinite(health[i]) ? std::max(0.0, std::min(1.0, health[i])) : 0.0;
+        level[i] = (dt > 0.0 && enabled[i]) ? health[i] * average_level(i, t, t + dt) : 0.0;
         if(level[i] <= 0.0)
         {
             continue;

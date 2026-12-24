@@ -29,7 +29,30 @@ register(`data:text/javascript,${encodeURIComponent(hook)}`);
 const THREE = await import('three');
 const { groundAngle, noiseTile } = await import(`${viewer}earth.js`);
 const { buildPlumes, flicker, level01, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
+const { buildThrusterMarks, markFor, markPosition } = await import(`${viewer}thruster_marks.js`);
 const { ISS_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
+
+describe('thruster marks', () => {
+  it('tells weak from dead by more than colour, and leaves healthy ones alone', () => {
+    assert.deepEqual(markFor(4, 0, 1), { kind: 'dead', label: 'DEAD' });
+    assert.deepEqual(markFor(4, 1, 0), { kind: 'dead', label: 'DEAD' });     // failed by a scenario
+    assert.deepEqual(markFor(9, 0.7, 1), { kind: 'weak', label: '70%' });
+    assert.equal(markFor(9, 1, 1), null);
+    assert.equal(markFor(0, 1, 0), null);                                    // off in every flight
+  });
+  it('takes a recording without the channel as healthy', () => {
+    assert.equal(markFor(4, undefined, undefined), null);
+    assert.equal(markFor(4, null, null), null);
+    const marks = buildThrusterMarks([[[1, 2, 3], [0, 0, 1]]]);
+    marks.set(0, undefined, undefined);
+    assert.equal(marks.objects[0].visible, false);
+  });
+  it('keeps the marks of one pod apart', () => {
+    const [a, b, c] = [4, 8, 12].map((i) => markPosition(i, [0, 1.5, -2]));
+    assert.ok(a[1] > 1.5 && b[1] - a[1] > 0.4 && c[1] - b[1] > 0.4, `${a} ${b} ${c}`);
+    assert.equal(a[2], -2);
+  });
+});
 
 describe('Earth', () => {
   const size = 128, tile = noiseTile(size);

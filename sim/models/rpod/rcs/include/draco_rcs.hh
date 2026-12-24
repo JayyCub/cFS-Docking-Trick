@@ -25,7 +25,10 @@ REFERENCE:
 ASSUMPTIONS AND LIMITATIONS:
     ((Thrust is applied at the nozzle location along the (misaligned) nozzle axis.)
      (Plume impingement on the target is not modelled.)
-     (Thrust does not depend on tank pressure / blowdown.))
+     (Thrust does not depend on tank pressure / blowdown.)
+     (A thruster with health below 1 keeps the nominal specific impulse, so its
+      propellant flow drops in proportion to its thrust. A real weak thruster
+      would also burn less efficiently.))
 
 LIBRARY DEPENDENCY:
     ((../src/draco_rcs.cc))
@@ -53,6 +56,9 @@ public:
     double pos_struct[RPOD_RCS_MAX_THRUSTERS][3];  //!< trick_units(m) nozzle, structural frame
     double dir_struct[RPOD_RCS_MAX_THRUSTERS][3];  //!< trick_units(--) force direction on the vehicle
     int enabled[RPOD_RCS_MAX_THRUSTERS];           //!< trick_units(--) 0 = failed closed
+
+    /* ---- failure injection (may be changed at any time while running) ---- */
+    double health[RPOD_RCS_MAX_THRUSTERS];         //!< trick_units(--) share of its thrust a thruster delivers, 0 (dead) to 1; update() limits it
 
     /* Hardware dispersions (1-sigma), drawn once at initialization */
     unsigned int seed;              //!< trick_units(--)

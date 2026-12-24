@@ -450,6 +450,34 @@ hold ([ARCHITECTURE §7.5](ARCHITECTURE.md#75-the-docking-system-dockingmechanis
 Over seeds 1–20 the swing in the last 10 s is at most 0.003°. The sequence, its
 timing and the hooks' tolerances are unchanged.
 
+### F-8 Propellant use while holding with dead thrusters
+
+**Status:** open, medium.
+
+Flight software is not told which thrusters have failed, and keeps commanding
+them. Flown on 24 December 2026 with the console's thruster failures panel, one
+flight each, failures set in the approach at about 18 m:
+
+| Failure | Outcome | Propellant |
+|---|---|---|
+| none | docked | 17.9 kg |
+| T04 at 70 % | docked; not noticed | 18.9 kg |
+| T08 dead | docked; not noticed | 21.7 kg |
+| T04 dead, restored after the HOLD, then GO | HOLD at 14.1 m, then docked | 22.3 kg |
+| T08 and T12 dead | HOLD at 14.3 m, 34 s after the failure; held to the end | 231 kg by 1100 s |
+
+With T08 and T12 dead Dragon holds its place (within 0.3 m along the axis, 0.12 m
+to the side and 2.2° for 13 minutes) but burns about 0.27 kg/s, against 0.002 to
+0.02 kg/s in a healthy hold. The two dead thrusters are commanded open more than
+half of the time (54 % and 53 %), while the working ones fire against each other.
+At that rate the 1000 kg of propellant lasts about an hour, and nothing in
+fault protection watches propellant use. The `thruster_out` scenario (T04 off)
+shows the same to a lesser degree: 79.6 kg by its end.
+
+Two things would address it: taking a failed thruster out of the allocation (the
+thruster table already has an `Enabled` field), and an alert on propellant use or
+on turning thrust that is commanded but not delivered.
+
 ## 8. Credibility assessment
 
 NASA-STD-7009A assesses a model and simulation on eight credibility factors.

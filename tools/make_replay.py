@@ -59,7 +59,7 @@ SIM_DATA = ROOT / "sim" / "SIM_rpod" / "Modified_data"
 FIELDS = {
     "axial": 4, "lateral": 4, "closing": 5, "att_err": 5, "rate_cp": 6, "alt": 0, "n": 9, "prop": 3,
     "phase": 0, "mech": 0, "engaged": 0, "rtt": 1, "st_head": 0, "ring_load": 1, "peak_load": 1,
-    "extend": 4, "latched": 0, "rcs": 3, "cmg_h": 1, "iss_att_err": 6, "sun": 5,
+    "extend": 4, "latched": 0, "rcs": 3, "rcs_health": 3, "cmg_h": 1, "iss_att_err": 6, "sun": 5,
     "dragon_p": 4, "dragon_q": 6, "iss_p": 4, "iss_q": 6, "ring_disp": 4, "ring_tilt": 5,
 }
 # Run facts taken from run_summary's verdict
@@ -196,6 +196,13 @@ def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
     iss_r = "iss.dyn_body.composite_body.state.trans.position"
     has_orbit = iss_r + "[0]" in data and len(t) > 1
 
+    # recordings made before failures could be injected have no health channel
+    healthy = [1.0] * len(t)
+    channels = [data.get("hw.rcs.health[%d]" % i, healthy) for i in range(db.N_THRUSTERS)]
+
+    def health(k):
+        return [c[k] for c in channels]
+
     columns = {key: [] for key in FIELDS}
     for n, k in enumerate(picks):
         values = {v: data[v][k] for v in viewer_bridge._VARS if v in data}
@@ -229,10 +236,11 @@ def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
             put("hw.truth.sun_dir_L", lvlh_from_inertial(vec(iss_r, k), vel, sun))
 
         if cmds:
-            # mean commanded duty over the cycles this sample stands for
+            # mean commanded duty over the cycles this sample stands for, less
+            # what an injected failure took away
             stop = picks[n + 1] if n + 1 < len(picks) else k + 1
-            on = [cmds.get(data["hw.simlink.seq"][i]) for i in range(k, stop)]
-            on = [c for c in on if c]
+            on = [(cmds.get(data["hw.simlink.seq"][i]), i) for i in range(k, stop)]
+            on = [[s * h for s, h in zip(c, health(i))] for c, i in on if c]
             if on:
                 put("hw.rcs.level", [min(1.0, sum(c[i] for c in on) / len(on) / cycle)
                                      for i in range(len(on[0]))])
@@ -241,6 +249,8 @@ def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
         for key, digits in FIELDS.items():
             columns[key].append(_round(snap.get(key), digits))
 
+    if all(v is None or set(v) == {1.0} for v in columns["rcs_health"]):
+        del columns["rcs_health"]       # nothing failed: the viewer takes a missing one as healthy
     fields = {key: col for key, col in columns.items() if any(v is not None for v in col)}
     return [round(t[k], 3) for k in picks], fields
 

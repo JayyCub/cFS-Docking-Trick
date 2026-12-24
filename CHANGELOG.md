@@ -10,9 +10,11 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 - **Exact contact between the rings and petals** (`capsule_contact.hh`), in place of JEOD's line-to-line contact, which could miss contacts or report loads between parts that were not touching. JEOD still handles hull collisions. The simulation takes about half the CPU time it did, and runs at about 29× real time.
 - All 20 Monte Carlo cases dock and meet every requirement. Peak ring load falls from 1.7 to 1.2 kN on average; hard mate is slightly looser, at worst 0.29 mm and 0.35° against tolerances of 6 mm and 0.6°. The Monte Carlo baseline is replaced.
 - **Capture damping.** Once the three latches hold, the docking system damps Dragon's motion against the station. Dragon used to keep swinging on the ring, by up to 1.5°, and mated wherever the swing happened to be (0.5999° against the 0.6° limit in one flight of 60). It is now still when the hooks close, and no longer bounces back into the ring after capture: average peak ring load falls from 1.2 to 0.3 kN. The Monte Carlo baseline is replaced again.
+- **Thruster health.** `hw.rcs.health[0..15]` (0 to 1, default 1) scales one Draco's thrust, torque and propellant flow, and can be changed at any moment of a flight, even in the middle of a pulse. Flight software is not told. The recording gains the 16 values.
 
 ### Ground
 
+- **Thruster failures panel** on the console page: set any of T04–T15 to 0–100 % while flying, or restore them all. It is locked on every page load, and shows what the simulation reports. The 3D view marks weak and dead thrusters at their nozzles, live and in replays, and a replay's plumes shrink with the recorded health.
 - **Viewer:** Dragon's petals, ring and latches are redrawn to match, and the ISS model moves 0.20 m forward so that its docking face, not the tips of its petals, is at the simulated port. The two vehicles used to be drawn 0.20 m apart when docked.
 
 ## [1.0.0] — 2026-12-23

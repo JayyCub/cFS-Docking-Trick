@@ -8,7 +8,7 @@ export const SPEEDS = [1, 5, 20];
 // Keys interpolated as quaternions; keys that are states, not quantities, and
 // so hold their last sample. Everything else is interpolated linearly.
 const QUATERNIONS = new Set(['dragon_q', 'iss_q']);
-const HELD = new Set(['phase', 'mech', 'engaged', 'st_head', 'latched', 'rcs']);
+const HELD = new Set(['phase', 'mech', 'engaged', 'st_head', 'latched', 'rcs', 'rcs_health']);
 
 // Index of the last sample at or before t (0 if t is before the first).
 export function findIndex(times, t) {

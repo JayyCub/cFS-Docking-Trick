@@ -173,6 +173,7 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 | GND-005 | The ground shall receive CFDP class 1 transfers, detect gaps and checksum mismatches, and reassemble complete files. | Design | T |
 | GND-006 | The ground shall decode the flight recorder files into per-packet CSV files and an event log. | Design | T |
 | GND-007 | The viewer shall pass the operator's hand-controller deflections to the simulation, and centre a deflection that stops being refreshed. | Design | T |
+| GND-008 | The console shall set the health of one thruster (T04 to T15, 0 to 100 %) or restore all of them in the running simulation at the operator's request, refuse any other value, and show the health the simulation reports. | Design: failure injection | T |
 
 ## Simulation: the world model (SIM)
 
@@ -185,3 +186,4 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 | SIM-005 | The simulation's and flight software's vehicle models shall agree on thruster count, order, enables and directions and link ports; the simulation's cycle shall lie within the range flight software accepts, and its ISS broadcast period within NAV's maximum broadcast age; their mass properties, geometry and sensor models shall be separate copies. | Design | T |
 | SIM-006 | Each Draco thruster shall deliver its commanded impulse with its own thrust-scale and pointing error, and the propellant used shall be removed from the vehicle's mass. | Design | I |
 | SIM-007 | The docking mechanism shall latch only when a striker is within 12 mm axially and 20 mm radially and moving slower than 0.2 m/s, and hard-mate only within 6 mm and 0.6°. | Design | I |
+| SIM-008 | Each Draco thruster shall deliver the share of its thrust, torque and propellant flow given by its injected health (0 to 1), from the next 5 ms step after a change; flight software shall not be told. | Design: failure injection | T |

@@ -284,6 +284,8 @@ The ISS is placed with orbital elements (418 km, 51.64°, e = 0.0004). Dragon st
 ### 7.3 Draco RCS (`DracoRcs`)
 16 thrusters (400 N, 300 s Isp) at the nozzle positions and force directions of `geometry.py`. The 12 side nozzles are where photographs of Crew Dragon show them (estimates; SpaceX publishes none), and the directions are heritage values. T00–T03 are aft-facing deorbit thrusters (disabled), T04–T07 the approach group, T08–T15 the brake groups. Each `THRUSTER_CMD` opens a valve at the cycle start for its on-time. Thrust rises linearly over 4 ms and tails off over 8 ms, and every unit has its own thrust-scale (2 %) and pointing (0.3°) error drawn from a seed. The force and torque handed to JEOD for each 5 ms step are the exact average over that step, so a valve edge inside a step still delivers the right impulse; torque is taken about the live composite CoM. Burned propellant is removed from the propellant mass body each GNC cycle.
 
+`health[i]` (0 dead to 1, the default) is for failures injected in flight: it scales a thruster's force, torque and propellant flow from the next 5 ms step, even in the middle of a pulse, and the model limits whatever is written to it. It is separate from `enabled` (configuration, and what scenarios switch off) and from the unit-to-unit thrust error. A weak thruster keeps its nominal specific impulse, a simplification. Flight software is not told.
+
 ### 7.4 ISS attitude control (`IssAttitudeControl`)
 The ISS isn't locked in place. A control-moment-gyro style controller holds it at the **gravity-gradient equilibrium of the current stack**: its principal axes on the LVLH axes, re-computed every 10 s from the root body's composite inertia. When Dragon hard-mates, the stack inertia changes and the station slowly re-trims, as the real one does. Output torque is limited to 500 N·m per axis and stored momentum to 19,000 N·m·s (four CMGs). Above 80 % of capacity, thrusters desaturate it. Contact loads during docking really move the station, and it really pushes back.
 
@@ -611,6 +613,7 @@ A Python server (standard library only) receives TO_LAB telemetry (UDP 2234), de
 | `/montecarlo/…` | the Monte Carlo dashboard: the handlers of `tools/mc_dashboard.py`, which also serves it alone on port 8090. Reads `run_logs/` only |
 | `GET /scenarios`, `POST /scenario` | the scenario list and the request to `run.sh` to restart with one |
 | `POST /cmd`, `POST /viewer/hc` | commands to CI_LAB, hand controllers to the sim |
+| `POST /viewer/thrusters` | one thruster's health (`{"thruster": 4, "percent": 70}`), or `{"restore": true}`, to the sim. Bad values are refused, and unlike the sticks there is no timeout |
 
 A POST is accepted only as same-origin JSON, a server bound to this machine answers only to its own names, and every response forbids framing by other sites. After a scenario request the server reports `restart` in the console state until the new flight's first GNC STATE packet, recognised by sim time going back or by the silence a flight software restart leaves (`scenarios.Restart`), so old values are never shown as live.
 
@@ -626,6 +629,7 @@ Panels:
 | **Thrusters & Sim Link** | RCS requests and saturation, SimLink frame counters |
 | **Onboard Services** | SC sequences enabled and running, HS apps alive and CPU load, DS recorder state and counts |
 | Scenario | The scenario being flown; the list, and a confirmed restart with another |
+| Thruster failures | Each Draco's health as the simulation reports it, and, once unlocked, a slider and a Kill button for T04–T15 (`thrusters.js`) |
 | 3D view | The viewer (§11.3) in a same-origin frame that can be sized, moved or removed |
 | Events | The cFS event log |
 | Commands | GO / HOLD / ABORT / NOOP / RESET / FDIR re-arm / TLM enable buttons, with keys G H A N R F T. Each command is verified: the console waits for the matching event or counter change and marks it accepted, rejected or unverified |
@@ -645,14 +649,14 @@ A three.js page with no build step and no physics: it draws what the simulation 
 | Feature | Detail |
 |---|---|
 | World frame | ISS LVLH; vehicle poses arrive as structural-origin positions and q_L_body quaternions |
-| Vehicles | Dragon, built in code (`crew_dragon.js`): its forward Draco nozzles, port, soft-capture ring, petals and latches are placed from the sim's geometry, and the ring, its six actuators and the latches move with the simulated mechanism. `surface_paint.js` paints its textures at start-up. The ISS model is NASA's (meshopt/WebP GLB, US pressurized segment); it comes uniformly grey, so `iss_materials.js` gives each of its per-module materials a colour and finish, with a faint panel tint. A plume per Draco valve, at the drawn nozzle, is a faint flickering glow whose length and brightness follow its thrust level (`plumes.js`) |
+| Vehicles | Dragon, built in code (`crew_dragon.js`): its forward Draco nozzles, port, soft-capture ring, petals and latches are placed from the sim's geometry, and the ring, its six actuators and the latches move with the simulated mechanism. `surface_paint.js` paints its textures at start-up. The ISS model is NASA's (meshopt/WebP GLB, US pressurized segment); it comes uniformly grey, so `iss_materials.js` gives each of its per-module materials a colour and finish, with a faint panel tint. A plume per Draco valve, at the drawn nozzle, is a faint flickering glow whose length and brightness follow its thrust level (`plumes.js`). Weak and dead thrusters are marked at the nozzle with a triangle and percentage or a cross (`thruster_marks.js`) |
 | Scene | Approach corridor, Earth below at the right altitude, real Sun direction with eclipse, shadows on both vehicles, and reflections of Earth and space |
 | Earth | Generated in the shader by `earth.js`: land, ocean, a cloud layer, sun glint, the day/night terminator under the sim's Sun, night-side lights and the atmosphere limb. The ground scrolls at the orbit rate. It is scenery, not geography: the continents are invented and Earth's rotation is ignored |
 | Cameras | chase, Dragon's docking camera, ISS port camera, wide, free orbit (keys 1–5) |
 | Sticks | WASD/RF translate, arrows + Q/E rotate: sent to the sim, which passes them to cFS in `SIM_STATE` |
 | Debug (`G`) | The contact geometry the sim actually uses (petals, rims, hull capsules) |
 
-The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry, and `tests/viewer/scene.test.mjs` checks the Earth's noise and ground track, the plumes and the ISS material names.
+The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry, and `tests/viewer/scene.test.mjs` checks the Earth's noise and ground track, the plumes, the thruster marks and the ISS material names.
 
 ### 11.4 Flight data recorder and file downlink
 DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all housekeeping) and `/cf/fdr_evs<seq>.dat` (every event) next to `core-cpu1`. They come to the ground the way a spacecraft's would: `tools/fm.py ls` lists them with FM, and `tools/cfdp_get.py --close-ds --fdr` has DS close them and CF send each one over the telemetry link as a CFDP class 1 transfer; the ground reassembles each file and checks it against the sender's size and modular checksum. `tools/fdr_decode.py` turns them into CSVs (`.gnc_state.csv`, `.nav_solution.csv`, `.thruster_cmd.csv`, `.nav_hk.csv`, …) and an events text file.
@@ -906,7 +910,7 @@ cFS-Docking-Trick/
 │   ├── web/montecarlo/           the Monte Carlo dashboard page
 │   ├── scenarios.py              lists scenarios and passes the console's restart request to run.sh
 │   ├── viewer/                   three.js viewer: index.html, viewer.js, crew_dragon.js, surface_paint.js, earth.js, plumes.js, iss_materials.js, model_align.js, keys.js, replay.js (the replay page's player), assets/iss.glb
-│   ├── viewer_bridge.py          Trick variable server → viewer; hand controllers → sim
+│   ├── viewer_bridge.py          Trick variable server → viewer; hand controllers, thruster failures → sim
 │   ├── gnc_cmd.py                command uplink
 │   ├── cfs_link.py, cfdp.py      command/telemetry link for tools; CFDP class 1 receiver
 │   └── cmd_verify.py, sse.py, http_static.py, demo_tlm.py   console internals
