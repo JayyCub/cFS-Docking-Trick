@@ -9,6 +9,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 - **Docking ports to the real layout.** Dragon's three guide petals were turned 30° from where NASA photographs show them, with the latches between them. Petals now sit at 60/180/300° on both sides, with the docking standard's (IDSS) height, width and slope and a latch in each petal; the ring has its real diameter. The station's petals match NASA's ISS model.
 - **Exact contact between the rings and petals** (`capsule_contact.hh`), in place of JEOD's line-to-line contact, which could miss contacts or report loads between parts that were not touching. JEOD still handles hull collisions. The simulation takes about half the CPU time it did, and runs at about 29× real time.
 - All 20 Monte Carlo cases dock and meet every requirement. Peak ring load falls from 1.7 to 1.2 kN on average; hard mate is slightly looser, at worst 0.29 mm and 0.35° against tolerances of 6 mm and 0.6°. The Monte Carlo baseline is replaced.
+- **Capture damping.** Once the three latches hold, the docking system damps Dragon's motion against the station. Dragon used to keep swinging on the ring, by up to 1.5°, and mated wherever the swing happened to be (0.5999° against the 0.6° limit in one flight of 60). It is now still when the hooks close, and no longer bounces back into the ring after capture: average peak ring load falls from 1.2 to 0.3 kN. The Monte Carlo baseline is replaced again.
 
 ### Ground
 
