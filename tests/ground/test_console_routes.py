@@ -72,7 +72,7 @@ class Pages(Served):
             self.assertEqual(headers["Content-Security-Policy"], "frame-ancestors 'self'", path)
 
     def test_new_page_modules(self):
-        for path in ("/view3d.js", "/scenario.js", "/viewer/keys.js"):
+        for path in ("/view3d.js", "/scenario.js", "/thrusters.js", "/viewer/thruster_marks.js", "/viewer/keys.js"):
             self.assertEqual(self.get(path)[0], 200, path)
 
 

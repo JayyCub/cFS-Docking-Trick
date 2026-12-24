@@ -141,6 +141,19 @@ class Messages(unittest.TestCase):
         self.assertEqual(f["rcs"][0][0], 0.0)
         self.assertIsNone(f["rcs"][-1])                     # no command recorded there
 
+    def test_plumes_shrink_with_the_recorded_health(self):
+        on = [0.2] * db.N_THRUSTERS
+        n = len(TIMES)
+        changes = {"hw.rcs.health[%d]" % i: [1.0] * n for i in range(db.N_THRUSTERS)}
+        healthy = build(recording(**changes), cmds={1: on, 2: on})[1]
+        self.assertEqual(healthy, build(cmds={1: on, 2: on})[1])        # as without the channel
+        self.assertNotIn("rcs_health", healthy)
+        changes["hw.rcs.health[4]"] = [1.0, 0.0] + [0.0] * (n - 2)
+        changes["hw.rcs.health[9]"] = [0.7] * n
+        f = build(recording(**changes), cmds={1: on, 2: on}, rate_hz=2.5)[1]     # seq 1 and 2 share a sample
+        self.assertEqual([f["rcs"][0][i] for i in (4, 9, 5)], [0.5, 0.7, 1.0])
+        self.assertEqual((f["rcs_health"][0][4], f["rcs_health"][1][4], f["rcs_health"][1][9]), (1.0, 0.0, 0.7))
+
     def test_downsampling_and_trimming(self):
         self.assertEqual(build(rate_hz=2.5)[0], [0.0, 0.4, 20.0, 30.0, 40.0, 200.0])
         self.assertEqual(build(tail_s=60.0)[0][-1], 40.0)   # hard mate at 30, so up to 90

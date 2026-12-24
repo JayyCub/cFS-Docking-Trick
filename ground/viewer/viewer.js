@@ -17,6 +17,7 @@ import { buildCrewDragon } from './crew_dragon.js';
 import { buildEarth } from './earth.js';
 import { paintIss } from './iss_materials.js';
 import { buildPlumes } from './plumes.js';
+import { buildThrusterMarks } from './thruster_marks.js';
 import { CAMERAS, routeKey } from './keys.js';
 
 const params = new URLSearchParams(location.search);
@@ -124,6 +125,7 @@ scene.add(debugGroup);
 
 let G = null;               // vehicle geometry from the sim (/viewer/geometry.json)
 let plumes = null;          // one per Draco thruster (plumes.js)
+let marks = null;           // weak and dead thrusters (thruster_marks.js)
 let corridor = null;
 let craft = null;           // the Dragon model (crew_dragon.js)
 
@@ -153,6 +155,8 @@ function buildFromGeometry(g) {
   // Plumes: one at each nozzle, opposite to its force.
   plumes = buildPlumes(g.DRACO);
   dragon.add(...plumes.objects);
+  marks = buildThrusterMarks(g.DRACO);
+  dragon.add(...marks.objects);
 
   // Approach corridor: 15 deg cone out of the ISS port, 30 m long.
   {
@@ -222,7 +226,7 @@ fetch('geometry.json').then(r => r.json()).then(g => {
   buildFromGeometry(g);
   craft = buildCrewDragon(g);
   dragon.add(craft.body);
-  craft.nozzles.forEach(([pos], i) => plumes.setPosition(i, pos));
+  craft.nozzles.forEach(([pos], i) => { plumes.setPosition(i, pos); marks.setPosition(i, pos); });
   ring.add(craft.ring);       // moves with the simulated ring
   loadModel(ALIGN.iss, iss, paintIss);
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
@@ -302,6 +306,8 @@ function updateScene() {
   applyPose(iss, truth.iss_p, truth.iss_q);
   updateRing(truth);
   (truth.rcs || []).forEach((lvl, i) => plumes?.setLevel(i, lvl));
+  // older recordings have neither: every thruster counts as healthy
+  G?.DRACO.forEach((_, i) => marks.set(i, truth.rcs_health?.[i], truth.rcs_enabled?.[i]));
   if (Number.isFinite(truth.n) && Number.isFinite(truth.t)) stars.rotation.set(0, truth.n * truth.t, 0);
   const alt = truth.alt ?? 418000;
   let sunNow = null;
