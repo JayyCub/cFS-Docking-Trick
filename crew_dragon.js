@@ -35,7 +35,7 @@ export const DIM = {
   noseH: 0.909,
   noseOpenDeg: 118,
   bulkheadR: 1.045, domeH: 0.28,     // forward bulkhead: a dome round the docking tunnel
-  tunnelRi: 0.645, tunnelRo: 0.685, // docking tunnel, around the 0.63 m soft-capture ring
+  tunnelRi: 0.6275, tunnelRo: 0.685, // docking tunnel (IDSS), around the 0.61 m soft-capture ring
   hatchZ: -0.72,                    // forward hatch, down the tunnel
 };
 const POD_AZ = [27, 153, 207, 333];      // SuperDraco pods
@@ -764,7 +764,7 @@ function buildPortStructure(b, portZ) {
   // Inside: crinkled black blankets with boxes and straps over them
   b.add('blanket', gridSurface(96, 8, (s, t) => {
     const n = noise(s * 256, t * 60) + 0.5 * noise(s * 512, 90 + t * 100);
-    return polar(0.632 - 0.05 * n * Math.sin(Math.PI * t), s * TAU, floor + t * (-0.16 - floor));
+    return polar(ri - 0.013 - 0.05 * n * Math.sin(Math.PI * t), s * TAU, floor + t * (-0.16 - floor));
   }));
   for (let i = 0; i < 9; i++) {
     const a = (i * 40 + 12 + 14 * hash(i, 3)) * RAD, w = 0.10 + 0.09 * hash(i, 1), h = 0.10 + 0.08 * hash(i, 2);
@@ -786,55 +786,52 @@ function buildPortStructure(b, portZ) {
   b.add('white', box(0.10, 0.045, 0.006, at(-0.05, -0.27, floor + 0.053)), box(0.06, 0.035, 0.006, at(0.15, -0.20, floor + 0.053)));
 }
 
-// The soft-capture ring, in the ring's own frame (origin at the face centre).
-function buildSoftCaptureRing(b, segs) {
-  const tubes = segs.map(([p0, p1, r]) => ({ p0: new THREE.Vector3(...p0), p1: new THREE.Vector3(...p1), r }));
-  // The sim's rim is a polygon of short capsules, its petals are pairs of
-  // straight guides that meet at a tip above the face
-  const rim = tubes.filter(t => Math.abs(t.p0.z - t.p1.z) < 1e-6);
-  const guides = tubes.filter(t => Math.abs(t.p0.z - t.p1.z) >= 1e-6);
-  const R = Math.hypot(rim[0].p0.x, rim[0].p0.y), rt = rim[0].r, z = rim[0].p0.z, c = 0.008;
-  // Machined ring filling the sim's rim tube, corners broken, with an inner ledge
-  b.add('metal', lathe([[R - rt, z + rt - c], [R - rt + c, z + rt], [R - rt + c, z + rt], [R + rt - c, z + rt], [R + rt - c, z + rt], [R + rt, z + rt - c],
-    [R + rt, z + rt - c], [R + rt, z - rt], [R + rt, z - rt], [R - 0.10, z - rt]], 120));
-  b.add('darkMetal', lathe([[R - 0.10, z - rt], [R - 0.10, z], [R - 0.10, z], [R - rt, z], [R - rt, z], [R - rt, z + rt - c]], 120));
-  b.add('seal', new THREE.TorusGeometry(R + 0.006, 0.003, 6, 120).translate(0, 0, z + rt));
-  for (let i = 0; i < 36; i++) b.add('black', new THREE.CylinderGeometry(0.006, 0.006, 0.004, 8).rotateX(Math.PI / 2).applyMatrix4(polarFrame(R - 0.016, (i + 0.5) * TAU / 36, z + rt)));
+// The soft-capture ring, in the ring's own frame (origin at the face centre, on
+// the mating plane). Outline from the docking standard (IDSS IDD Rev F), through
+// the sim's geometry; surface details from NASA photograph iss063e021563.
+function buildSoftCaptureRing(b, g) {
+  const rim = g.chaser_interface[0], R = Math.hypot(rim[0][0], rim[0][1]), rt = rim[2], c = 0.005;
+  // Ring: corners broken, open in the middle for the station's petals
+  const ri = R - rt, ro = R + rt, back = -0.055;
+  b.add('metal', lathe([[ri, -c], [ri + c, 0], [ri + c, 0], [ro - c, 0], [ro - c, 0], [ro, -c], [ro, -c], [ro, back]], 120));
+  b.add('darkMetal', lathe([[ro, back], [ri, back], [ri, back], [ri, -c]], 120));
+  b.add('seal', new THREE.TorusGeometry(R + 0.004, 0.0025, 6, 120).translate(0, 0, 0));
+  for (let i = 0; i < 36; i++) b.add('black', new THREE.CylinderGeometry(0.004, 0.004, 0.004, 8).rotateX(Math.PI / 2).applyMatrix4(polarFrame(R - 0.006, (i + 0.5) * TAU / 36, -0.001)));
 
-  // Petals: pieces of a cone standing on the ring. The foot follows the ring's
-  // inner wall, the shell leans in along the sim's two straight guides, and the
-  // tip is cut to an arc about the port axis.
-  const inner = R - rt - 0.002, foot = z - 0.012, th = 0.014;
-  for (let i = 0; i < guides.length; i += 2) {
-    const tip = guides[i].p1, mid = Math.atan2(tip.y, tip.x), top = tip.z - 0.012, rTip = Math.hypot(tip.x, tip.y) + 0.055;
-    // v: 0 at the foot, 1 at the tip; a short upright skirt, then the cone
-    const skirt = 0.13, half = (v) => (v < skirt ? 27.5 : 27.5 - 14.5 * (v - skirt) / (1 - skirt)) * RAD;
-    const lean = (v) => Math.max(0, v - skirt) / (1 - skirt);
-    const shell = (u, v, lift = 0) => {
-      const k = lean(v), soft = smooth(0, 0.12, k) * 0.77;        // lift is along the shell's outward normal
-      return polar(inner - th - (inner - th - rTip) * k + lift * (1 - 0.36 * soft), mid + u * half(v), foot + (top - foot) * v + lift * soft);
-    };
-    const nu = 24, nv = 14;
-    b.add('petal', gridSurface(nu, nv, (s, t) => shell(2 * s - 1, t, th)),            // the outward face
-      gridSurface(nu, nv, (s, t) => shell(1 - 2 * s, t)),                               // the back
-      gridSurface(nu, 1, (s, t) => shell(2 * s - 1, 1, th * (1 - t))));                 // tip edge
-    for (const m of [-1, 1]) b.add('petal', gridSurface(1, nv, (s, t) => shell(m, t, m > 0 ? th * (1 - s) : th * s)));
+  // Petals: plates on a 45 deg cone standing on the ring. Their side edges run
+  // straight from the full width at the base to a narrow, blunt tip.
+  const H = g.PETAL_HEIGHT, B = g.PETAL_BASE_R, th = 0.012, k = Math.SQRT1_2;
+  const [bx, by] = [B * Math.cos(g.PETAL_HALF_SPAN), B * Math.sin(g.PETAL_HALF_SPAN) - 0.002];
+  const ty = g.PETAL_TIP_HALF_WIDTH, tx = Math.sqrt((B - H) ** 2 - ty * ty);
+  const half = (v) => Math.atan2(by + (ty - by) * v, bx + (tx - bx) * v);
+  for (const deg of g.CHASER_PETALS_DEG) {
+    // u: -1 to 1 across, v: 0 at the base to 1 at the tip, lift: off the outward face
+    const shell = (u, v, lift = 0) => polar(B - H * v + k * lift, deg * RAD + u * half(v), H * v + k * lift);
+    const nu = 24, nv = 10;
+    b.add('petal', gridSurface(nu, nv, (s, t) => shell(2 * s - 1, t)),                   // the outward face
+      gridSurface(nu, nv, (s, t) => shell(1 - 2 * s, t, -th)),                            // the back
+      gridSurface(nu, 1, (s, t) => shell(2 * s - 1, 1, -th * t)));                        // tip edge
+    for (const m of [-1, 1]) b.add('petal', gridSurface(1, nv, (s, t) => shell(m, t, m > 0 ? -th * s : -th * (1 - s))));
     // Things fixed to the face stand in its frame: x along the arc, y to the tip
     const fix = (mat, u, v, geo) => {
-      const p = shell(u, v, th), y = shell(u, v + 0.02, th).sub(shell(u, v - 0.02, th)).normalize();
-      const x = shell(u + 0.02, v, th).sub(shell(u - 0.02, v, th)).normalize(), n = x.clone().cross(y).normalize();
+      const p = shell(u, v), y = shell(u, v + 0.02).sub(shell(u, v - 0.02)).normalize();
+      const x = shell(u + 0.02, v).sub(shell(u - 0.02, v)).normalize(), n = x.clone().cross(y).normalize();
       b.add(mat, geo.applyMatrix4(new THREE.Matrix4().makeBasis(y.clone().cross(n), y, n).setPosition(p)));
     };
-    // Capture latch striker, in its slot down the middle
-    fix('black', 0, 0.52, box(0.050, 0.130, 0.010, at(0, 0, 0.002), 0.003));
-    fix('darkMetal', 0, 0.55, box(0.034, 0.040, 0.020, at(0, 0, 0.012), 0.004));
-    fix('steel', 0, 0.55, new THREE.CylinderGeometry(0.005, 0.005, 0.044, 10).rotateZ(Math.PI / 2).translate(0, 0, 0.022));
-    const bolt = (u, v, r = 0.0055) => fix('steel', u, v, new THREE.CylinderGeometry(r, r, 0.005, 8).rotateX(Math.PI / 2).translate(0, 0, 0.001));
-    for (let k = -5; k <= 5; k++) bolt(k / 5.6, 0.23);
-    for (const m of [-1, 1]) for (const v of [0.36, 0.44, 0.64, 0.72]) bolt(m * 0.24, v, 0.0045);
-    // Stiffening ribs behind, from the ring to near the tip
-    for (const m of [-0.36, 0.36]) b.add('darkMetal', gridSurface(1, 8, (s, t) => shell(m, 0.14 + 0.72 * t, -0.030 * s * Math.sin(Math.PI * t))),
-      gridSurface(1, 8, (s, t) => shell(m, 0.14 + 0.72 * t, -0.030 * (1 - s) * Math.sin(Math.PI * t))));
+    // The capture latch's slot; the latch itself moves (buildCrewDragon)
+    const at0 = g.LATCH_HEIGHT / H;
+    fix('black', 0, at0 + 0.14, box(0.062, 0.140, 0.006, at(0, 0, 0.001), 0.002));
+    for (const m of [-1, 1]) fix('black', 0, at0 + 0.14 + m * 0.20, box(0.080, 0.030, 0.006, at(0, 0, 0.001), 0.002));
+    const bolt = (u, v, r = 0.0050) => fix('steel', u, v, new THREE.CylinderGeometry(r, r, 0.005, 8).rotateX(Math.PI / 2).translate(0, 0, 0.001));
+    for (let i = -5; i <= 5; i++) if (i) bolt(i / 5.8, 0.09);
+    for (const m of [-1, 1]) for (const [u, v] of [[0.26, 0.34], [0.36, 0.34], [0.26, 0.46], [0.34, 0.60], [0.36, 0.74]]) bolt(m * u, v, 0.0040);
+    // Stiffening ribs behind
+    for (const m of [-0.42, 0.42]) b.add('darkMetal', gridSurface(1, 8, (s, t) => shell(m, 0.10 + 0.78 * t, -th - 0.022 * s * Math.sin(Math.PI * t))),
+      gridSurface(1, 8, (s, t) => shell(m, 0.10 + 0.78 * t, -th - 0.022 * (1 - s) * Math.sin(Math.PI * t))));
+    // In the gap facing this petal, the striker the station's latch would catch
+    const gap = (deg + 180) * RAD;
+    b.add('darkMetal', box(0.110, 0.016, 0.030, polarFrame(ri - 0.006, gap, -0.040), 0.003));
+    b.add('steel', box(0.050, 0.022, 0.012, polarFrame(ri - 0.014, gap, -0.040), 0.003));
   }
 }
 
@@ -893,11 +890,11 @@ export function buildCrewDragon(g) {
   body.add(portGroup);
 
   // Ring, at its rest position: the port plane plus the extension
-  const ring = part('ring', b => buildSoftCaptureRing(b, g.chaser_interface));
+  const ring = part('ring', b => buildSoftCaptureRing(b, g));
   const rest = port.clone().multiply(at(0, 0, g.RING_EXTEND));
   ring.applyMatrix4(rest);
 
-  // Capture latches on the ring
+  // Capture latches, in the slots of the petals: y out of the face, z to the tip
   const latches = g.CHASER_LATCH_DEG.map((deg, i) => {
     const latch = part(`latch${i}`, b => {
       for (const x of [-0.017, 0.017]) b.add('steel', box(0.013, 0.020, 0.052, at(x, 0, 0.022), 0.003));   // a forked hook
@@ -905,22 +902,22 @@ export function buildCrewDragon(g) {
       b.add('darkMetal', new THREE.CylinderGeometry(0.011, 0.011, 0.060, 14).rotateZ(Math.PI / 2));
     });
     const mount = new THREE.Group();
-    mount.applyMatrix4(polarFrame(g.LATCH_RADIUS, deg * RAD, -0.015));
+    mount.applyMatrix4(polarFrame(g.LATCH_RADIUS, deg * RAD, g.LATCH_HEIGHT).multiply(new THREE.Matrix4().makeRotationX(45 * RAD)).multiply(at(0, 0.009, 0)));
     mount.add(latch);
     ring.add(mount);
     return latch;
   });
   const setLatches = (flags) => {
-    for (let i = 0; i < latches.length; i++) latches[i].rotation.x = flags && flags[i] ? 0 : 50 * RAD;
+    for (let i = 0; i < latches.length; i++) latches[i].rotation.x = flags && flags[i] ? 0 : 22 * RAD;
   };
   setLatches([]);
 
   // Six actuators in pairs, from the tunnel floor to the ring
   const actuators = [];
   for (let i = 0; i < 6; i++) {
-    const pair = Math.floor(i / 2) * 120 + 30, s = i % 2 ? 1 : -1;
-    const base = polar(0.57, (pair + s * 48) * RAD, DIM.hatchZ - P[2] + 0.03).applyMatrix4(port);
-    const top = polar(0.55, (pair + s * 9) * RAD, -0.05).applyMatrix4(rest);
+    const pair = Math.floor(i / 2) * 120, s = i % 2 ? 1 : -1;
+    const base = polar(0.575, (pair + s * 48) * RAD, DIM.hatchZ - P[2] + 0.03).applyMatrix4(port);
+    const top = polar(0.595, (pair + s * 9) * RAD, -0.055).applyMatrix4(rest);
     const sleeve = new THREE.Mesh(rod, mats.darkMetal), rodMesh = new THREE.Mesh(rod, mats.metal);
     sleeve.name = `actuator${i}:sleeve`; rodMesh.name = `actuator${i}:rod`;
     body.add(sleeve, rodMesh);
