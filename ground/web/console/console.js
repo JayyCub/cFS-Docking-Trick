@@ -7,6 +7,7 @@ import { SPARK_SAMPLES, samples, changes, clock, nowS, pushSample, setSimTime } 
 import { makeChartView } from './charts.js';
 import { initView3d } from './view3d.js';
 import { initScenario } from './scenario.js';
+import { initThrusters } from './thrusters.js';
 import { setText, summarize, fmtDur, fmtSgn, esc } from './util.js';
 import { DEFS, LIMITS as L, envelopeLimit, coneAllowedLateral, CLOSING_BAR_MAX } from './defs.js';
 
@@ -93,6 +94,7 @@ LAYOUT.forEach(section => {
 });
 initView3d(document.getElementById('tiles'), document.getElementById('v3-toggle'));
 const scenario = initScenario();
+initThrusters();
 
 function ensureApTiles(fdir) {
   if (apRows.row || !fdir.length) return;

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The parts of the console page that need no browser: what a key does with the
 // 3D view focused (ground/viewer/keys.js), the 3D box's saved setting
-// (ground/web/console/view3d.js) and the scenario texts (scenario.js).
+// (ground/web/console/view3d.js), the scenario texts (scenario.js) and the
+// thruster-failure panel (thrusters.js).
 // Needs Node 20+; nothing to install.
 //
 //   node --test tests/viewer/console_ui.test.mjs
@@ -21,6 +22,7 @@ export async function resolve(spec, context, next) {
 const { routeKey } = await import(`${ground}viewer/keys.js`);
 const { parsePrefs } = await import(`${ground}web/console/view3d.js`);
 const { barText, blockedReason, CANNOT_RESTART } = await import(`${ground}web/console/scenario.js`);
+const thr = await import(`${ground}web/console/thrusters.js`);
 
 const key = (k, mods = {}) => ({ key: k, ctrlKey: false, metaKey: false, altKey: false, ...mods });
 
@@ -91,5 +93,100 @@ describe('scenario texts', () => {
     assert.match(blockedReason(data, { name: 'gps' }), /under way/);
     assert.match(blockedReason({ ...data, pending: true }, null), /under way/);
     assert.match(blockedReason(null, null), /not loaded/);
+  });
+});
+
+// Enough of a page for initThrusters(): elements, events, fetch and timers.
+function fakePage(state) {
+  class El {
+    constructor() { Object.assign(this, { children: [], dataset: {}, attrs: {}, on: {}, classes: new Set(), textContent: '' }); }
+    get classList() { return { toggle: (c, v) => (v ? this.classes.add(c) : this.classes.delete(c)) }; }
+    append(...c) { this.children.push(...c); }
+    setAttribute(k, v) { this.attrs[k] = v; }
+    addEventListener(type, fn) { this.on[type] = fn; }
+  }
+  const ids = {}, posts = [], timers = [], saved = {};
+  const stubs = {
+    document: { getElementById: (id) => ids[id] ??= new El(), createElement: () => new El() },
+    fetch: async (url, opts) => {
+      if (opts.method === 'POST') { posts.push([url, opts.body]); return { ok: true, json: async () => ({ status: 'OK' }) }; }
+      return { ok: true, json: async () => structuredClone(state) };
+    },
+    setInterval: (fn) => { timers.push(fn); },
+    setTimeout: (fn) => { fn(); },
+  };
+  for (const k in stubs) { saved[k] = globalThis[k]; globalThis[k] = stubs[k]; }
+  const settle = () => new Promise((r) => setImmediate(r));
+  const row = (name) => ids['thr-groups'].children.flatMap((g) => g.children).find((r) => r.children[0]?.textContent === name);
+  return { ids, posts, settle, row, poll: async () => { timers[0](); await settle(); }, restore: () => Object.assign(globalThis, saved) };
+}
+
+// Verifies: GND-008 (thruster panel: locked at first, sends, shows what the simulation reports)
+describe('the thruster-failure panel', () => {
+  const sim = (health = {}, enabled = {}) => ({
+    connected: true,
+    rcs_health: Array.from({ length: 16 }, (_, i) => health[i] ?? 1),
+    rcs_enabled: Array.from({ length: 16 }, (_, i) => enabled[i] ?? (i < 4 ? 0 : 1)),
+  });
+  it('covers every thruster once', () => {
+    assert.deepEqual(thr.GROUPS.flatMap(g => g.ids).sort((a, b) => a - b), [...Array(16).keys()]);
+  });
+  it('sums up what is degraded', () => {
+    assert.equal(thr.degradedText(sim()), '');
+    assert.equal(thr.degradedText(sim({ 4: 0 })), '1 thruster degraded: T04 dead');
+    assert.equal(thr.degradedText(sim({ 4: 0, 9: 0.7 }, { 12: 0 })),
+      '3 thrusters degraded: T04 dead, T09 70 %, T12 failed by scenario');
+    assert.equal(thr.degradedText({ connected: false }), '');
+  });
+  it('says why nothing can be set', () => {
+    assert.equal(thr.unavailable(sim()), '');
+    assert.match(thr.unavailable(null), /not connected/);
+    assert.match(thr.unavailable({ ...sim({ 4: 0 }), connected: false }), /not connected/);
+    assert.match(thr.unavailable({ connected: true, rcs_health: Array(16).fill(null) }), /Rebuild/);
+  });
+  it('starts locked, sends one thruster at a time, and shows the reported value', async () => {
+    const state = sim({ 9: 0.7 }), page = fakePage(state);
+    try {
+      thr.initThrusters();
+      await page.settle();
+      const [, slider, text, kill] = page.row('T04').children;
+      assert.ok(slider.disabled && kill.disabled && page.ids['thr-restore'].disabled);
+      assert.match(page.ids['thr-note'].textContent, /^Locked/);
+      assert.equal(page.row('T09').children[2].textContent, '70 %, weak');
+      assert.equal(page.row('T00').children.length, 2);            // no slider, no button
+
+      page.ids['thr-lock'].on.click();
+      assert.ok(!slider.disabled && !kill.disabled);
+      assert.match(page.ids['thr-note'].textContent, /ARMED/);
+
+      slider.value = '40';
+      slider.on.input();
+      await page.poll();
+      assert.equal(slider.value, '40');                            // a report does not pull it back
+      assert.deepEqual(page.posts, []);                            // sent on release only
+      slider.on.change();
+      await page.settle();
+      assert.deepEqual(page.posts, [['/viewer/thrusters', '{"thruster":4,"percent":40}']]);
+      assert.equal(text.textContent, '100 %, healthy');            // the simulation did not take it
+      kill.on.click();
+      state.rcs_health[4] = 0;
+      await page.settle();
+      assert.equal(page.posts[1][1], '{"thruster":4,"percent":0}');
+      assert.equal(text.textContent, '0 %, dead');
+
+      page.ids['thr-lock'].on.click();                             // locking undoes nothing
+      assert.equal(page.posts.length, 2);
+      assert.equal(page.ids['thr-degraded'].textContent, '2 thrusters degraded: T04 dead, T09 70 %');
+      page.ids['thr-lock'].on.click();
+      page.ids['thr-restore'].on.click();
+      assert.equal(page.posts[2][1], '{"restore":true}');
+
+      state.connected = false;
+      await page.poll();
+      assert.ok(slider.disabled && page.ids['thr-restore'].disabled);
+      assert.match(page.ids['thr-note'].textContent, /not connected/);
+    } finally {
+      page.restore();
+    }
   });
 });

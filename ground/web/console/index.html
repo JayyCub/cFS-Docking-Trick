@@ -55,10 +55,21 @@
     <main id="tiles">
       <div class="flight-bar">
         <span id="scn-now">Scenario: loading</span>
+        <span id="thr-degraded" role="status"></span>
         <button id="scn-open" type="button">Scenarios</button>
+        <button id="thr-open" type="button" aria-expanded="false" aria-controls="thr-panel">Thruster failures</button>
         <button id="v3-toggle" type="button" aria-pressed="false">Show 3D view</button>
       </div>
       <p id="restart-note" class="restart-note" role="status" hidden></p>
+      <section id="thr-panel" aria-label="Thruster failures" hidden>
+        <div class="thr-head">
+          <p id="thr-note" role="status"></p>
+          <button id="thr-lock" type="button" class="cmd-btn" aria-pressed="false">Unlock</button>
+          <button id="thr-restore" type="button" class="cmd-btn safe" disabled>Restore all</button>
+        </div>
+        <p id="thr-result" role="alert"></p>
+        <div id="thr-groups"></div>
+      </section>
     </main>
 
     <section class="log">
