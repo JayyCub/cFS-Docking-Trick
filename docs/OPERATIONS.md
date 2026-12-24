@@ -186,6 +186,16 @@ http://localhost:8080 is the one page to fly from. The links at the top of every
 | **Scenarios** | Names the scenario being flown and lists them all, each with its expected ending. **Restart with this scenario**, then **Yes, discard this flight**, replaces the flight. Until the new flight's telemetry arrives the badge reads RESTARTING, the numbers are dimmed and they are the old flight's: wait before commanding. Only a console started by `run.sh` can restart |
 | **3D view** | The viewer as a box among the others: **S M L** sizes it, **▲ ▼** move it between the sections, **Hide** removes it (nothing is rendered while hidden), **Full page** opens `/viewer/`. The browser remembers the choice. It starts hidden on a phone-width screen |
 
+**Thruster failures.** The **Thruster failures** button opens a panel that makes Draco thrusters weak or dead in the running simulation. Flight software is not told: it has to notice from how Dragon moves.
+
+1. Press **Unlock**. The panel is locked on every page load, against accidents only.
+2. Move a thruster's slider (sent when you let go), or press **Kill** for 0 %. T04–T07 push Dragon forward; T08–T15 brake it and turn it. T00–T03 are not used and cannot be set.
+3. **Restore all** returns every thruster to 100 %. After an automatic HOLD, press GO to continue.
+
+Each row shows what the simulation reports, not what was asked for. Locking or closing the panel, or leaving the page, changes nothing in flight: degraded thrusters stay listed beside the button until they are restored or a new flight starts. A thruster turned off by a scenario reads "failed by scenario", and **Restore all** does not bring it back. Never use the panel while a Monte Carlo is running.
+
+Flight software judges only thrust along the docking axis, and acts on it only in APPROACH: three judged cycles in a row with less than half the expected change in speed cause a HOLD. A thruster that is only weak may never be noticed.
+
 **Keys and the 3D view.** The console's shortcuts (`G` GO, `H` HOLD, `A` ABORT, …) work wherever the focus is, including after a click on the 3D view. The same letters fly the vehicle, so in the box the hand controllers have to be taken first:
 
 | Focus | Letter keys | `1`–`5` | Arrows | `Esc` |
@@ -239,7 +249,7 @@ The vehicle poses, ranges, rates, loads, docking mode and GNC phase are the reco
 | Vehicle positions | derived from the recorded CoM position, attitudes and port offset |
 | Ring retraction, capture latches | derived from the recorded docking mode and the mechanism's settings |
 | Sunlight direction | computed for the sim's epoch in the recorded orbit frame (about half a degree) |
-| Thruster plumes | the valve on-times flight software **commanded**, from the flight recorder; none without it |
+| Thruster plumes | the valve on-times flight software **commanded**, from the flight recorder, scaled by the recorded thruster health; none without it |
 | Soft-capture ring deflection, ISS saturation and desaturation flags, hand controllers, the flight-software column | not shown |
 
 The converter reads the geometry, docking settings and epoch from the checkout it runs in, so use the version of the repository that made the recording.
@@ -253,7 +263,8 @@ tools/sim_set.py hw.sensors.imu_fail 1     # IMU stops reporting  -> NAV lost ->
 tools/sim_set.py hw.sensors.rps_fail 1     # LIDAR blind          -> NAV dead-reckons, then relative GPS
 tools/sim_set.py hw.sensors.st_fail 1      # star trackers off    -> attitude on the gyro alone
 tools/sim_set.py hw.sensors.iss_link_fail 1  # no ISS broadcast   -> LVLH lost after 30 s
-tools/sim_set.py hw.rcs.enabled[5] 0       # Draco T05 fails closed (flight software doesn't know)
+tools/sim_set.py "hw.rcs.health[5]" 0.7    # Draco T05 at 70 % (0 = dead, 1 = healthy), as the console's panel does
+tools/sim_set.py "hw.rcs.enabled[5]" 0     # Draco T05 fails closed (flight software doesn't know)
 tools/sim_set.py docking.mech.mode         # read a value
 ```
 
