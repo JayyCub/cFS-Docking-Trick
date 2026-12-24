@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""viewer_bridge: hand-controller payload checks and the stick watchdog,
+"""viewer_bridge: hand-controller and thruster-failure requests and the stick watchdog,
 against a socket pair standing in for the Trick variable server."""
 
 import io
@@ -32,8 +32,7 @@ class FakeHandler:
         pass
 
 
-# Verifies: GND-007 (hand-controller relay)
-class HandControllers(unittest.TestCase):
+class WithSim(unittest.TestCase):
     def setUp(self):
         self.sim, ours = socket.socketpair()
         self.sim.settimeout(1.0)
@@ -48,6 +47,9 @@ class HandControllers(unittest.TestCase):
     def sim_reads(self):
         return self.sim.recv(65536).decode()
 
+
+# Verifies: GND-007 (hand-controller relay)
+class HandControllers(WithSim):
     def post(self, body):
         h = FakeHandler("/viewer/hc")
         self.assertTrue(vb.handle_post(h, body))
@@ -96,6 +98,63 @@ class HandControllers(unittest.TestCase):
         self.assertIn(b"sim not connected", h.wfile.getvalue())
         self.assertFalse(vb._hc_deflected)
         vb._sock = socket.socket()    # for tearDown
+
+
+# Verifies: GND-008 (thruster failures: what is relayed and what is refused)
+class ThrusterFailures(WithSim):
+    def post(self, body):
+        h = FakeHandler("/viewer/thrusters")
+        self.assertTrue(vb.handle_post(h, body))
+        return h
+
+    def assert_sim_got_nothing(self):
+        self.sim.settimeout(0.05)
+        with self.assertRaises(socket.timeout):
+            self.sim.recv(1)
+
+    def test_sets_one_thruster(self):
+        for body, want in ((b'{"thruster": 4, "percent": 70}', "[4]\", 0.7000)"),
+                           (b'{"thruster": 15, "percent": 0}', "[15]\", 0.0000)"),
+                           (b'{"thruster": 9, "percent": 12.5}', "[9]\", 0.1250)")):
+            with self.subTest(body):
+                h = self.post(body)
+                self.assertEqual((h.code, h.wfile.getvalue()), (200, b'{"status": "OK"}'))
+                self.assertEqual(self.sim_reads(), 'trick.var_set("hw.rcs.health' + want + "\n")
+
+    def test_restore_sets_every_settable_thruster_and_only_health(self):
+        self.assertEqual(self.post(b'{"restore": true}').code, 200)
+        self.assertEqual(self.sim_reads().splitlines(),
+                         ['trick.var_set("hw.rcs.health[%d]", 1.0000)' % i for i in range(4, 16)])
+
+    def test_bad_requests_are_400_and_set_nothing(self):
+        bad = [b'{"thruster": %s, "percent": 50}' % t
+               for t in (b"0", b"3", b"16", b"-1", b"4.0", b"true", b'"4"', b"null", b"[4]", b"NaN")]
+        bad += [b'{"thruster": 4, "percent": %s}' % p
+                for p in (b"-1", b"101", b"NaN", b"Infinity", b"-Infinity", b"true", b'"50"', b"null", b"1e999", b"[0]")]
+        bad += [b"", b"nope", b"[]", b"4", b"{}", b'{"thruster": 4}', b'{"percent": 4}', b'{"restore": false}',
+                b'{"restore": 1}', b'{"restore": true, "thruster": 4}',
+                b'{"thruster": 4, "percent": 0, "var": "hw.rcs.thrust_N"}']
+        for body in bad:
+            with self.subTest(body):
+                self.assertEqual(self.post(body).code, 400)
+        self.assert_sim_got_nothing()
+
+    def test_a_failure_is_not_undone_by_the_stick_watchdog(self):
+        self.post(b'{"thruster": 4, "percent": 0}')
+        self.sim_reads()
+        self.assertFalse(vb.hc_check(time.monotonic() + 100))
+        self.assert_sim_got_nothing()
+
+    def test_no_sim(self):
+        vb._sock.close()
+        vb._sock = None
+        self.assertIn(b"sim not connected", self.post(b'{"thruster": 4, "percent": 0}').wfile.getvalue())
+        vb._sock = socket.socket()    # for tearDown
+
+    def test_the_stream_reports_health_and_enable(self):
+        snap = vb.snapshot_from_vars({"hw.rcs.health[4]": 0.7, "hw.rcs.enabled[5]": 0})
+        self.assertEqual((snap["rcs_health"][4], snap["rcs_enabled"][5]), (0.7, 0.0))
+        self.assertIsNone(snap["rcs_health"][6])
 
 
 class ViewerPaths(unittest.TestCase):

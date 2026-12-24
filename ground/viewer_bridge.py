@@ -2,7 +2,8 @@
 """
 Viewer side of the ground console: connects to the Trick simulation's
 variable server and streams the truth state the 3D viewer draws, serves the
-viewer's static files, and passes the crew hand controllers back to the sim.
+viewer's static files, and passes the crew hand controllers and the operator's
+injected thruster failures back to the sim.
 
 Truth only goes to the viewer. Flight software never sees any of this; it
 gets sensor readings over SimLink. The viewer shows both, side by side.
@@ -35,6 +36,9 @@ CYCLE_S = 0.05
 # for this long is centred, so a closed tab or lost release can't leave
 # the crew stick held over in the sim.
 HC_TIMEOUT_S = 2.5
+# Thrusters whose health may be set: T00-T03 are disabled in the sim and in
+# flight software.
+SETTABLE_THRUSTERS = range(4, 16)
 
 # name in the JSON -> Trick variable (arrays expanded below)
 _SCALARS = {
@@ -76,6 +80,8 @@ _ARRAYS = {
     "ring_tilt": ("docking.mech.ring_tilt", 3),
     "latched": ("docking.mech.latched", 3),
     "rcs": ("hw.rcs.level", 16),
+    "rcs_health": ("hw.rcs.health", 16),
+    "rcs_enabled": ("hw.rcs.enabled", 16),
     "cmg_h": ("hw.iss_acs.cmg_momentum", 3),
     "iss_att_err": ("hw.iss_acs.att_err", 3),
     "thc": ("hw.simlink.thc", 3),
@@ -241,6 +247,15 @@ def hc_check(now):
     return True
 
 
+def _set_health(health):
+    """{thruster: 0..1} to the sim. Unlike the sticks these have no timeout:
+    a failure stays until it is changed or the flight ends."""
+    ok = True
+    for i, value in health.items():
+        ok &= _send('trick.var_set("hw.rcs.health[%d]", %.4f)' % (i, value))
+    return ok
+
+
 def _hc_watchdog():
     while True:
         time.sleep(0.5)
@@ -322,6 +337,14 @@ def handle_get(h):
 
 def handle_post(h, body):
     global _hc_deflected, _hc_last
+    if h.path == "/viewer/thrusters":
+        try:
+            health = parse_thrusters(body)
+        except ValueError as e:
+            _json(h, {"status": "ERROR: bad thruster request (%s)" % e}, 400)
+            return True
+        _json(h, {"status": "OK" if _set_health(health) else "ERROR: sim not connected"})
+        return True
     if h.path != "/viewer/hc":
         return False
     try:
@@ -336,6 +359,28 @@ def handle_post(h, body):
             _hc_last = time.monotonic()
     _json(h, {"status": "OK" if ok else "ERROR: sim not connected"})
     return True
+
+
+def parse_thrusters(body):
+    """{"thruster": 4..15, "percent": 0..100} or {"restore": true} -> {thruster:
+    health 0..1}. Raises ValueError for anything else; nothing is clamped."""
+    try:
+        req = json.loads(body)
+    except ValueError:
+        raise ValueError("not JSON")
+    if not isinstance(req, dict):
+        raise ValueError("not an object")
+    if set(req) == {"restore"} and req["restore"] is True:
+        return {i: 1.0 for i in SETTABLE_THRUSTERS}
+    if set(req) != {"thruster", "percent"}:
+        raise ValueError("give thruster and percent, or restore: true")
+    i, percent = req["thruster"], req["percent"]
+    if type(i) is not int or i not in SETTABLE_THRUSTERS:       # bool is an int subclass
+        raise ValueError("thruster must be a whole number from %d to %d"
+                         % (SETTABLE_THRUSTERS[0], SETTABLE_THRUSTERS[-1]))
+    if type(percent) not in (int, float) or not 0 <= percent <= 100:    # NaN fails the comparison
+        raise ValueError("percent must be a number from 0 to 100")
+    return {i: percent / 100.0}
 
 
 def parse_hc(body):
