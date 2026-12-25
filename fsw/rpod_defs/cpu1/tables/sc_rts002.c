@@ -7,6 +7,7 @@
 **   AP 0  sim link silent >= 2 s, neither docked nor already aborted
 **   AP 2  NAV relative solution unusable on approach for 10 cycles
 **   AP 5  outside the approach cone inside 20 m for 5 cycles
+**   AP 7  attitude error above 12 deg, after settling, for 5 cycles
 ** ABORT latches GNC and, unless it is already stopped or captured, flies the
 ** collision-avoidance manoeuvre; after that all thrust stays inhibited, so
 ** guidance never resumes on its own (for example when a free-running

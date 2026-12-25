@@ -154,6 +154,10 @@ GNC_ParamTbl_t GNC_ParamTbl =
     .ProfileGuideFrac     = 0.9f,
     .CorridorCheckRange_m = 20.0f,
 
+    /* Twice what healthy flights reach once settled (5.8 deg; VV_REPORT F-9);
+       flights that coped with a failed thruster stayed under 7 deg. */
+    .AttLossThreshold_deg = 12.0f,
+
     /* Collision-avoidance manoeuvre. 0.1 m/s posigrade from +V-bar rises ~180 m
        and drifts behind the station: passively safe for an orbit. */
     .CamDeltaV_ms         = 0.10f,

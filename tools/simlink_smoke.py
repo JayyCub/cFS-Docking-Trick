@@ -46,6 +46,9 @@ Command authority:
  14. HOLD after the abort, drifting in        -> HOLD recorded, valves closed (only GO
                                                 clears the abort latch); GO -> pulses
 
+ 15. re-arm, GO, reach APPROACH, then a
+     3 deg/s roll the thrusters don't stop    -> attitude lost -> LC AP 7 -> RTS 2 ABORT
+
 Usage (cFS running, SIM_IO DestHost resolving to this machine, CI_LAB on --ci-port):
     python3 tools/simlink_smoke.py [--host 127.0.0.1]
 
@@ -175,7 +178,8 @@ class Truth:
     """Chaser held at the docking attitude (body = docking frame D). pos = chaser
     docking port minus target port, D axes (z < 0 while short of the port).
     Velocity changes through the thruster commands (thrust(), unless responds is
-    False) and set_vel(); the IMU reports the sum as that cycle's Δv."""
+    False) and set_vel(); roll_rate turns it about the docking axis, untouched by
+    thrusters (use it with responds False, as thrust() assumes no rotation); the IMU reports the sum as that cycle's Δv."""
 
     def __init__(self, gap=40.0, lat=(0.0, 0.0)):
         self.pos = [lat[0], lat[1], -gap]
@@ -184,6 +188,12 @@ class Truth:
         self.dv_cmd = [0.0, 0.0, 0.0]
         self.imu_ok = True
         self.responds = True
+        self.roll = 0.0                         # rad about the docking axis (body from D)
+        self.roll_rate = 0.0                    # rad/s
+
+    def to_body(self, v):
+        c, s = math.cos(self.roll), math.sin(self.roll)
+        return [c * v[0] + s * v[1], c * v[1] - s * v[0], v[2]]
 
     def thrust(self, on_times):
         """Valve on-times for the coming cycle -> Δv (body = D, no rotation)."""
@@ -208,7 +218,7 @@ class Truth:
         return [TARGET_PORT_T[i] + p[i] for i in range(3)]
 
     def step(self):
-        """Advance one cycle; return the non-gravitational Δv (body = D)."""
+        """Advance one cycle; return the non-gravitational Δv (body)."""
         new = self.pending or list(self.vel)
         self.pending = None
         new = [new[i] + self.dv_cmd[i] for i in range(3)]
@@ -228,11 +238,12 @@ class Truth:
                 new[i] += a[i] * h
                 self.pos[i] += v[i] * h
         self.vel = new
-        return dv
+        self.roll += self.roll_rate * CYCLE_DT
+        return self.to_body(dv)
 
     def lidar(self):
-        """Range / az / el from the chaser port to the target port; sensor axes = body = D."""
-        p = [-x for x in self.pos]
+        """Range / az / el from the chaser port to the target port; sensor axes = body."""
+        p = self.to_body([-x for x in self.pos])
         rng = math.sqrt(sum(x * x for x in p))
         return rng, math.atan2(p[0], p[2]), math.asin(p[1] / rng)
 
@@ -243,9 +254,12 @@ def sim_state_frame(seq, sim_time, truth, thc=(0, 0, 0), rhc=(0, 0, 0)):
     rng, az, el = truth.lidar()
     r_iss, v_iss, (lx, ly, lz) = iss_state(sim_time)
     q_I_L = quat_from_cols(lx, ly, lz)
-    q_I_B = quat_mul(q_I_L, Q_L_D)               # star tracker: docking attitude, inertial
+    q_D_B = (0.0, 0.0, math.sin(truth.roll / 2), math.cos(truth.roll / 2))
+    q_I_B = quat_mul(quat_mul(q_I_L, Q_L_D), q_D_B)     # star tracker: attitude, inertial
     # gyro: the LVLH rate (orbit rate about the -orbit normal), seen in D
-    w_B = mat_t_vec(D2L, (0.0, -MEAN_MOTION, 0.0))
+    w_B = truth.to_body(mat_t_vec(D2L, (0.0, -MEAN_MOTION, 0.0)))
+    w_B[2] += truth.roll_rate
+    q_S_TP = quat_mul((0.0, 0.0, -q_D_B[2], q_D_B[3]), Q_S_TP)
     # chaser GPS: ISS state plus the relative offset (velocity: LVLH-frame drift ignored)
     r_L = truth.cm_lvlh()
     cols = (lx, ly, lz)
@@ -260,7 +274,7 @@ def sim_state_frame(seq, sim_time, truth, thc=(0, 0, 0), rhc=(0, 0, 0)):
         *dv,                                   # IMU Δv over the cycle
         *q_I_B,                                # star tracker q_I_B
         rng, az, el,                           # LIDAR
-        *Q_S_TP,                               # LIDAR pose (used only when flagged)
+        *q_S_TP,                               # LIDAR pose (used only when flagged)
         0,                                     # mechanism: not captured
         *thc, *rhc,
         sim_time, *gps_p, *v_iss,              # GPS
@@ -602,6 +616,27 @@ def main():
     L.tx.sendto(ccsds_cmd(GNC_CMD_MID, GNC_ABORT), (a.host, a.ci_port))
     wait_phase(L, 6, 10, pace=0.2)
     wait_phase(L, 0, 40)
+
+    # Verifies: FSW-FDP-011, FSW-GNC-016 (smoke step 15: attitude lost -> LC AP7 -> ABORT)
+    # 15. A roll the thrusters don't stop -> LC AP 7 -> RTS 2 ABORT. The chaser stays on
+    #     the docking axis, so no other ABORT can be what fires.
+    L.rearm_fdir()
+    L.truth.set_vel(0.0, 0.0, 0.0)
+    L.truth.pos = [0.0, 0.0, -15.0]
+    L.ground(GNC_NAV_RESET, mid=NAV_CMD_MID)
+    L.paced(15)
+    L.ground(GNC_GO)
+    c = approach(L)
+    if c:
+        L.truth.responds = False
+        L.truth.roll_rate = math.radians(3.0)
+        c = wait_phase(L, 6, 50, pace=0.2)
+        if c:
+            show("15 rolling at 3 deg/s (LC AP7)", c)
+        if not c or c["phase"] != 6:
+            L.fail("expected FDIR ABORT (DEPART) after losing attitude control")
+        elif not 12.0 < math.degrees(L.truth.roll) < 40.0:
+            L.fail(f"ABORT at {math.degrees(L.truth.roll):.0f} deg of roll, expected soon after 12")
 
     if L.rtts:
         r = sorted(L.rtts)

@@ -521,7 +521,8 @@ on turning thrust that is commanded but not delivered.
 
 ### F-9 Loss of attitude control is not detected
 
-**Status:** open, high.
+**Status:** detection fixed on 24 December 2026; GO while turning still open,
+medium.
 
 `tools/thruster_failures.py` flew 36 valid flights with failed thrusters on
 24 December 2026. In 16 of them Dragon lost attitude control and turned through
@@ -542,6 +543,30 @@ got away. Most failures were flown once or twice, so the times are examples.
 Two further flights were discarded: `auto_go.py` had sent GO after an automatic
 stop. In one of them Dragon, already tumbling after its abort, then hit the ISS.
 Flight software accepts GO in that state.
+
+**Fix.** An attitude error above 12° for 5 cycles, once the attitude has settled
+after GO, starts the ABORT retreat (FSW-GNC-016, FSW-FDP-011). Of 379 recorded
+flights with no failure set from the console panel, 377 stayed within 5.8° once
+settled. The other two are failure scenarios flown on 23 December, on an earlier
+build: `thruster_out` (14.6°) and `imu_failure` (137°). The nine failures above, flown again once each:
+
+| | Before | After |
+|---|---|---|
+| Never aborted | 7 of 16 flights | 0 of 9 |
+| Closest to the ISS hull | 0.97 m | 19.5 m |
+| Most propellant used | 354 kg | 22 kg |
+
+`thruster_failures.py` still calls these flights UNSAFE, because control is lost
+before the retreat. Those flights ran at about 25 times real time, which
+exaggerates the delay: SC, which starts the ABORT, wakes at 1 Hz of wall-clock
+time. Flown once in real time with T04 and T05 dead, the retreat began 1.0 s
+after the error passed 12°, at 16°. The Monte Carlo on seeds 1-20 matches the
+baseline and the check never fired in it.
+
+**Still open.** The check arms only after the attitude settles, so a GO sent
+while Dragon is turning may not be protected by it. GNC should refuse that GO.
+All these failures were set at the 20 m hold; the new ABORT has not been flown
+with them closer in.
 
 ### F-10 Weak and single failed thrusters go unnoticed
 

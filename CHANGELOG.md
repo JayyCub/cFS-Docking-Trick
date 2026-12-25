@@ -7,6 +7,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 ### Flight software
 
 - **NAV estimates the error of the station's broadcast attitude.** NAV took the attitude the ISS sends as exact, so its slow drift went straight into Dragon's relative attitude and sideways position: in one flight of 200 (seed 116) the attitude error reached 0.113° against the 0.1° requirement. The attitude filter now tells the broadcast's error from Dragon's own, using the LIDAR pose and the star tracker, and corrects for it by up to 0.15° (new table fields `IssAttErrSigma_rad`, `IssAttErrTau_s`, `IssAttErrMax_rad`; new event NAV 18 at the limit). Seed 116 now peaks at 0.082°, and the typical error over 20 flights falls from 0.037° to 0.020°. The Monte Carlo matches the baseline, which is unchanged.
+- **Automatic ABORT when attitude control is lost.** An attitude error above 12° for 5 cycles, once Dragon has settled after GO, now starts the ABORT retreat (new LC actionpoint 7, table field `AttLossThreshold_deg`, STATE field `AttLossStreak` in place of a spare; the console shows both). With the wrong two thrusters dead Dragon used to turn over and keep firing.
 
 ### Verification
 

@@ -213,7 +213,7 @@ class DemoVehicle:
             aps[4] = (1, 1)
         elif stage == 4:
             aps[4] = (2, 0)
-        self.send(db.LC_HK, lc_state=1, ap_results=db.lc_ap_results(aps), wps_in_use=10,
+        self.send(db.LC_HK, lc_state=1, ap_results=db.lc_ap_results(aps), wps_in_use=11,
                   active_aps=len(db.FDIR_APS) - len(db.FDIR_MONITOR_APS))
 
         self.send(db.SIM_IO_HK, rx_good=self.cycle, rx_bad_crc=1 if stage >= 3 else 0,

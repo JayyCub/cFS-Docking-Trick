@@ -537,14 +537,15 @@ static void Test_Cycle_PublishesActReqStateAndLcSampleOnceEach(void)
     }
     UtAssert_UINT32_EQ(GNC_T_ActCount, 5);
     UtAssert_UINT32_EQ(GNC_T_StateCount, 5);
-    UtAssert_UINT32_EQ(GNC_T_LcCount, 5);
-    UtAssert_UINT32_EQ(GNC_T_TxTotal, 15);
+    UtAssert_UINT32_EQ(GNC_T_LcCount, 10);
+    UtAssert_UINT32_EQ(GNC_T_TxTotal, 20);
     UtAssert_UINT32_EQ(GNC_T_OtherTxCount, 0);
-    for (i = 0; i < 15; i += 3)
+    for (i = 0; i < 20; i += 4)
     {
         UtAssert_UINT32_EQ(GNC_T_TxOrder[i], 1);
         UtAssert_UINT32_EQ(GNC_T_TxOrder[i + 1], 2);
         UtAssert_UINT32_EQ(GNC_T_TxOrder[i + 2], 4);
+        UtAssert_UINT32_EQ(GNC_T_TxOrder[i + 3], 4);
     }
 }
 
