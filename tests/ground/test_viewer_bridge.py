@@ -3,7 +3,9 @@
 against a socket pair standing in for the Trick variable server."""
 
 import io
+import json
 import os
+import re
 import socket
 import sys
 import time
@@ -155,6 +157,36 @@ class ThrusterFailures(WithSim):
         snap = vb.snapshot_from_vars({"hw.rcs.health[4]": 0.7, "hw.rcs.enabled[5]": 0})
         self.assertEqual((snap["rcs_health"][4], snap["rcs_enabled"][5]), (0.7, 0.0))
         self.assertIsNone(snap["rcs_health"][6])
+
+
+# Verifies: GND-009 (the score's data and limits: what the bridge streams and serves)
+class ManualScore(unittest.TestCase):
+    def test_the_stream_reports_the_contact_conditions(self):
+        snap = vb.snapshot_from_vars({"docking.mech.first_contact_t": 812.5, "docking.mech.contact_speed_mps": 0.08,
+                                      "docking.mech.contact_lateral_m": 0.02, "docking.mech.contact_angle_rad": 0.01,
+                                      "docking.mech.soft_capture_t": -1, "docking.mech.hard_mate_t": -1,
+                                      "hw.truth.cp_vel_tp[0]": 0.01, "hw.truth.att_err[2]": 0.02})
+        self.assertEqual([snap[k] for k in ("contact_t", "contact_speed", "contact_lateral", "contact_angle",
+                                            "soft_capture_t", "hard_mate_t")], [812.5, 0.08, 0.02, 0.01, -1, -1])
+        self.assertEqual((snap["cp_vel"], snap["att_vec"]), ([0.01, None, None], [None, None, 0.02]))
+
+    def test_a_recording_without_them_gives_none(self):
+        snap = vb.snapshot_from_vars({})
+        self.assertIsNone(snap["contact_t"])
+        self.assertEqual(snap["att_vec"], [None] * 3)
+
+    def test_limits_are_mc_verifys(self):
+        sys.path.insert(0, str(GROUND.parent / "tools"))
+        import mc_verify
+        h = FakeHandler("/viewer/limits.json")
+        self.assertTrue(vb.handle_get(h))
+        self.assertEqual(h.code, 200)
+        want = {f: {"low": lo, "high": hi, "unit": u} for _, _, f, lo, hi, u in mc_verify.LIMITS
+                if f.startswith("contact_")}
+        self.assertEqual(json.loads(h.wfile.getvalue()), want)
+        # the page judges exactly these, by the same names
+        score = (GROUND / "viewer" / "score.js").read_text()
+        self.assertEqual(set(re.findall(r"field: '(contact_\w+)'", score)), set(want))
 
 
 class ViewerPaths(unittest.TestCase):

@@ -238,6 +238,28 @@ The flight keys are the **crew hand controllers**. They don't fire thrusters dir
 
 The left HUD panel is simulation truth; the right is flight software's belief (from telemetry; the console's box leaves it out, and its **truth** button shows or hides the left one). The top bar shows sim time, GNC phase, mechanism state, lock-step round-trip time, and whether the station is in sunlight or eclipse.
 
+#### Manual docking score
+
+A flight the crew is flying at first contact is scored, on the ground only: the score and the sim's truth never go to flight software.
+
+While the GNC is in MANUAL and nothing has touched, a strip under the top bar (above the camera buttons on a narrow full page) shows closing rate, lateral offset, tilt (pitch/yaw) and roll against the limits at contact, each with `✓ OK`, `▲ HIGH`, `▼ LOW` or `▼ SLOW`. At first contact the scorecard opens. **close** or `Esc` closes it, and **score** in the top bar brings it back. A new flight clears it.
+
+| At first contact | Limit | Points | Taken from |
+|---|---|---|---|
+| closing rate | 0.05–0.10 m/s | 30 | latched by the sim |
+| lateral offset | 0.10 m | 25 | latched by the sim |
+| lateral rate | 0.04 m/s | 15 | last streamed frame before contact |
+| pitch/yaw angle | 4° | 10 | last frame |
+| roll angle | 4° | 5 | last frame |
+| pitch/yaw rate | 0.20°/s | 10 | last frame |
+| roll rate | 0.20°/s | 5 | last frame |
+
+The limits are `tools/mc_verify.py`'s. A criterion earns all its points at the ideal (zero, or 0.075 m/s for the closing rate), falling evenly to half at the limit, and none outside it. The score is the points earned as a share of 100. Outside any limit the flight is a **FAIL** (grade F), whatever the score; otherwise A from 90, B from 80, C from 70, else D. If the last frame is missing or more than 0.5 sim s old, its criteria are shown as not judged and the score is over the rest.
+
+Flying time and propellant since the takeover are shown but not scored, since they depend on where the crew took over. GO hands the vehicle back and restarts them. They read "not known" if the page was opened after the takeover.
+
+There is no score if the autopilot flew the contact, if the page was opened after contact, or in a replay. The five best passes with every criterion judged are kept in the browser (`localStorage`).
+
 ### Replaying a run as a web page
 
 `tools/make_replay.py` turns a truth recording into a static page that plays the docking in the 3D view, with no sim, console or other server code behind it:

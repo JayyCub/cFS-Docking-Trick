@@ -190,6 +190,7 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 | GND-006 | The ground shall decode the flight recorder files into per-packet CSV files and an event log. | Design | T |
 | GND-007 | The viewer shall pass the operator's hand-controller deflections to the simulation, and centre a deflection that stops being refreshed. | Design | T |
 | GND-008 | The console shall set the health of one thruster (T04 to T15, 0 to 100 %) or restore all of them in the running simulation at the operator's request, refuse any other value, and show the health the simulation reports. | Design: failure injection | T |
+| GND-009 | When a flight the crew is flying by hand reaches first contact, the viewer shall score the contact against the initial contact limits, mark it failed if any is exceeded, name what it could not judge, and give no score for a contact the autopilot flew. | Design: crew training | T |
 
 ## Simulation: the world model (SIM)
 

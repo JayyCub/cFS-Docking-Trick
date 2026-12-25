@@ -693,8 +693,9 @@ A three.js page with no build step and no physics: it draws what the simulation 
 | Cameras | chase, Dragon's docking camera, ISS port camera, wide, free orbit (keys 1–5) |
 | Sticks | WASD/RF translate, arrows + Q/E rotate: sent to the sim, which passes them to cFS in `SIM_STATE` |
 | Debug (`G`) | The contact geometry the sim actually uses (petals, rims, hull capsules) |
+| Manual docking score | A live aid while the crew flies and a scorecard at first contact (`score.js` judges, `score_panel.js` draws; [OPERATIONS.md](OPERATIONS.md#manual-docking-score)). It uses the contact conditions the mechanism latches and the last frame before them, and the limits of `tools/mc_verify.py`, served as `/viewer/limits.json`. Nothing goes back to the sim or flight software. Live view only |
 
-The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry, and `tests/viewer/scene.test.mjs` checks the Earth's noise and ground track, the plumes, the thruster marks and the ISS material names.
+The vehicle geometry it draws comes from the sim's own `geometry.py` (`/viewer/geometry.json`), so the two cannot disagree. The ISS model's alignment is in `ground/viewer/model_align.js`. `tests/viewer/crew_dragon.test.mjs` checks the Dragon model against the sim's geometry, and `tests/viewer/scene.test.mjs` checks the Earth's noise and ground track, the plumes, the thruster marks and the ISS material names; `tests/viewer/score.test.mjs` checks the manual docking score.
 
 ### 11.4 Flight data recorder and file downlink
 DS writes `/cf/fdr_gnc<seq>.dat` (GNC STATE, NAV solution, valve commands, all housekeeping) and `/cf/fdr_evs<seq>.dat` (every event) next to `core-cpu1`. They come to the ground the way a spacecraft's would: `tools/fm.py ls` lists them with FM, and `tools/cfdp_get.py --close-ds --fdr` has DS close them and CF send each one over the telemetry link as a CFDP class 1 transfer; the ground reassembles each file and checks it against the sender's size and modular checksum. `tools/fdr_decode.py` turns them into CSVs (`.gnc_state.csv`, `.nav_solution.csv`, `.thruster_cmd.csv`, `.nav_hk.csv`, …) and an events text file.
@@ -839,7 +840,7 @@ This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_
 
 | Job | Runs |
 |---|---|
-| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), the viewer's Dragon model and scenery tests (`tests/viewer`), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), the verification-matrix check (`tools/trace_matrix.py --check`), shellcheck |
+| `ground` | Python unit tests (`tests/ground`, `tests/tools`, including the flight/ground parity tests), the viewer's Dragon model, scenery, console and docking score tests (`tests/viewer`), byte-compilation, the Markdown link check (`tools/check_docs_links.py`), the verification-matrix check (`tools/trace_matrix.py --check`), shellcheck |
 | `fsw` | The full flight-software build in Ubuntu 22.04, then the SimLink smoke test and the table-integrity check against the real executable |
 | `unit-test` | The flight software built with UT-Assert, and every unit test run: NASA's and the four mission apps' |
 | `static` | cppcheck over the mission apps and tables |
@@ -955,7 +956,7 @@ cFS-Docking-Trick/
 │   ├── web/console/              the console page
 │   ├── web/montecarlo/           the Monte Carlo dashboard page
 │   ├── scenarios.py              lists scenarios and passes the console's restart request to run.sh
-│   ├── viewer/                   three.js viewer: index.html, viewer.js, crew_dragon.js, surface_paint.js, earth.js, plumes.js, iss_materials.js, model_align.js, keys.js, replay.js (the replay page's player), assets/iss.glb
+│   ├── viewer/                   three.js viewer: index.html, viewer.js, crew_dragon.js, surface_paint.js, earth.js, plumes.js, iss_materials.js, model_align.js, keys.js, score.js and score_panel.js (manual docking score), replay.js (the replay page's player), assets/iss.glb
 │   ├── viewer_bridge.py          Trick variable server → viewer; hand controllers, thruster failures → sim
 │   ├── gnc_cmd.py                command uplink
 │   ├── cfs_link.py, cfdp.py      command/telemetry link for tools; CFDP class 1 receiver
