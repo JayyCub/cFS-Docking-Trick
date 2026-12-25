@@ -104,7 +104,8 @@ moment the guide petals first touch.
 | FSW-GNC-013 | GNC shall ask LC to sample its cycle-rate actionpoints once per control cycle. | Design | T |
 | FSW-GNC-014 | GNC shall accept NOOP, RESET_COUNTERS, HOLD, GO and ABORT, shall refuse GO and HOLD during DEPART, and shall reject commands with an invalid function code or length, counting and reporting each. | Design | T |
 | FSW-GNC-015 | GNC shall reject a parameter table with any field non-finite, out of range or out of order. | Design | T |
-| FSW-GNC-016 | In CORRECT, APPROACH and HOLD, GNC shall count, as a consecutive-cycle streak, the cycles with a valid attitude whose error exceeds 12° on any axis, once every axis has been within 6° since guidance last started. | Design: F-9; flights start up to 24° off attitude | T |
+| FSW-GNC-016 | In CORRECT, APPROACH and HOLD, GNC shall count, as a consecutive-cycle streak, the cycles with a valid attitude whose error exceeds 12° on any axis, once every axis has been within 6° since guidance last started, and the cycles, settled or not, with a measured body rate above 2.5°/s on any axis. | Design: F-9; flights start up to 24° off attitude, healthy ones turn at 1.2°/s at most | T |
+| FSW-GNC-017 | GNC shall refuse GO while the measured body rate exceeds 0.3°/s on any axis, leaving its phase and the abort latch as they were. | Design: F-9 | T |
 
 ## Flight software: actuator management, `rcs` (FSW-RCS)
 

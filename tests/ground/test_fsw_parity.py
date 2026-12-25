@@ -358,7 +358,8 @@ class Limits(unittest.TestCase):
         self.assertEqual(c_numbers(t["ProfileMaxClose_ms"])[:n], L["envelope_max_close_ms"])
         for field, key in (("ProfileGuideFrac", "envelope_guide_frac"), ("ConeHalfAngle_deg", "cone_half_angle_deg"),
                            ("MinAllowedLateral_m", "cone_min_lateral_m"), ("CorridorCheckRange_m", "corridor_check_range_m"),
-                           ("AttRevertThreshold_deg", "att_revert_deg"), ("AttLossThreshold_deg", "att_loss_deg"), ("PassiveSafeRange_m", "passive_safe_range_m"),
+                           ("AttRevertThreshold_deg", "att_revert_deg"), ("AttLossThreshold_deg", "att_loss_deg"),
+                           ("AttLossRate_rads", "att_loss_rate_rads"), ("GoMaxRate_rads", "go_max_rate_rads"), ("PassiveSafeRange_m", "passive_safe_range_m"),
                            ("LatEntryThreshold_m", "lat_entry_m")):
             with self.subTest(field):
                 self.assertEqual(c_number(t[field]), L[key])

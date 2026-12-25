@@ -113,7 +113,7 @@ export const LAYOUT = [
       { id: 'corrstreak', label: 'Corridor Streak', unit: 'cycles', limits: [{ v: L.corridor_cycles, sev: 'red' }],
         tip: { d: 'Cycles outside the cone inside the corridor check range. LC responds with ABORT.', src: STATE, th: `Yellow: above 0. Red: ${L.corridor_cycles} or more (LC watchpoint 8).` } },
       { id: 'attstreak', label: 'Attitude Lost Streak', unit: 'cycles', limits: [{ v: L.att_loss_cycles, sev: 'red' }],
-        tip: { d: `Cycles with an attitude error above ${L.att_loss_deg}°, counted once Dragon has settled. LC responds with ABORT.`, src: STATE, th: `Yellow: above 0. Red: ${L.att_loss_cycles} or more (LC watchpoint 10).` } },
+        tip: { d: `Cycles with an attitude error above ${L.att_loss_deg}°, counted once Dragon has settled, or turning faster than ${(L.att_loss_rate_rads * 180 / Math.PI).toFixed(1)}°/s. LC responds with ABORT.`, src: STATE, th: `Yellow: above 0. Red: ${L.att_loss_cycles} or more (LC watchpoint 10).` } },
       { id: 'drift', label: 'Free-Drift Closest', unit: 'm', limits: [{ v: L.passive_safe_range_m, sev: 'yellow' }],
         tip: { d: 'Closest the port would come to the target port in free drift (CW prediction; 0 if NAV is invalid, shown as ---).', src: STATE,
                th: `Green: ${L.passive_safe_range_m} m or more (passively safe). Yellow: under ${L.passive_safe_range_m} m.` } },

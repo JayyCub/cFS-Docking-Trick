@@ -328,7 +328,7 @@ FDIR is LC watchpoints and actionpoints starting SC stored command sequences. GN
 | 4 | GNC STATE `OverspeedStreak ≥ 5` (GNC counts it in APPROACH and HOLD) | 1 | gnc_app | RTS 3: GNC HOLD |
 | 5 | GNC STATE `CorridorStreak ≥ 5` (counted inside 20 m) | 1 | gnc_app | RTS 2: GNC ABORT |
 | 6 | CS HK `TablesCSErrCounter ≥ 1` | 1 | SCH_LAB, 1 Hz | none: PASSIVE by design, the event alerts the ground |
-| 7 | GNC STATE `AttLossStreak ≥ 5` (attitude error above 12°, counted in CORRECT, APPROACH and HOLD once it has been within 6°) | 1 | gnc_app | RTS 2: GNC ABORT |
+| 7 | GNC STATE `AttLossStreak ≥ 5` (attitude error above 12°, counted in CORRECT, APPROACH and HOLD once it has been within 6°, or body rate above 2.5°/s) | 1 | gnc_app | RTS 2: GNC ABORT |
 
 APs 1–5 and 7 are sampled by gnc_app at the end of each cycle (`GNC_APP_LC_CYCLE_AP_FIRST`/`_LAST` and `GNC_APP_LC_ATT_LOSS_AP` in `gnc_app.h`; AP 6 stays with SCH_LAB), so their persistence counts simulation cycles.
 

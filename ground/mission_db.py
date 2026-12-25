@@ -585,6 +585,8 @@ LIMITS = {
     "corridor_check_range_m": 20.0,                         # CorridorCheckRange_m
     "att_revert_deg": 6.0,                                  # AttRevertThreshold_deg
     "att_loss_deg": 12.0,                                   # AttLossThreshold_deg
+    "att_loss_rate_rads": 0.0436,                           # AttLossRate_rads
+    "go_max_rate_rads": 0.0052,                             # GoMaxRate_rads
     "passive_safe_range_m": 10.0,                           # PassiveSafeRange_m
     "lat_entry_m": 0.05,                                    # LatEntryThreshold_m: port
                                                             # offset to reach before APPROACH

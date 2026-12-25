@@ -47,7 +47,9 @@ Command authority:
                                                 clears the abort latch); GO -> pulses
 
  15. re-arm, GO, reach APPROACH, then a
-     3 deg/s roll the thrusters don't stop    -> attitude lost -> LC AP 7 -> RTS 2 ABORT
+     2 deg/s roll the thrusters don't stop    -> attitude lost -> LC AP 7 -> RTS 2 ABORT
+ 16. GO while still rolling                   -> refused; once the roll stops, accepted;
+     rolling again at 3 deg/s, not settled    -> LC AP 7 -> ABORT on the turn rate alone
 
 Usage (cFS running, SIM_IO DestHost resolving to this machine, CI_LAB on --ci-port):
     python3 tools/simlink_smoke.py [--host 127.0.0.1]
@@ -629,15 +631,37 @@ def main():
     c = approach(L)
     if c:
         L.truth.responds = False
-        L.truth.roll_rate = math.radians(3.0)
-        c = wait_phase(L, 6, 50, pace=0.2)
+        L.truth.roll_rate = math.radians(2.0)
+        c = wait_phase(L, 6, 60, pace=0.2)
         if c:
-            show("15 rolling at 3 deg/s (LC AP7)", c)
+            show("15 rolling at 2 deg/s (LC AP7)", c)
         if not c or c["phase"] != 6:
             L.fail("expected FDIR ABORT (DEPART) after losing attitude control")
         elif not 12.0 < math.degrees(L.truth.roll) < 40.0:
             L.fail(f"ABORT at {math.degrees(L.truth.roll):.0f} deg of roll, expected soon after 12")
 
+        # Verifies: FSW-GNC-017 (smoke step 16: GO refused while rolling, accepted once the roll stops)
+        # 16. The retreat ends (dead thrusters: at its cycle limit), still rolling
+        wait_phase(L, 0, 400)
+        c = L.ground(GNC_GO)
+        if c:
+            show("16a GO while rolling", c)
+        if not c or c["phase"] != 0 or fired(c):
+            L.fail("expected GO refused while turning at 2 deg/s")
+        L.rearm_fdir()
+        L.truth.roll_rate = 0.0
+        L.paced(3)
+        c = L.ground(GNC_GO)
+        if c:
+            show("16b GO, roll stopped", c)
+        if not c or c["phase"] != 1:
+            L.fail("expected GO accepted once the roll stopped")
+        L.truth.roll_rate = math.radians(3.0)
+        c = wait_phase(L, 6, 30, pace=0.2)
+        if c:
+            show("16c rolling at 3 deg/s, not settled", c)
+        if not c or c["phase"] != 6:
+            L.fail("expected ABORT on the turn rate before the attitude settled")
     if L.rtts:
         r = sorted(L.rtts)
         print(f"round trip ms: median {r[len(r) // 2]:.2f}, max {r[-1]:.2f} over {len(r)} cycles")
