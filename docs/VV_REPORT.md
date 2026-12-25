@@ -637,6 +637,25 @@ that, 32 s is the design; the rest is probably SC's 1 Hz wake-up at some 25 time
 real time (see F-9). The 15 s
 dropout still docks.
 
+### F-12 A stuck-open thruster blamed on healthy ones
+
+**Status:** detection fixed on 24 December 2026, replayed but not flown again; the response is open.
+
+First flight with a thruster jammed open (`thruster_stuck_open`, T08 from 300 s).
+Guidance held Dragon off the port against it, 3 to 7 m out and up to 24° off in
+attitude, and burned 0.7 kg/s: 728 kg by the end of the run at 1300 s. Nothing
+stopped it but the propellant alert, which commands nothing. The weak-thruster
+monitor named seven healthy thrusters and never T08, so an operator following it
+would have switched off good ones.
+
+**Fix.** RCS first looks for one thruster that explains what the commands do not
+(FSW-RCS-009). Replayed over this flight it names T08 after 1 s and nothing else;
+over 126 other recordings (failure campaigns, scenarios and dispersed healthy
+flights) it names none open, and its weak-thruster findings are unchanged.
+
+**Open.** Whether flight software should ABORT by itself when a thruster is stuck
+open. Today the operator has to. `ABORT` with a thruster stuck open has not been flown.
+
 ## 8. Credibility assessment
 
 NASA-STD-7009A assesses a model and simulation on eight credibility factors.

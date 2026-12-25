@@ -644,7 +644,10 @@ void Test_Cmd_ThrusterUseClearedByNewFlight(void)
 
 /* ================================================ weak-thruster monitor */
 
-/* A push every cycle with the IMU's answer after it. Thruster Weak (if any) delivers nothing. */
+/* A push every cycle with the IMU's answer after it. Thruster Weak (if any) delivers nothing, and Jammed
+ * (if any) fires all the time. */
+static int Jammed = -1;
+
 static void QueueFlight(uint32 FirstSeq, uint32 Cycles, int Weak, uint32 Valid, uint32 Mech)
 {
     const float       Lin[3] = {0.0f, 0.0f, 100.0f};
@@ -657,6 +660,8 @@ static void QueueFlight(uint32 FirstSeq, uint32 Cycles, int Weak, uint32 Valid, 
     for (i = 0; i < RCS_MAX_THRUSTERS; i++)
         Share[i] = (i == Weak) ? 0.0 : 1.0;
     RCS_Allocate(&RCS_UT_FlightTbl, Lin, Zero3, &Res);
+    if (Jammed >= 0)
+        Res.OnTime_s[Jammed] = 0.2f;
     RCS_UT_Imu(&RCS_UT_FlightTbl, Res.OnTime_s, Share, dv, dw);
     RCS_UT_QueueSimState(FirstSeq, Valid, Mech, Zero3, Rate);
     for (k = 0; k < Cycles; k++)
@@ -682,6 +687,22 @@ void Test_Weak_ReportedOnceAndLeftInUse(void)
     UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_WEAK_EID), 1);
     UtAssert_UINT32_EQ(RCS_UT_FindEvent(RCS_THR_WEAK_EID)->EventType, CFE_EVS_EventType_ERROR);
     UtAssert_True(strstr(RCS_UT_FindEvent(RCS_THR_WEAK_EID)->Text, "T05") != NULL, "the event names T05");
+}
+
+/* README Weak and stuck-open thrusters: one stuck open is reported once, and no thruster is called weak */
+/* Verifies: FSW-RCS-009 */
+void Test_StuckOpen_ReportedOnce(void)
+{
+    Jammed = 8;
+    QueueFlight(1, 40, -1, SIMLINK_SENSOR_IMU, 0);
+    Jammed = -1;
+    RCS_Main();
+    UtAssert_UINT32_EQ(NthHk(0)->OpenMask, 1u << 8);
+    UtAssert_UINT32_EQ(NthHk(0)->WeakMask, 0);
+    UtAssert_UINT32_EQ(NthHk(0)->OutOfUseMask, 0);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_OPEN_EID), 1);
+    UtAssert_UINT32_EQ(RCS_UT_FindEvent(RCS_THR_OPEN_EID)->EventType, CFE_EVS_EventType_ERROR);
+    UtAssert_True(strstr(RCS_UT_FindEvent(RCS_THR_OPEN_EID)->Text, "T08") != NULL, "the event names T08");
 }
 
 /* README Weak thrusters: a healthy flight reports nothing */
@@ -842,6 +863,7 @@ void UtTest_Setup(void)
     T(Cmd_ThrusterUseBadRequests);
     T(Cmd_ThrusterUseClearedByNewFlight);
     T(Weak_ReportedOnceAndLeftInUse);
+    T(StuckOpen_ReportedOnce);
     T(Weak_HealthyFlightQuiet);
     T(Weak_RestsWithoutMatchingReadings);
     T(Weak_NewFlightStartsAfresh);

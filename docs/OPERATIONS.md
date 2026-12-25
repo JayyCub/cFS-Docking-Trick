@@ -117,7 +117,7 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 | `nominal` | 25 m, everything working (the default) | Docks |
 | `far_start` | Starts 55 m out and about 7 m off the docking axis | Docks |
 | `thruster_out` | One of the four forward-pushing Dracos stops firing at 300 s, on the approach | Fault protection holds and waits for you |
-| `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | Aborts and retreats |
+| `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | RCS names it (event 12); Dragon hovers off the port, burning about 0.7 kg/s, until you send `abort` |
 | `thruster_slow` | One of the forward-pushing Dracos opens and closes 0.1 s late, from 60 s | Docks |
 | `lidar_dropout` | LIDAR blind for 15 s from 300 s, on the approach | Docks |
 | `lidar_loss` | The LIDAR dies for good at 300 s, on the approach | Aborts and retreats |
@@ -400,6 +400,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `RCS: high propellant use — X kg in the last 300 cycles …` | RCS 9 | More than 9 kg commanded in 60 s; healthy flights stay under 6.4 kg. An alert only: nothing is commanded. Usually the thrusters are fighting a failed one. A second event 9 says when use is back to normal. If you know which one failed, take it out of use. |
 | `RCS: T08 out of use (out of use: 0x0100)` | RCS 10 | `thruster-out` accepted. `RCS: T05 not changed — the rest could not control the vehicle` is a refusal. |
 | `RCS: T08 looks weak — delivers about 3 % of its commanded thrust` | RCS 11 | Flight software's own finding, from the IMU. An alert only. Take the thruster out of use with `thruster-out 8`, then GO if Dragon is holding. It cannot judge a thruster that does not fire, while Dragon turns faster than 2°/s, or during contact, and may miss one at 70 % or more. `RCS: T08 delivers its thrust again` clears it. |
+| `RCS: T08 looks stuck open — it fires without being commanded` | RCS 12 | Found from the IMU, usually within 3 s. An alert only, and `thruster-out` cannot shut the valve. Guidance fights it and may hold off the station until the tank is empty: decide on `abort` early. |
 | `LC 60: AP failed while passive` | LC 60 | The fault is still present but the response already ran. Run `rearm` once recovered. For AP = 6 this is the table-checksum alert, which is always passive. |
 | `CS 29: Checksum Failure: Table T, Expected …, Calculated …` | CS 29 | Table T changed in memory without a table load (corruption). LC AP6 reports it. If you loaded T on purpose, send CS "Recompute Table" for it: CS keeps the old reference until then. |
 | `HS …: App Monitor Failure: APP:(NAME): Action: Event Only` | HS | A flight app stopped running (hung), not just a paused sim. |

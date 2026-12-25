@@ -10,8 +10,9 @@
 #   expect           what tools/run_scenarios.py requires of an unattended run:
 #                    "dock" (hard mate, no abort), "hold" (fault protection
 #                    stops the approach and waits for the operator), "abort"
-#                    (guidance retreats) or "depart" (undocks and leaves on a
-#                    passively safe drift)
+#                    (guidance retreats), "hover" (stays off the port until
+#                    the operator ends it) or "depart" (undocks and leaves on
+#                    a passively safe drift)
 #   docked           True: start hard mated instead of on the approach
 #   start            optional overrides of geometry.py's start pose: offset_m,
 #                    added to Dragon's CoM position in ISS LVLH (x is away from
@@ -53,8 +54,9 @@ SCENARIOS = {
     "thruster_stuck_open": {
         "title": "Stuck-open thruster",
         "summary": "One of the Dracos that brake Dragon jams open during the approach and fires "
-                   "until its propellant is gone. Flight software cannot shut it.",
-        "expect": "abort",
+                   "until its propellant is gone. Flight software names it but cannot shut it, and hovers: "
+                   "end it with ABORT.",
+        "expect": "hover",
         "faults": [("hw.rcs.stuck_open[8]", 300.0, None)],
     },
     "thruster_slow": {

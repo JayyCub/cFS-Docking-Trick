@@ -18,6 +18,7 @@ static void RCS_HealthToHk(void)
     uint32 i;
 
     RCS_Data.HkTlm.WeakMask = RCS_Data.Health.Suspect;
+    RCS_Data.HkTlm.OpenMask = RCS_Data.Health.Open;
     for (i = 0; i < RCS_MAX_THRUSTERS; i++)
     {
         double Pct = 100.0 * RCS_Data.Health.Eff[i] + 0.5;
@@ -102,8 +103,8 @@ static void RCS_TrackPropellant(const RCS_ThrTbl_t *Tbl, const RCS_AllocResult_t
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /* What the IMU felt over the last cycle, against what the valves were told */
-/* to do in it. Reports weak thrusters and stops there: the operator takes  */
-/* them out of use. Contact and capture push the vehicle too, so the        */
+/* to do in it. Reports weak and stuck-open thrusters and stops there: the  */
+/* operator decides. Contact and capture push the vehicle too, so the        */
 /* monitor rests from the first touch of the docking ring.                  */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void RCS_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
@@ -111,7 +112,7 @@ static void RCS_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
     const SIMLINK_SimState_t *S    = &Msg->State;
     RCS_ThrTbl_t             *Tbl  = NULL;
     bool                      Imu  = (S->SensorValid & SIMLINK_SENSOR_IMU) != 0;
-    uint16                    Was;
+    uint16                    Was, WasOpen;
     uint32                    i;
     CFE_Status_t              Status;
 
@@ -123,14 +124,22 @@ static void RCS_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
         Status = CFE_TBL_GetAddress((void **)&Tbl, RCS_Data.ThrTblHandle);
         if (Status == CFE_SUCCESS || Status == CFE_TBL_INFO_UPDATED)
         {
-            Was = RCS_Data.Health.Suspect;
-            RCS_HealthUpdate(&RCS_Data.Health, Tbl, RCS_Data.ThrCmdMsg.Cmd.OnTime_s, S->DeltaV_B, RCS_Data.Rate_B,
-                             S->GyroRate_B);
+            Was     = RCS_Data.Health.Suspect;
+            WasOpen = RCS_Data.Health.Open;
+            RCS_HealthUpdate(&RCS_Data.Health, Tbl, RCS_Data.ThrCmdMsg.Cmd.OnTime_s, S->CycleDt_s, S->DeltaV_B,
+                             RCS_Data.Rate_B, S->GyroRate_B);
             CFE_TBL_ReleaseAddress(RCS_Data.ThrTblHandle);
             RCS_HealthToHk();
 
             for (i = 0; i < RCS_MAX_THRUSTERS; i++)
             {
+                if ((RCS_Data.Health.Open & ~WasOpen) & (1u << i))
+                    CFE_EVS_SendEvent(RCS_THR_OPEN_EID, CFE_EVS_EventType_ERROR,
+                                      "RCS: T%02u looks stuck open — it fires without being commanded", (unsigned int)i);
+                else if ((WasOpen & ~RCS_Data.Health.Open) & (1u << i))
+                    CFE_EVS_SendEvent(RCS_THR_OPEN_EID, CFE_EVS_EventType_INFORMATION,
+                                      "RCS: T%02u no longer fires by itself", (unsigned int)i);
+
                 if (!((Was ^ RCS_Data.Health.Suspect) & (1u << i)))
                     continue;
                 if (RCS_Data.Health.Suspect & (1u << i))

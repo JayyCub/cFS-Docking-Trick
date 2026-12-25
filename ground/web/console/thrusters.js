@@ -48,8 +48,11 @@ export function degradedText(state) {
 }
 
 // What flight software worked out by itself, "" if nothing.
-export function foundText(weak, percent) {
-  return weak.length ? `Flight software found weak: ${weak.map((i) => `${thrName(i)} (${percent[i]} %)`).join(', ')}` : '';
+export function foundText(weak, percent, stuckOpen = []) {
+  const found = [];
+  if (stuckOpen.length) found.push(`stuck open: ${stuckOpen.map(thrName).join(', ')}`);
+  if (weak.length) found.push(`weak: ${weak.map((i) => `${thrName(i)} (${percent[i]} %)`).join(', ')}`);
+  return found.length ? `Flight software found ${found.join('; ')}` : '';
 }
 
 export const setBody = (i, percent) => JSON.stringify({ thruster: i, percent });
@@ -63,7 +66,7 @@ const LOCKED = 'Locked. Unlock to make thrusters weak or dead.';
 const ARMED = 'FAILURES ARMED: changes act on the flying vehicle at once. Flight software is not told.';
 
 // sendCmd(mnemonic, argument) sends a command to flight software. Returns
-// { reported({ outOfUse, weak, percent }) }: what flight software reports, from its
+// { reported({ outOfUse, weak, stuckOpen, percent }) }: what flight software reports, from its
 // telemetry: the thrusters out of use, the ones it has found weak, and the thrust
 // it estimates each one delivers. Those buttons are commands, not failures, so the lock does not
 // hold them back; flight software refuses to give up control.
@@ -71,7 +74,7 @@ export function initThrusters(sendCmd = () => {}) {
   const $ = (id) => document.getElementById(id);
   const panel = $('thr-panel'), open = $('thr-open'), lock = $('thr-lock'), restore = $('thr-restore');
   const rows = {};
-  let out = null, weak = [], percent = [];     // out: unknown until RCS telemetry arrives
+  let out = null, weak = [], stuckOpen = [], percent = [];     // out: unknown until RCS telemetry arrives
   let sim = null, unlocked = false, polling = false;
   const dragging = new Set();      // sliders being moved: the reports must not pull them back
 
@@ -106,7 +109,7 @@ export function initThrusters(sendCmd = () => {}) {
 
   function render() {
     const why = unavailable(sim), can = unlocked && !why;
-    const degraded = [degradedText(sim), foundText(weak, percent), out?.length ? `Out of use: ${out.map(thrName).join(', ')}` : ''].filter(Boolean).join('. ');
+    const degraded = [degradedText(sim), foundText(weak, percent, stuckOpen), out?.length ? `Out of use: ${out.map(thrName).join(', ')}` : ''].filter(Boolean).join('. ');
     if ($('thr-degraded').textContent !== degraded) $('thr-degraded').textContent = degraded;
     lock.textContent = unlocked ? 'Lock' : 'Unlock';
     lock.setAttribute('aria-pressed', String(unlocked));
@@ -126,7 +129,7 @@ export function initThrusters(sendCmd = () => {}) {
         }
         r.row.dataset.use = out?.includes(i) ? 'out' : 'in';
       }
-      r.row.dataset.found = weak.includes(i) ? 'weak' : '';
+      r.row.dataset.found = stuckOpen.includes(i) || weak.includes(i) ? 'weak' : '';
       if (r.slider) {
         r.slider.disabled = r.kill.disabled = !can;
         if (dragging.has(i) && can) continue;
@@ -184,5 +187,5 @@ export function initThrusters(sendCmd = () => {}) {
   render();
   poll();
   setInterval(poll, POLL_MS);
-  return { reported(r) { out = r.outOfUse; weak = r.weak; percent = r.percent; render(); } };
+  return { reported(r) { out = r.outOfUse; weak = r.weak; stuckOpen = r.stuckOpen || []; percent = r.percent; render(); } };
 }

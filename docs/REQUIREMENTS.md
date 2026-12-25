@@ -124,6 +124,7 @@ moment the guide petals first touch.
 | FSW-RCS-006 | RCS shall estimate the propellant used from the commanded on-times, and shall alert the ground once when the last 300 control cycles (60 s) took more than 9 kg. | Design: F-8 | T |
 | FSW-RCS-007 | On command, RCS shall stop or resume allocating to one thruster, and shall refuse to stop if the remaining thrusters would keep less than 10 % of the strength in any pure push or turn. | Design: F-8 | T |
 | FSW-RCS-008 | From the IMU and the commanded on-times, RCS shall estimate the share of its commanded thrust each thruster delivers, shall alert the ground to one delivering 50 % or less within 60 control cycles (12 s) in which it fires, shall not blame a healthy one, and shall not act on it. | Design: F-10 | T |
+| FSW-RCS-009 | RCS shall alert the ground to a single thruster firing at full thrust without being commanded, within 15 control cycles (3 s), and shall not call healthy thrusters weak because of it. | Design: F-12 | T |
 
 ## Flight software: fault protection (FSW-FDP)
 

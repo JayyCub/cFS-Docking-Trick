@@ -13,6 +13,7 @@
 static RCS_Health_t H;
 static double       Share[RCS_MAX_THRUSTERS];
 static uint32       Rand;
+static int          Jammed; /* fires through every cycle, -1 = none */
 
 static double Uniform(void) /* -1..1, the same sequence every time */
 {
@@ -25,12 +26,13 @@ static void Start(void)
     uint32 i;
     RCS_UT_Setup();
     RCS_HealthReset(&H);
-    Rand = 7;
+    Rand   = 7;
+    Jammed = -1;
     for (i = 0; i < RCS_MAX_THRUSTERS; i++)
         Share[i] = 1.0;
 }
 
-/* Cycles of small pushes and turns; returns the first cycle with a thruster under suspicion, or Cycles */
+/* Cycles of small pushes and turns; returns the first cycle with a thruster weak or open, or Cycles */
 static uint32 Fly(uint32 Cycles, float BodyRate)
 {
     uint32 k, i, First = Cycles;
@@ -40,6 +42,7 @@ static uint32 Fly(uint32 Cycles, float BodyRate)
         RCS_AllocResult_t Res;
         float             Lin[3], Ang[3], dv[3], dw[3], After[3];
         float             Before[3] = {BodyRate, 0.0f, 0.0f};
+        float             Real[RCS_MAX_THRUSTERS];
 
         for (i = 0; i < 3; i++)
         {
@@ -47,14 +50,17 @@ static uint32 Fly(uint32 Cycles, float BodyRate)
             Ang[i] = (float)(60.0 * Uniform());
         }
         RCS_Allocate(&RCS_UT_FlightTbl, Lin, Ang, &Res);
-        RCS_UT_Imu(&RCS_UT_FlightTbl, Res.OnTime_s, Share, dv, dw);
+        memcpy(Real, Res.OnTime_s, sizeof(Real));
+        if (Jammed >= 0)
+            Real[Jammed] = 0.2f;
+        RCS_UT_Imu(&RCS_UT_FlightTbl, Real, Share, dv, dw);
         for (i = 0; i < 3; i++)
         {
             dv[i] += (float)(1.5e-5 * Uniform());
             After[i] = Before[i] + dw[i] + (float)(1.5e-5 * Uniform());
         }
-        RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, Res.OnTime_s, dv, Before, After);
-        if (H.Suspect != 0 && First == Cycles)
+        RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, Res.OnTime_s, 0.2f, dv, Before, After);
+        if ((H.Suspect | H.Open) != 0 && First == Cycles)
             First = k;
     }
     return First;
@@ -146,14 +152,50 @@ void Test_UninformativeCyclesIgnored(void)
     float        On[RCS_MAX_THRUSTERS] = {0.0f};
     RCS_Health_t Before = H;
 
-    RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, On, Push, Zero, Push);
+    RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, On, 0.2f, Push, Zero, Push);
     On[4] = On[6] = 0.1f;
-    RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, On, Bad, Zero, Zero);
-    RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, On, Zero, Bad, Zero);
-    RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, On, Zero, Zero, Bad);
+    RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, On, 0.2f, Bad, Zero, Zero);
+    RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, On, 0.2f, Zero, Bad, Zero);
+    RCS_HealthUpdate(&H, &RCS_UT_FlightTbl, On, 0.2f, Zero, Zero, Bad);
     Share[4] = Share[5] = 0.0;
     UtAssert_UINT32_EQ(Fly(200, 0.05f), 200); /* 2.9 deg/s */
     UtAssert_MemCmp(&H, &Before, sizeof(H), "monitor unchanged");
+}
+
+/* Any thruster jammed open is named within 15 cycles (3 s), and no healthy one is called weak. Shut, it is cleared. */
+/* Verifies: FSW-RCS-009 */
+void Test_StuckOpenIsNamed(void)
+{
+    uint32 i;
+
+    for (i = 4; i < RCS_MAX_THRUSTERS; i++)
+    {
+        Start();
+        UtAssert_UINT32_EQ(Fly(100, 0.0f), 100);
+        Jammed = (int)i;
+        UtAssert_UINT32_LT(Fly(15, 0.0f), 15);
+        UtAssert_UINT32_EQ(H.Open, 1u << i);
+        Fly(500, 0.0f);
+        UtAssert_UINT32_EQ(H.Open, 1u << i);
+        UtAssert_UINT32_EQ(H.Suspect, 0);
+        Jammed = -1;
+        Fly(60, 0.0f);
+        UtAssert_UINT32_EQ(H.Open, 0);
+        UtAssert_UINT32_EQ(H.Suspect, 0);
+    }
+}
+
+/* A second thruster that dies while one is jammed open is still found */
+/* Verifies: FSW-RCS-009 */
+void Test_WeakFoundBesideStuckOpen(void)
+{
+    Fly(100, 0.0f);
+    Jammed = 8;
+    Fly(30, 0.0f);
+    Share[5] = 0.0;
+    Fly(80, 0.0f);
+    UtAssert_UINT32_EQ(H.Open, 1u << 8);
+    UtAssert_UINT32_EQ(H.Suspect, 1u << 5);
 }
 
 #define T(fn) UtTest_Add(Test_##fn, Start, RCS_UT_Teardown, #fn)
@@ -166,4 +208,6 @@ void UtTest_Setup(void)
     T(PairsAreNamed);
     T(RecoveryClears);
     T(UninformativeCyclesIgnored);
+    T(StuckOpenIsNamed);
+    T(WeakFoundBesideStuckOpen);
 }

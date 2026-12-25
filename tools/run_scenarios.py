@@ -6,7 +6,8 @@ through tools/closed_loop.sh, and checks that it ended as the scenario expects:
 "dock" is a hard mate with no abort, "hold" is fault protection's HOLD (LC's
 under-delivery, LIDAR or overspeed response) still in force at the end, "abort"
 is an abort with no contact, "depart" is an undocking that stays inside the
-corridor and ends coasting away.
+corridor and ends coasting away, "hover" means no contact and no docking: flight
+software cannot finish, and the operator would have to end it.
 
     tools/run_scenarios.py                   all of them, about two minutes each
     tools/run_scenarios.py gps_outage ...    only these
@@ -65,6 +66,8 @@ def verdict(expect, row):
         if "contact_t" in row:
             return "touched the ISS"
         return None if row.get("aborted") else "did not abort"
+    if expect == "hover":
+        return "touched the ISS" if "contact_t" in row else "aborted" if row.get("aborted") else None
     if expect == "depart":
         if "release_t" not in row or "departed_t" not in row:
             return "did not undock"

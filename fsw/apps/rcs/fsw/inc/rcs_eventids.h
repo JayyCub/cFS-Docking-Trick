@@ -21,5 +21,6 @@
 #define RCS_PROP_EID        9 /* propellant use above the limit (ERROR) / back below it */
 #define RCS_THR_USE_EID     10 /* thruster taken out of use or returned (INFO), or refused (ERROR) */
 #define RCS_THR_WEAK_EID    11 /* thruster found weak (ERROR), or delivering its thrust again (INFO) */
+#define RCS_THR_OPEN_EID    12 /* thruster firing without being commanded (ERROR), or shut again (INFO) */
 
 #endif /* RCS_EVENTIDS_H */

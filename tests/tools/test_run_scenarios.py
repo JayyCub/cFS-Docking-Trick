@@ -25,6 +25,8 @@ class Verdict(unittest.TestCase):
     def test_hold_must_come_from_fault_protection_and_last(self):
         held = dict(ABORTED, aborted=False, fdir_hold=True, final_phase=PHASE_HOLD)
         self.assertIsNone(verdict("hold", held))
+        self.assertIsNone(verdict("hover", held))
+        self.assertIsNotNone(verdict("hover", dict(held, contact_t=300.0)))
         for change in ({"fdir_hold": False}, {"final_phase": 1}, {"aborted": True}, {"contact_t": 400.0}):
             with self.subTest(change):
                 self.assertIsNotNone(verdict("hold", dict(held, **change)))

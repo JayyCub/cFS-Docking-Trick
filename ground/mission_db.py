@@ -445,12 +445,13 @@ SIM_IO_HK = TlmPacket(
 
 # RCS_HkTlm_t (rcs_msg.h), 1 Hz: thruster allocation and the propellant estimate
 RCS_HK = TlmPacket(
-    "RCS_HK", RCS_HK_TLM_MID, "<6I2f2H2f2H16B",
+    "RCS_HK", RCS_HK_TLM_MID, "<6I2f2H2f2H16B2H",
     ["cmd_count", "cmd_err_count", "request_count", "saturated_count", "min_impulse_drops",
      "min_impulse_rounds", "last_residual_norm", "last_max_on_time_s", "last_fired_mask", "prop_alert",
      "prop_used_kg", "prop_window_kg", "out_of_use_mask", "weak_mask"]
-    + [f"thrust_pct_T{i:02d}" for i in range(N_THRUSTERS)],
-    total_size=80)
+    + [f"thrust_pct_T{i:02d}" for i in range(N_THRUSTERS)]
+    + ["open_mask", "spare"],
+    total_size=84)
 
 # SC_HkTlm_Payload_t (default_sc_msgdefs.h) with SC_NUMBER_OF_RTS = 4 and
 # SC_NUMBER_OF_ATS = 2 (sc_interface_cfg.h): the status bit arrays are one byte each
