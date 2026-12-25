@@ -18,8 +18,8 @@
 **   AP  Fails when                                          Response
 **   0   link silent >= 2 s AND NOT docked AND NOT aborted  RTS 2: GNC ABORT
 **   1   axial under-delivery >= 3 cycles AND APPROACH      RTS 3: GNC HOLD
-**   2   NAV relative solution unusable AND APPROACH,       RTS 2: GNC ABORT
-**       10 cycles (2 s) in a row
+**   2   NAV relative solution unusable after it was good,  RTS 2: GNC ABORT
+**       10 cycles in a row in APPROACH, 50 in CORRECT / HOLD
 **   3   >= 5 LIDAR fixes rejected in a row AND APPROACH    RTS 3: GNC HOLD
 **   4   closing faster than the approach envelope, 5       RTS 3: GNC HOLD
 **       cycles in a row (APPROACH / HOLD only)
@@ -41,10 +41,13 @@
 ** (contact forces, CW drift on tiny burns), and HOLD stops the closure while
 ** still flying — the ground decides with GO or ABORT.
 **
-** ABORT for a lost navigation solution on approach: closing on the port blind
-** is the one thing that must not continue, and the abort manoeuvre needs no
-** relative navigation. HOLD for rejected LIDAR fixes: NAV is still coasting
-** on a good solution, but something disagrees — stop closing and look.
+** ABORT for a lost navigation solution: closing on the port blind is the one
+** thing that must not continue, a HOLD without it is a drift beside the
+** station, and the abort manoeuvre needs no relative navigation. CORRECT and
+** HOLD wait 10 s, not 2: NAV takes about 4 s to converge again when it restarts
+** its filter after a LIDAR jump, and that is meant to end in a HOLD. HOLD for
+** rejected LIDAR fixes: NAV is still coasting on a good solution, but something
+** disagrees — stop closing and look.
 **
 ** Approach envelope (the phase gating is in GNC's streak counters): too fast
 ** is HOLD — stopping the closure fixes it; outside the corridor close in is
@@ -112,19 +115,19 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .RPNEquation       = {3, 4, LC_RPN_AND, LC_RPN_EQUAL},
     },
 
-    /* #2: NAV relative solution lost on approach -> RTS 2 (GNC ABORT). Rate group: GNC cycle. */
+    /* #2: NAV relative solution lost under guidance -> RTS 2 (GNC ABORT). Rate group: GNC cycle. */
     {
         .DefaultState      = LC_APSTATE_ACTIVE,
         .MaxPassiveEvents  = 2,
         .MaxPassFailEvents = 2,
         .MaxFailPassEvents = 2,
         .RTSId             = DOCK_RTS_ABORT,
-        .MaxFailsBeforeRTS = 10,
+        .MaxFailsBeforeRTS = 1,
         .EventType         = CFE_EVS_EventType_CRITICAL,
         .EventID           = LC_BASE_AP_EID + 2,
-        .EventText         = {"NAV lost on approach: ABORT"},
-        /* NAV invalid AND APPROACH */
-        .RPNEquation       = {5, 4, LC_RPN_AND, LC_RPN_EQUAL},
+        .EventText         = {"Relative navigation lost: ABORT"},
+        /* (lost 10 cycles AND APPROACH) OR lost 50 cycles */
+        .RPNEquation       = {5, 4, LC_RPN_AND, 11, LC_RPN_OR, LC_RPN_EQUAL},
     },
 
     /* #3: LIDAR fixes rejected on approach -> RTS 3 (GNC HOLD). Rate group: GNC cycle. */

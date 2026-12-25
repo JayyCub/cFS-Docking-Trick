@@ -119,7 +119,9 @@ typedef struct
                                                    ** free drift, PassiveSafeStart_s..Horizon_s from
                                                    ** now (CW prediction; 0 if NAV invalid)           */
     float                     CamDv_ms;            /* DEPART: retreat Δv delivered so far             */
-    float                     Spare2;
+    uint16                    NavLostStreak;       /* cycles without a usable relative solution under
+                                                   ** guidance, once it has been usable (LC -> ABORT) */
+    uint16                    Spare2;
 } GNC_APP_StateTlm_t;
 
 /* A failure here means the layout changed: update the LC WDT and the ground tools */

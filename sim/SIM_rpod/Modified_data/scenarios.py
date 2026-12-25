@@ -47,6 +47,12 @@ SCENARIOS = {
         "expect": "hold",
         "faults": [("hw.rcs.enabled[4]", 300.0, None)],
     },
+    "lidar_loss": {
+        "title": "LIDAR lost for good",
+        "summary": "The LIDAR dies during the approach and stays dead.",
+        "expect": "abort",
+        "faults": [("hw.sensors.rps_fail", 300.0, None)],
+    },
     "lidar_dropout": {
         "title": "LIDAR dropout",
         "summary": "The LIDAR goes blind for 15 seconds during the approach, then recovers.",

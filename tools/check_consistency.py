@@ -315,6 +315,7 @@ def main():
         ("ISS attitude drift time", rec["hw.sensors.iss_att_tau"], c_field(nav_c, "IssAttErrTau_s"), "s"),
         ("relative GPS sigma (per axis)", rec["hw.sensors.gps_indep_sigma"] * math.sqrt(2.0),
          c_field(nav_c, "RelGpsSigma_m"), "m"),
+        ("relative GPS drift time", rec["hw.sensors.gps_tau"], c_field(nav_c, "RelGpsTau_s"), "s"),
     ]
     for label, s, f, unit in noise:
         if isinstance(s, tuple):

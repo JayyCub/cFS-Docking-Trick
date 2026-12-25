@@ -97,7 +97,8 @@ class ConsoleViews(unittest.TestCase):
         d = cs._decode_gnc_state(raw)
         self.assertEqual(d["phase"], 3)
         self.assertEqual(d["sim_time"], vals[0])
-        self.assertEqual(d["cam_dv_ms"], vals[-2])
+        self.assertEqual(d["cam_dv_ms"], vals[-3])
+        self.assertEqual(d["nav_lost_streak"], vals[-2])
 
     def test_nav_hk(self):
         status = 0x01 | 0x04 | 0x80

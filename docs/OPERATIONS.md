@@ -118,6 +118,7 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 | `far_start` | Starts 55 m out and about 7 m off the docking axis | Docks |
 | `thruster_out` | One of the four forward-pushing Dracos stops firing at 300 s, on the approach | Fault protection holds and waits for you |
 | `lidar_dropout` | LIDAR blind for 15 s from 300 s, on the approach | Docks |
+| `lidar_loss` | The LIDAR dies for good at 300 s, on the approach | Aborts and retreats |
 | `gps_outage` | Dragon's GPS receiver off from 60 s | Docks |
 | `star_tracker_outage` | No star tracker from 250 s to 370 s, on the approach | Docks |
 | `imu_failure` | The inertial unit dies at 300 s, on the approach | Aborts and retreats |
@@ -368,7 +369,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `SC 73: RTS Number 001 Started` … `LC 28: Set LC state command: new state = 1` | — | Boot: fault protection armed. If these are missing, FDIR is off. |
 | `LC 1000: GNC sim link loss: ABORT : AP = 0 …` | LC 1000 | Fault protection saw ≥ 2 s of sim silence and started RTS 2 (GNC ABORT). |
 | `LC 1001: Axial under-delivery: HOLD : AP = 1 …` | LC 1001 | Axial burns delivered < 50 % of predicted Δv for 3 cycles on approach; RTS 3 (GNC HOLD). |
-| `LC 1002: NAV lost on approach: ABORT …` | LC 1002 | NAV's relative solution was unusable for 2 s during APPROACH; RTS 2 (GNC ABORT). |
+| `LC 1002: Relative navigation lost: ABORT …` | LC 1002 | NAV's relative solution was good, then unusable for 2 s in APPROACH or 10 s in CORRECT or HOLD; RTS 2 (GNC ABORT). A LIDAR silent for 30 s has this effect. |
 | `LC 1003: LIDAR fixes rejected: HOLD …` | LC 1003 | 5 LIDAR fixes in a row failed NAV's gate during APPROACH; RTS 3 (GNC HOLD). |
 | `NAV: ISS attitude correction at its limit …` | NAV 18 | The LIDAR and the station's broadcast attitude disagree by more than the 0.15° NAV will correct. Should not happen in a nominal run; look for a misaligned LIDAR or a bad ISS broadcast. |
 | `NAV: attitude filter initialised from the star tracker` | NAV 16 | First attitude fix. The gyro bias estimate settles over the first minute or two. |
@@ -394,7 +395,7 @@ cFS watches for these faults on its own (LC decides, SC responds). The response 
 |-------|---------------|--------------------|
 | Sim link loss | No SIM_STATE for 2 s while not docked and not already aborted (fires about 4 s after the sim stops) | **ABORT** |
 | Axial thruster under-delivery | During APPROACH, 3 cycles in a row where the accelerometer measures less than half the Δv the axial burns should have given | **HOLD** |
-| Navigation lost on approach | During APPROACH, NAV's relative solution unusable for 10 cycles (2 s) in a row | **ABORT** |
+| Relative navigation lost | NAV's relative solution, once good, unusable for 10 cycles (2 s) in a row in APPROACH, or 50 (10 s) in CORRECT or HOLD. NAV also calls it unusable 30 s after the last LIDAR fix | **ABORT** |
 | LIDAR disagreeing on approach | During APPROACH, 5 LIDAR fixes in a row rejected by NAV's innovation gate | **HOLD** |
 | Approach overspeed | During APPROACH or HOLD, closing faster than the approach envelope (0.36 m/s beyond 20 m, tapering to 0.15 m/s inside 10 m) for 5 cycles | **HOLD** |
 | Out of the approach corridor | Inside 20 m, outside the 15° approach cone for 5 cycles | **ABORT** |

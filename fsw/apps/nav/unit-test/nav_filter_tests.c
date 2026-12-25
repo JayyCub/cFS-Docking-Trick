@@ -168,6 +168,26 @@ static void Test_NAV_CheckConfig_RejectsNonPositiveRelGpsSigma(void)
     CheckCases(C, sizeof(C) / sizeof(C[0]), "RelGpsSigma_m is not positive");
 }
 
+CASE(GpsTauZero, T->RelGpsTau_s = 0.0f)
+CASE(GpsTauHuge, T->RelGpsTau_s = 1.1e5f)
+CASE(GpsTauNaN, T->RelGpsTau_s = NAN)
+/* Verifies: FSW-NAV-011 */
+static void Test_NAV_CheckConfig_RejectsRelGpsTauOutOfRange(void)
+{
+    static const CfgCase_t C[] = {ENTRY(GpsTauZero), ENTRY(GpsTauHuge), ENTRY(GpsTauNaN)};
+    CheckCases(C, sizeof(C) / sizeof(C[0]), "RelGpsTau_s outside (0, 1e5]");
+}
+
+CASE(FixAgeZero, T->RpsFixMaxAge_s = 0.0f)
+CASE(FixAgeTooLong, T->RpsFixMaxAge_s = 601.0f)
+CASE(FixAgeNaN, T->RpsFixMaxAge_s = NAN)
+/* Verifies: FSW-NAV-011 */
+static void Test_NAV_CheckConfig_RejectsRpsFixMaxAgeOutOfRange(void)
+{
+    static const CfgCase_t C[] = {ENTRY(FixAgeZero), ENTRY(FixAgeTooLong), ENTRY(FixAgeNaN)};
+    CheckCases(C, sizeof(C) / sizeof(C[0]), "RpsFixMaxAge_s outside (0, 600]");
+}
+
 CASE(IssAttNoiseNegative, T->IssAttNoise_rad = -1.0e-6f)
 CASE(IssAttNoiseNaN, T->IssAttNoise_rad = NAN)
 /* Verifies: FSW-NAV-011 */
@@ -1120,6 +1140,53 @@ static void Test_NAV_Step_GpsAloneInitialisesTranslationFilter(void)
     UtAssert_BOOL_TRUE(sqrt(St.Filter.P[0][0]) >= 0.9 * Cfg.RelGpsSigma_m);
 }
 
+/* README "Estimation": the relative GPS error drifts over minutes, so many readings are hardly better than one */
+/* Verifies: FSW-NAV-006 */
+static void Test_NAV_Step_GpsReadingsDoNotAverageAway(void)
+{
+    Sc.SensorValid = SIMLINK_SENSOR_IMU | SIMLINK_SENSOR_GPS | SIMLINK_SENSOR_ISS_LINK | SIMLINK_SENSOR_ST;
+    (void)Run(0, 300); /* 60 s, a fifth of the correlation time */
+
+    UtAssert_BOOL_TRUE(St.Filter.P[0][0] > 0.0 && sqrt(St.Filter.P[0][0]) >= 0.7 * Cfg.RelGpsSigma_m);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_RELNAV_VALID);
+}
+
+/* README "Estimation": a short LIDAR dropout is ridden out, a lasting loss ends the valid solution */
+/* Verifies: FSW-NAV-013 */
+static void Test_NAV_Step_RelNavEndsWhenLidarFixIsTooOld(void)
+{
+    uint32 k   = Run(0, SETTLE);
+    uint32 max = (uint32)(Cfg.RpsFixMaxAge_s / DT + 0.5);
+
+    Sc.SensorValid &= ~SIMLINK_SENSOR_RPS;
+    k = Run(k, 75); /* 15 s */
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_RELNAV_VALID | NAV_STATUS_GPS_USED);
+
+    k = Run(k, max + 1 - 75);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_RELNAV_VALID);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_ATT_VALID);
+
+    /* the limit is on the age itself, whatever the sigmas say */
+    Cfg.MaxPosSigma_m = Cfg.MaxVelSigma_ms = 1.0e3f;
+    k = Run(k, 1);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_RELNAV_VALID);
+
+    Sc.SensorValid |= SIMLINK_SENSOR_RPS;
+    (void)Run(k, 1);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_RPS_USED | NAV_STATUS_RELNAV_VALID);
+}
+
+/* A solution that has only ever had GPS is not good enough to fly on */
+/* Verifies: FSW-NAV-013 */
+static void Test_NAV_Step_RelNavNeedsAFirstLidarFix(void)
+{
+    Cfg.MaxPosSigma_m = Cfg.MaxVelSigma_ms = 1.0e3f;
+    Sc.SensorValid &= ~SIMLINK_SENSOR_RPS;
+    (void)Run(0, 5);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_GPS_USED);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_RELNAV_VALID);
+}
+
 /* ======================================================================= */
 /* NAV_Step: malformed and non-finite sensor readings                       */
 /* ======================================================================= */
@@ -1384,6 +1451,8 @@ void UtTest_Setup(void)
     ADD(Test_NAV_CheckConfig_RejectsNonFiniteGeometryPosition);
     ADD(Test_NAV_CheckConfig_RejectsIssLinkMaxAgeOutOfRange);
     ADD(Test_NAV_CheckConfig_RejectsNonPositiveRelGpsSigma);
+    ADD(Test_NAV_CheckConfig_RejectsRelGpsTauOutOfRange);
+    ADD(Test_NAV_CheckConfig_RejectsRpsFixMaxAgeOutOfRange);
     ADD(Test_NAV_CheckConfig_RejectsNegativeIssAttNoise);
     ADD(Test_NAV_CheckConfig_RejectsNonPositiveMeasurementSigma);
     ADD(Test_NAV_CheckConfig_RejectsBadProcessNoise);
@@ -1437,6 +1506,9 @@ void UtTest_Setup(void)
 
     ADD(Test_NAV_Step_GpsUsedOnlyOnCyclesWithoutLidarFix);
     ADD(Test_NAV_Step_GpsAloneInitialisesTranslationFilter);
+    ADD(Test_NAV_Step_GpsReadingsDoNotAverageAway);
+    ADD(Test_NAV_Step_RelNavEndsWhenLidarFixIsTooOld);
+    ADD(Test_NAV_Step_RelNavNeedsAFirstLidarFix);
 
     ADD(Test_NAV_Step_NonFiniteGyroOrDeltaVDiscardsImu);
     ADD(Test_NAV_Step_MalformedStarTrackerQuaternionIsDiscarded);

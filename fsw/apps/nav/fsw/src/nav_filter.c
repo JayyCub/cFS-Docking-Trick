@@ -426,6 +426,10 @@ const char *NAV_CheckConfig(const NAV_CfgTbl_t *Cfg)
         return "IssLinkMaxAge_s outside (0, 600]";
     if (!(Cfg->RelGpsSigma_m > 0.0f))
         return "RelGpsSigma_m is not positive";
+    if (!(Cfg->RelGpsTau_s > 0.0f && Cfg->RelGpsTau_s <= 1.0e5f))
+        return "RelGpsTau_s outside (0, 1e5]";
+    if (!(Cfg->RpsFixMaxAge_s > 0.0f && Cfg->RpsFixMaxAge_s <= 600.0f))
+        return "RpsFixMaxAge_s outside (0, 600]";
     if (!(Cfg->IssAttNoise_rad >= 0.0f))
         return "IssAttNoise_rad is negative";
     if (!(Cfg->RpsRangeSigma_m > 0.0f) || !(Cfg->RpsRangeSigmaFrac >= 0.0f) || !(Cfg->RpsAngleSigma_rad > 0.0f) ||
@@ -797,6 +801,7 @@ static void FilterInit(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, const double z[
         F->P[i + 3][i + 3] = (double)Cfg->InitVelSigma_ms * Cfg->InitVelSigma_ms;
         F->P[i + 6][i + 6] = sb * sb;
     }
+    F->RpsAge_s    = HUGE_VAL; /* the caller clears it when z is a LIDAR fix */
     F->Initialized = true;
 }
 
@@ -1092,7 +1097,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         RPOD_QuatConjf(Iss->Q_I_L, q_L_I);
         RPOD_QuatRotatef(q_L_I, dr_If, dr_Lf);
         memset(Rm, 0, sizeof(Rm));
-        Rm[0] = Rm[4] = Rm[8] = (double)Cfg->RelGpsSigma_m * Cfg->RelGpsSigma_m;
+        Rm[0] = Rm[4] = Rm[8] = (double)Cfg->RelGpsSigma_m * Cfg->RelGpsSigma_m; /* of one reading by itself */
         for (i = 0; i < 3; i++)
             z[i] = dr_Lf[i];
 
@@ -1104,6 +1109,12 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         }
         else
         {
+            /* The error barely changes between readings. As if it were fresh noise
+            ** every cycle, the filter would average it away and call a solution that
+            ** is metres off good to centimetres. White noise of this variance per
+            ** cycle carries the same information as the drifting error. */
+            if (2.0 * Cfg->RelGpsTau_s > dt)
+                Rm[0] = Rm[4] = Rm[8] = Rm[0] * 2.0 * Cfg->RelGpsTau_s / dt;
             for (i = 0; i < 3; i++)
                 y[i] = z[i] - F->X[i];
             if (KalmanUpdate3(NAV_NX, F->X, &F->P[0][0], y, Rm, NULL, Cfg->GateSigma, &mahal))
@@ -1116,6 +1127,8 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         NAV_ResetFilter(S);
         Out->Events |= NAV_EVT_FILTER_REINIT;
     }
+
+    F->RpsAge_s = rpsUsedThisCycle ? 0.0 : F->RpsAge_s + dt;
 
     /* --- 5. Outputs ------------------------------------------------------ */
     Out->ConsecRpsRejects = F->ConsecRejects;
@@ -1192,7 +1205,10 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
             Out->VelSigma_ms     = (float)MaxDiagSigma(&F->P[0][0], NAV_NX, 3, 3);
 
             Out->Status |= NAV_STATUS_FILTER_INIT;
-            if (imu && Out->PosSigma_m <= Cfg->MaxPosSigma_m && Out->VelSigma_ms <= Cfg->MaxVelSigma_ms)
+            /* The sigmas alone are not enough: they are what the filter believes, and
+            ** they grow slowly while it coasts on the IMU */
+            if (imu && Out->PosSigma_m <= Cfg->MaxPosSigma_m && Out->VelSigma_ms <= Cfg->MaxVelSigma_ms &&
+                F->RpsAge_s <= Cfg->RpsFixMaxAge_s)
                 Out->Status |= NAV_STATUS_RELNAV_VALID;
         }
     }

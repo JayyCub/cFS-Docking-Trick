@@ -372,7 +372,8 @@ class Limits(unittest.TestCase):
     def test_nav_table(self):
         t = table_values(APPS / "nav" / "fsw" / "tables" / "nav_cfg_tbl.c")
         for field, key in (("GateSigma", "nav_gate_sigma"), ("MaxPosSigma_m", "nav_max_pos_sigma_m"),
-                           ("MaxVelSigma_ms", "nav_max_vel_sigma_ms"), ("MaxAttSigma_rad", "nav_max_att_sigma_rad")):
+                           ("MaxVelSigma_ms", "nav_max_vel_sigma_ms"), ("MaxAttSigma_rad", "nav_max_att_sigma_rad"),
+                           ("RpsFixMaxAge_s", "nav_fix_max_age_s")):
             with self.subTest(field):
                 self.assertEqual(c_number(t[field]), db.LIMITS[key])
 
@@ -385,6 +386,8 @@ class Limits(unittest.TestCase):
         self.assertEqual(int(wps["UnderDeliveryStreak"]), db.LIMITS["under_delivery_cycles"])
         self.assertEqual(int(wps["OverspeedStreak"]), db.LIMITS["overspeed_cycles"])
         self.assertEqual(int(wps["CorridorStreak"]), db.LIMITS["corridor_cycles"])
+        self.assertEqual([int(v) for v in re.findall(r"NavLostStreak\)[^}]*?Unsigned16\s*=\s*(\d+)", text)],
+                         [db.LIMITS["nav_lost_cycles"], db.LIMITS["nav_lost_hold_cycles"]])
         self.assertEqual(int(wps["AttLossStreak"]), db.LIMITS["att_loss_cycles"])
 
     def test_envelope_function(self):

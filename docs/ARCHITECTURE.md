@@ -431,7 +431,7 @@ flowchart TB
   z   = q_L_T · TargetPortPos_T − q_L_B · p_B                         CoM relative to ISS CoM
   ```
 - *Measurement covariance:* built from the exact Jacobian of p_S(range, az, el), so range noise lies along the true line of sight. An early version put it along the boresight, and the gate then rejected good fixes inside 1 m. It also adds the attitude uncertainty swinging the lever arm, and the ISS attitude-broadcast jitter swinging the 18 m port lever arm (without that term the filter rejected good fixes inside 3 m).
-- *Relative GPS:* on cycles without a LIDAR fix, chaser GPS minus the ISS broadcast, rotated to LVLH, is a coarse position update (σ 1 m; the errors the two receivers share cancel). It can also initialise the filter, though relative nav only becomes valid once the LIDAR has tightened it.
+- *Relative GPS:* on cycles without a LIDAR fix, chaser GPS minus the ISS broadcast, rotated to LVLH, is a coarse position update (σ 1 m; the errors the two receivers share cancel). It can also initialise the filter, though relative nav only becomes valid once the LIDAR has tightened it. The error that is left drifts over minutes (`RelGpsTau_s`), so NAV gives each reading only the weight that a drifting error deserves; taken as fresh noise every cycle, a few seconds of readings would look good to centimetres. Relative nav also ends when the last LIDAR fix used is older than `RpsFixMaxAge_s` (30 s): a short dropout is ridden out, a dead LIDAR leads to ABORT.
 - *Rejection and recovery:* the same 6σ gate. After **10 consecutive rejections** (for example after a scenario reset teleports the chaser) the filter trusts the sensor and re-initialises.
 - *Validity:* relative nav is **valid** while position σ ≤ 0.5 m and velocity σ ≤ 5 mm/s.
 
@@ -550,7 +550,7 @@ flowchart LR
     subgraph MEAS["Measure (flight apps)"]
         M0["GNC HK: TlmStaleSec"]
         M1["GNC STATE: UnderDeliveryStreak"]
-        M2["GNC STATE: NAV_INVALID flag"]
+        M2["GNC STATE: NavLostStreak"]
         M3["NAV SOLUTION: ConsecRpsRejects"]
         M4["GNC STATE: OverspeedStreak"]
         M5["GNC STATE: CorridorStreak"]
@@ -585,7 +585,7 @@ flowchart LR
 |---|---|---|---|
 | 0 | Sim link loss | No `SIM_STATE` for ≥ 2 s, not docked, not already aborted (sampled at 1 Hz wall clock, ~4 s end to end) | ABORT |
 | 1 | Axial thruster under-delivery | Accelerometer sees < 50 % of the predicted Δv for 3 cycles, in APPROACH | HOLD |
-| 2 | Navigation lost on approach | NAV relative solution invalid for 10 cycles, in APPROACH | ABORT |
+| 2 | Relative navigation lost | NAV relative solution invalid for 10 cycles in APPROACH, or 50 in CORRECT/HOLD, after it was valid (a filter restart after a LIDAR jump takes about 20). A LIDAR that stays silent gets here after 30 s | ABORT |
 | 3 | LIDAR disagreement | ≥ 5 LIDAR fixes rejected in a row, in APPROACH | HOLD |
 | 4 | Approach overspeed | Above the closing-speed envelope for 5 cycles (APPROACH/HOLD) | HOLD |
 | 5 | Out of the corridor | Outside the cone inside 20 m for 5 cycles | ABORT |
@@ -957,7 +957,7 @@ Full detail is in [OPERATIONS.md](OPERATIONS.md).
 1. **Install** Docker Desktop, and build NASA Trick and JEOD natively (see OPERATIONS). `scripts/env.sh` points at them.
 2. **Launch:** `./run.sh`. It builds cFS and the sim if needed, starts cFS, the console and the sim in order, waits for lock-step and a valid NAV solution, and opens the console and the viewer.
 3. **Fly:** press **GO** on the console, or run `python3 ground/gnc_cmd.py go`. GNC corrects, approaches, stops at the 20 m and 3 m hold points (press GO at each), and docks; watch the ring take the load, latch and retract in the viewer. The viewer's keyboard sticks take over at any time (MANUAL); GO gives control back.
-4. **Try a fault** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1`. Relative nav needs the IMU, so after 2 s it's "NAV lost" → LC → SC → retreat. Set it back to 0, then `rearm` and `go`. Others: `hw.sensors.rps_fail` (LIDAR blind: NAV dead-reckons, then relative GPS), `hw.rcs.enabled[5] 0` (a Draco fails closed; flight software doesn't know, keeps allocating to it, and the delivered impulse falls short of the commanded one, which is what GNC's actuator-health check watches).
+4. **Try a fault** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1`. Relative nav needs the IMU, so after 2 s it's "NAV lost" → LC → SC → retreat. Set it back to 0, then `rearm` and `go`. Others: `hw.sensors.rps_fail` (LIDAR blind: NAV dead-reckons with relative GPS, and after 30 s the approach aborts), `hw.rcs.enabled[5] 0` (a Draco fails closed; flight software doesn't know, keeps allocating to it, and the delivered impulse falls short of the commanded one, which is what GNC's actuator-health check watches).
 
 ---
 

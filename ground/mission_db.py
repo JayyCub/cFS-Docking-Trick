@@ -356,7 +356,7 @@ GNC_HK = TlmPacket(
 
 # GNC_APP_StateTlm_t (gnc_app_msg.h), one per lock-step cycle
 GNC_STATE = TlmPacket(
-    "GNC_STATE", GNC_APP_STATE_TLM_MID, "<dIBBHHH23fHH3f",
+    "GNC_STATE", GNC_APP_STATE_TLM_MID, "<dIBBHHH23fHH2fHH",
     ["sim_time", "seq", "phase", "flags", "under_delivery_streak", "settle_counter", "att_loss_streak",
      "range_m", "closing_ms", "lateral_m", "lat_x_m", "lat_y_m",
      "pitch_err_deg", "yaw_err_deg", "roll_err_deg",
@@ -364,7 +364,7 @@ GNC_STATE = TlmPacket(
      "relpos_x", "relpos_y", "relpos_z",
      "relvel_x", "relvel_y", "relvel_z",
      "px_ns", "py_ns", "pz_ns", "lx_nms", "ly_nms", "lz_nms",
-     "overspeed_streak", "corridor_streak", "drift_safe_range_m", "cam_dv_ms", "spare2"],
+     "overspeed_streak", "corridor_streak", "drift_safe_range_m", "cam_dv_ms", "nav_lost_streak", "spare2"],
     total_size=144)
 
 # NAV_HkTlm_t (nav_msg.h), 1 Hz
@@ -577,7 +577,7 @@ LC_AP_RESULTS = {0: "PASS", 1: "FAIL", 2: "ERROR", 3: "STALE"}
 
 # The mission's FDIR actionpoints, "condition -> response" (lc_def_adt.c AP 0-7)
 FDIR_APS = {0: "Link loss -> ABORT", 1: "Axial anomaly -> HOLD",
-            2: "NAV lost on approach -> ABORT", 3: "LIDAR rejects -> HOLD",
+            2: "Relative nav lost -> ABORT", 3: "LIDAR rejects -> HOLD",
             4: "Approach overspeed -> HOLD", 5: "Out of corridor -> ABORT",
             6: "Table checksum -> ALERT", 7: "Attitude lost -> ABORT"}
 # Actionpoints that only report (PASSIVE by design, no RTS): normal state PASSIVE
@@ -619,6 +619,8 @@ LIMITS = {
     "under_delivery_cycles": 3,         # WP 3 UnderDeliveryStreak >= 3 -> AP 1 -> HOLD
     "overspeed_cycles": 5,              # WP 7 OverspeedStreak >= 5 -> AP 4 -> HOLD
     "corridor_cycles": 5,               # WP 8 CorridorStreak >= 5 -> AP 5 -> ABORT
+    "nav_lost_cycles": 10,              # WP 5 NavLostStreak >= 10 in APPROACH -> AP 2 -> ABORT
+    "nav_lost_hold_cycles": 50,         # WP 11 NavLostStreak >= 50 in CORRECT or HOLD -> AP 2
     "att_loss_cycles": 5,               # WP 10 AttLossStreak >= 5 -> AP 7 -> ABORT
     # rcs_thr_tbl.c: propellant commanded over the last RCS_PROP_WINDOW_CYCLES
     # cycles (rcs_tbl.h) that raises the alert (RCS event 9, no response)
@@ -628,6 +630,7 @@ LIMITS = {
     "nav_gate_sigma": 6.0,                                  # GateSigma
     "nav_max_pos_sigma_m": 0.5,                             # MaxPosSigma_m
     "nav_max_vel_sigma_ms": 0.005,                          # MaxVelSigma_ms
+    "nav_fix_max_age_s": 30.0,                              # RpsFixMaxAge_s
     "nav_max_att_sigma_rad": 0.005,                         # MaxAttSigma_rad
 }
 

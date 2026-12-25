@@ -70,6 +70,7 @@ typedef struct
     double X[NAV_NX];         /* r_L (m), v_L (m/s): chaser CoM - ISS CoM; b_a (m/s², body)    */
     double P[NAV_NX][NAV_NX]; /* covariance */
     uint32 ConsecRejects;
+    double RpsAge_s;          /* since the last LIDAR fix used; HUGE_VAL before the first one  */
 } NAV_Filter_t;
 
 typedef struct

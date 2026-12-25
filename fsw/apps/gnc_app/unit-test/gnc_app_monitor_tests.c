@@ -464,6 +464,49 @@ static void Test_AttLossStreak_DisarmedOutsideGuidance(void)
     UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
 }
 
+/* Losing a relative solution that was good counts, on approach and in HOLD; one good cycle ends it */
+/* Verifies: FSW-FDP-003, FSW-GNC-011 */
+static void Test_NavLostStreak_CountsUnderGuidance(void)
+{
+    GNC_T_SetupInit();
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(St()->NavLostStreak, 0);
+
+    GNC_T_Nav.Status &= ~NAV_STATUS_RELNAV_VALID;
+    GNC_T_StepN(3);
+    UtAssert_UINT32_EQ(St()->NavLostStreak, 3);
+    GNC_T_Command(GNC_APP_HOLD_CC);
+    GNC_T_StepN(2);
+    UtAssert_UINT32_EQ(St()->Phase, GNC_APP_PHASE_HOLD);
+    UtAssert_UINT32_EQ(St()->NavLostStreak, 5);
+
+    GNC_T_Nav.Status |= NAV_STATUS_RELNAV_VALID;
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(St()->NavLostStreak, 0);
+
+    GNC_T_Nav.Status &= ~NAV_STATUS_RELNAV_VALID;
+    GNC_T_StepN(2);
+    UtAssert_UINT32_EQ(St()->NavLostStreak, 2);
+    GNC_T_Command(GNC_APP_ABORT_CC);
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(St()->NavLostStreak, 0);
+}
+
+/* GO before NAV has converged is no loss: nothing counts until the solution has been good once */
+/* Verifies: FSW-FDP-003 */
+static void Test_NavLostStreak_NotBeforeFirstSolution(void)
+{
+    GNC_T_SetupInit();
+    GNC_T_Nav.Status &= ~NAV_STATUS_RELNAV_VALID;
+    GNC_T_StepN(3);
+    UtAssert_UINT32_EQ(St()->NavLostStreak, 0);
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_StepN(15);
+    UtAssert_UINT32_EQ(St()->Phase, GNC_APP_PHASE_CORRECT);
+    UtAssert_UINT32_EQ(St()->NavLostStreak, 0);
+}
+
 /* ---------------------------------------------------------------- */
 /* Under-delivery streak                                             */
 /* ---------------------------------------------------------------- */
@@ -746,6 +789,8 @@ void GNC_T_AddMonitorTests(void)
     UtTest_Add(Test_UnderDelivery_NotJudgedWithoutAUsableBaseline, NULL, NULL, "FDIR: UnderDeliveryStreak not judged without a baseline");
     UtTest_Add(Test_UnderDelivery_ThrusterCmdBeforeFirstCycleIgnored, NULL, NULL, "FDIR: THRUSTER_CMD before the first cycle ignored");
     UtTest_Add(Test_UnderDelivery_StreakSaturatesAt65535, NULL, NULL, "FDIR: UnderDeliveryStreak saturates at 65535");
+    UtTest_Add(Test_NavLostStreak_CountsUnderGuidance, NULL, NULL, "FDIR: NavLostStreak counts a lost solution under guidance");
+    UtTest_Add(Test_NavLostStreak_NotBeforeFirstSolution, NULL, NULL, "FDIR: NavLostStreak waits for a first good solution");
     UtTest_Add(Test_NavInvalid_FlagAndOneEventPerTransition, NULL, NULL, "FDIR: NAV_INVALID flag, one event per transition");
     UtTest_Add(Test_HkFlags_NavInvalidAndContact, NULL, NULL, "HK flags: NAV_INVALID and CONTACT");
     UtTest_Add(Test_LcSample_OncePerCycleInEveryPhase, NULL, NULL, "LC: one sample request per cycle in every phase");

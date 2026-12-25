@@ -46,8 +46,10 @@ typedef struct
     /* ISS proximity link and relative GPS (SimLink v6) */
     float IssLinkMaxAge_s; /* propagate the last ISS state vector at most this long;
                            ** older than this, LVLH is unknown and nav goes invalid  */
-    float RelGpsSigma_m;   /* chaser GPS minus ISS GPS, position noise per axis (m):
+    float RelGpsSigma_m;   /* chaser GPS minus ISS GPS, position error per axis (m):
                            ** used only on cycles without a LIDAR fix                */
+    float RelGpsTau_s;     /* its correlation time: the error drifts, so readings
+                           ** closer together than this tell the filter little new   */
     float IssAttNoise_rad; /* broadcast ISS attitude jitter, per axis (rad): swings the
                            ** port position (lever arm |TargetPortPos_T|) in each fix */
 
@@ -68,6 +70,7 @@ typedef struct
                              ** rejected fixes (divergence recovery)                     */
     float  MaxPosSigma_m;    /* relative nav VALID only while position sigma <= this     */
     float  MaxVelSigma_ms;   /*   ... and velocity sigma <= this                         */
+    float  RpsFixMaxAge_s;   /*   ... and a LIDAR fix was used no longer ago than this   */
 
     /* Sensor errors the filters estimate */
     float AccelBiasWalk_mss;      /* accelerometer bias random walk (m/s² per sqrt s)     */

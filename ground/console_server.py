@@ -408,6 +408,7 @@ def _state_view(st: dict) -> dict:
         "streak": st["under_delivery_streak"],
         "overspeed": st["overspeed_streak"],
         "corridor": st["corridor_streak"],
+        "nav_lost": st["nav_lost_streak"],
         "att_loss": st["att_loss_streak"],
         "drift_safe_m": st["drift_safe_range_m"],
         "cam_dv": st["cam_dv_ms"],

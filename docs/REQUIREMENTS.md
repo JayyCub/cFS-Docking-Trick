@@ -75,7 +75,7 @@ moment the guide petals first touch.
 | FSW-NAV-001 | NAV shall publish exactly one `NAV_SOLUTION` for each `SIM_STATE`, valid or not, echoing its sequence number. | Design: lock-step | T |
 | FSW-NAV-002 | NAV shall build LVLH from the ISS state broadcast propagated over its age, and shall declare the solution invalid when the broadcast is older than `IssLinkMaxAge_s` (30 s) or absent. | Design | T |
 | FSW-NAV-003 | NAV shall estimate inertial attitude and gyro bias from the gyro, star tracker and LIDAR pose, and shall flag attitude valid only while its 1σ is at most 0.005 rad. | Design | T |
-| FSW-NAV-004 | NAV shall estimate the chaser's position and velocity relative to the ISS in LVLH, with the accelerometer bias, and shall flag relative navigation valid only while position 1σ ≤ 0.5 m and velocity 1σ ≤ 5 mm/s. | Design | T |
+| FSW-NAV-004 | NAV shall estimate the chaser's position and velocity relative to the ISS in LVLH, with the accelerometer bias, and shall flag relative navigation valid only while position 1σ ≤ 0.5 m and velocity 1σ ≤ 5 mm/s (see also FSW-NAV-013). | Design | T |
 | FSW-NAV-005 | NAV shall reject any fix outside a 6σ chi-square gate, and shall re-initialise a filter after 10 consecutive rejections. | Design | T |
 | FSW-NAV-006 | NAV shall use relative GPS only on cycles where no LIDAR fix was used (none received, or rejected by the gate). | Design | T |
 | FSW-NAV-007 | NAV shall discard non-finite or malformed sensor readings and shall never publish a non-finite estimate. | Design | T |
@@ -84,6 +84,7 @@ moment the guide petals first touch.
 | FSW-NAV-010 | NAV shall report each validity transition (relative nav, attitude, LIDAR, filter initialisation) with one event. | Design | T |
 | FSW-NAV-011 | NAV shall reject a configuration table with any field out of range. | Design | T |
 | FSW-NAV-012 | NAV shall estimate the error of the broadcast ISS attitude from the LIDAR pose and the star tracker, shall correct the broadcast by it by no more than 0.15°, and shall report when that limit is reached. | Design: the broadcast drifts, and FSW-NAV-009 has no margin for it ([F-2](VV_REPORT.md#f-2-attitude-navigation-margin)) | T |
+| FSW-NAV-013 | NAV shall not flag relative navigation valid before the first LIDAR fix, nor when the last LIDAR fix it used is more than 30 s old. | Design: relative GPS is good to a metre, docking needs centimetres | T |
 
 ## Flight software: guidance and control, `gnc_app` (FSW-GNC)
 
@@ -128,7 +129,7 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 |---|---|---|---|
 | FSW-FDP-001 | Loss of `SIM_STATE` for 2 s or more while undocked and not aborted shall command ABORT. | Design | T |
 | FSW-FDP-002 | Axial under-delivery for 3 consecutive cycles in APPROACH shall command HOLD. | Design | T |
-| FSW-FDP-003 | An invalid relative navigation solution for 10 consecutive cycles in APPROACH shall command ABORT. | Design | T |
+| FSW-FDP-003 | Loss of a relative navigation solution that was valid, for 10 consecutive cycles in APPROACH or 50 in CORRECT or HOLD, shall command ABORT. | Design | T |
 | FSW-FDP-004 | Five or more consecutive rejected LIDAR fixes in APPROACH shall command HOLD. | Design | T |
 | FSW-FDP-005 | Closing faster than the approach envelope for 5 consecutive cycles in APPROACH or HOLD shall command HOLD. | Design | T |
 | FSW-FDP-006 | Being outside the approach cone inside 20 m for 5 consecutive cycles shall command ABORT. | Design | T |
