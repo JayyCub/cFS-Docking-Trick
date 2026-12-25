@@ -1664,6 +1664,7 @@ void GNC_APP_PublishCommand(const GNC_Control_t *ctrl, uint32 Seq)
     m->AngImpulse_Nms[0] = ctrl->Lx;
     m->AngImpulse_Nms[1] = ctrl->Ly;
     m->AngImpulse_Nms[2] = ctrl->Lz;
+    m->MechCmd           = 0;
 
     CFE_SB_TimeStampMsg(CFE_MSG_PTR(m->TelemetryHeader));
     CFE_SB_TransmitMsg(CFE_MSG_PTR(m->TelemetryHeader), true);

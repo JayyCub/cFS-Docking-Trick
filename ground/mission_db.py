@@ -390,11 +390,11 @@ NAV_SOLUTION = TlmPacket(
 # SIM_IO_ThrusterCmdMsg_t (sim_io_msg.h): Seq, Spare, SIMLINK_ThrusterCmd_t, achieved impulse
 N_THRUSTERS = 16    # SIMLINK_NUM_THRUSTERS (simlink_icd.h)
 THRUSTER_CMD = TlmPacket(
-    "THRUSTER_CMD", SIM_IO_THRUSTER_CMD_MID, f"<IIIi{N_THRUSTERS}f3f3f",
+    "THRUSTER_CMD", SIM_IO_THRUSTER_CMD_MID, f"<IIIi{N_THRUSTERS}fI3f3f",
     ["seq", "spare", "num_thrusters", "gnc_phase"]
     + [f"on_T{i:02d}" for i in range(N_THRUSTERS)]
-    + ["ach_px_ns", "ach_py_ns", "ach_pz_ns", "ach_lx_nms", "ach_ly_nms", "ach_lz_nms"],
-    total_size=120)
+    + ["mech_cmd", "ach_px_ns", "ach_py_ns", "ach_pz_ns", "ach_lx_nms", "ach_ly_nms", "ach_lz_nms"],
+    total_size=124)
 
 # CFE_EVS_LongEventTlm_t: AppName[20] EventID EventType SpacecraftID ProcessorID Message[122]
 EVS_LONG = TlmPacket(

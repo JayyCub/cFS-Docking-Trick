@@ -299,6 +299,7 @@ void RCS_UT_QueueActReq(uint32 Seq, int32 Phase, const float Lin[3], const float
     Item->Size   = sizeof(RCS_ActReqMsg_t);
     Req->Seq      = Seq;
     Req->GncPhase = Phase;
+    Req->MechCmd  = 0xA5000001u + Seq; /* RCS must hand it on unread */
     memcpy(Req->LinImpulse_Ns, Lin, sizeof(Req->LinImpulse_Ns));
     memcpy(Req->AngImpulse_Nms, Ang, sizeof(Req->AngImpulse_Nms));
 }

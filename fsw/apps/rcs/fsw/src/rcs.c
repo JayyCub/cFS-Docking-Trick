@@ -209,6 +209,7 @@ static void RCS_ProcessActReq(const RCS_ActReqMsg_t *Req)
     Out->Seq              = Req->Seq;
     Out->Cmd.NumThrusters = SIMLINK_NUM_THRUSTERS;
     Out->Cmd.GncPhase     = Req->GncPhase;
+    Out->Cmd.MechCmd      = Req->MechCmd;
     for (i = 0; i < SIMLINK_NUM_THRUSTERS; i++)
         Out->Cmd.OnTime_s[i] = (i < RCS_MAX_THRUSTERS) ? Res.OnTime_s[i] : 0.0f;
     for (i = 0; i < 3; i++)

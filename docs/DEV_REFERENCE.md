@@ -21,7 +21,7 @@ RpodTruth     → TRUTH (viewer, logs only)
                       ←──────────────────────────────────
                          SIM_STATE (port 5005, every 0.2 s sim time, 260 B, raw sensors)
                       ──────────────────────────────────→
-                         THRUSTER_CMD (port 5006, answers each SIM_STATE — lock-step, 100 B)
+                         THRUSTER_CMD (port 5006, answers each SIM_STATE — lock-step, 104 B)
 ```
 
 **Each SIM_STATE (5 Hz of sim time; JEOD integrates at 200 Hz in between) runs one chain on the Software Bus: `nav` turns the raw sensor readings into a navigation solution, then GNC runs once on that solution. `GNC_APP_ComputeControl()` outputs the impulse it wants this cycle: P = m·Δv and L = I·Δω, body frame. The cFS `rcs` app allocates that across the thrusters with NNLS over its thruster table and converts it to per-valve on-times, honoring the minimum impulse bit and the per-cycle maximum. The sim's Draco model opens each valve for its on-time. See [SIMLINK_ICD.md](SIMLINK_ICD.md) and [RCS_THRUSTER_REFERENCE.md](RCS_THRUSTER_REFERENCE.md).**
@@ -227,7 +227,7 @@ Any stick deflection over 0.5 enters MANUAL from any undocked phase, including I
 
 ---
 
-## UDP Interface (SimLink v6)
+## UDP Interface (SimLink v7)
 
 The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SIMLINK_ICD.md](SIMLINK_ICD.md)**. Short version:
 

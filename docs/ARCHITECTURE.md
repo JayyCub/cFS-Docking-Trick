@@ -246,13 +246,13 @@ A small binary protocol with real-avionics framing. The full layout is in [SIMLI
 | Direction | Frame | Port | Payload |
 |---|---|---|---|
 | sim → cFS | `SIM_STATE` (type 1) | 5005 | 232 B: raw sensor readings and valid bits, mechanism switches, hand controllers, GPS state, ISS broadcast |
-| cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 72 B: GNC phase + 16 valve on-times (s) |
+| cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 76 B: GNC phase, 16 valve on-times (s), docking-mechanism command |
 
 **Integrity.** The receiver drops any frame with a bad sync word, version, type, length or CRC-16/CCITT. It counts the drop and never applies the frame.
 
 **Lock-step engagement.** The sim holds at t = 0 until cFS answers its first frame. Afterwards, if an answer takes more than 500 ms of real time, the bridge closes all valves, logs it, drops to free-running, and re-engages by itself when cFS catches up. Each `THRUSTER_CMD` echoes the `Seq` and `SimTime` it answers, so stale answers are detected and counted.
 
-**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches.
+**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches. **v7** the docking-mechanism command (hook release).
 
 ---
 
@@ -727,7 +727,7 @@ The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the 
 Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 391 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
-Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v6: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
+Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v7: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
 
 | # | Scenario | Expected |
 |---|---|---|
@@ -849,7 +849,7 @@ The planned "phase 6, physics realism" (real contact, a real capture sequence, C
 | Thrusters | Ideal 400 N on/off | Rise/tail-off, per-unit thrust and pointing errors, propellant drain that moves the CoM |
 | Docking | Envelope check, scripted alignment funnel, joint snap | Ring body on attenuators, petal/rim contact physics, physical latches, retraction, JEOD mass attach |
 | Viewer | Unity scene, HUD, cameras | three.js page on the Trick variable server; truth vs flight-software HUD |
-| Testing | Python stand-in + C harnesses with their own worlds | Smoke test on v6, closed loop and Monte Carlo on the real world model |
+| Testing | Python stand-in + C harnesses with their own worlds | Smoke test, closed loop and Monte Carlo on the real world model |
 
 ### 14.3 Its own project (December 2026)
 With Trick and JEOD settled, the flight software moved out of a fork of NASA's cFS bundle into this repository (`fsw/`), with cFE, OSAL, PSP and each NASA app as its own pinned submodule and the mission's configuration in `fsw/rpod_defs`. The remaining NASA apps (CS, HK, MD, MM, CF, FM) were put to work, the ground tools were rebuilt around one mission database, and CI was added. See [CHANGELOG.md](../CHANGELOG.md).

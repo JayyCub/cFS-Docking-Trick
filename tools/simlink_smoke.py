@@ -13,7 +13,7 @@ docking port on the approach axis, upright, CW gravity — and produces consiste
 star tracker and LIDAR readings for NAV. It translates (no rotation) under the thruster
 commands, from the RCS table directions; responds=False freezes the "hardware".
 
-SimLink v6 (right-handed frames): the ISS flies a circular orbit, so the star
+SimLink v6 on (right-handed frames): the ISS flies a circular orbit, so the star
 tracker reports inertial attitude, the gyro reads orbit rate, GPS and the ISS
 proximity-link broadcast carry J2000 state vectors, and CW gravity acts in NASA
 LVLH axes (+X V-bar, +Y negative orbit normal, +Z nadir). The chaser is held
@@ -69,16 +69,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ground"))
 import mission_db as db  # noqa: E402
 
 SYNC = 0x324B4C53
-VERSION = 6
+VERSION = 7
 TYPE_SIM_STATE = 1
 TYPE_THRUSTER_CMD = 3
 N_THR = 16
 
 HDR = struct.Struct("<IHHIId")                                   # 24 B
 STATE = struct.Struct("<fI3f3f4f3f4fI3f3f" "d3d3d" "d3d3d4f")    # 232 B (v6)
-THR = struct.Struct(f"<Ii{N_THR}f")                              # 72 B
+THR = struct.Struct(f"<Ii{N_THR}fI")                             # 76 B (v7)
 TRL = struct.Struct("<HH")                                       # 4 B
-assert HDR.size == 24 and STATE.size == 232 and THR.size == 72
+assert HDR.size == 24 and STATE.size == 232 and THR.size == 76
 
 SENSOR_IMU, SENSOR_ST, SENSOR_RPS, SENSOR_RPS_POSE = 0x1, 0x2, 0x4, 0x8
 SENSOR_GPS, SENSOR_ISS_LINK = 0x10, 0x20
@@ -295,8 +295,8 @@ def parse_thruster_cmd(data):
     crc, _ = TRL.unpack_from(data, len(data) - TRL.size)
     if crc16(data[: len(data) - TRL.size]) != crc:
         return None, "CRC"
-    n, phase, *on = THR.unpack_from(data, HDR.size)
-    return {"seq": seq, "sim_time": sim_time, "phase": phase, "on": on, "n": n}, None
+    n, phase, *on, mech_cmd = THR.unpack_from(data, HDR.size)
+    return {"seq": seq, "sim_time": sim_time, "phase": phase, "on": on, "n": n, "mech_cmd": mech_cmd}, None
 
 
 ccsds_cmd = db.build_cmd

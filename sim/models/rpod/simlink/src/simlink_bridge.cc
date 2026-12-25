@@ -49,12 +49,14 @@ SimLinkBridge::SimLinkBridge()
       seq(0),
       engaged(0),
       gnc_phase(0),
+      release_cmd(0),
       tx_frames(0),
       rx_frames(0),
       rx_bad(0),
       rx_stale(0),
       timeouts(0),
       last_rtt_ms(0.0),
+      release_frames(0),
       sock(-1),
       cfs_addr(0)
 {
@@ -283,6 +285,8 @@ bool SimLinkBridge::await_command(double t, double wait_ms, DracoRcs & rcs)
                 on_time_s[i] = on[i];
             }
             gnc_phase = c.GncPhase;
+            release_frames = (c.MechCmd & SIMLINK_MECH_CMD_RELEASE) ? release_frames + 1 : 0;
+            release_cmd = (release_frames >= SIMLINK_RELEASE_FRAMES) ? 1 : 0;
             rcs.command(on, t);
             ++rx_frames;
             last_rtt_ms = ms_since(t0);
@@ -352,6 +356,8 @@ void SimLinkBridge::cycle(double t, double cycle_dt, const ChaserSensors & senso
         engaged = 0;
         ++timeouts;
         rcs.close_all(t);
+        release_frames = 0;
+        release_cmd = 0;
         if(verbose)
         {
             std::printf("SimLinkBridge: t=%.3f no answer to Seq %u in %.0f ms; free-running\n", t, seq, timeout_ms);

@@ -354,12 +354,22 @@ public:
           dyn_manager(dyn_manager_in),
           simlink(simlink_in)
     {
+        P1 (DYNAMICS, "scheduled") take_release();
         P1 (DYNAMICS, "scheduled") mech.update(exec_get_sim_time(), DYNAMICS, dragon_body, ring_body, iss_body,
                                                contact_obj.contact,
                                                contact_obj.iss_surface,
                                                contact_obj.dragon_surface, dyn_manager, mate_attach, ring_attach, mate_detach);
         P1 (DYNAMICS, "scheduled") publish_switches();
         P_DYN("derivative") mech.compute_forces(dragon_body, ring_body, iss_body);
+    }
+
+    /* Without flight software the input file may set release_cmd itself */
+    void take_release()
+    {
+        if(simlink.enabled)
+        {
+            mech.release_cmd = simlink.release_cmd;
+        }
     }
 
     void publish_switches()

@@ -189,7 +189,7 @@ void Test_Main_ReceiveErrorExitsWithError(void)
 
 /* =============================================================== ACT_REQ */
 
-/* README intro/Allocation/Interfaces: one ACT_REQ gives exactly one THRUSTER_CMD that echoes Seq and GncPhase,
+/* README intro/Allocation/Interfaces: one ACT_REQ gives exactly one THRUSTER_CMD that echoes Seq, GncPhase and MechCmd,
  * with on-times in [0, MaxOnTime_s], deliverable by the table, and the achieved impulse reported */
 /* Verifies: FSW-RCS-004, FSW-RCS-001 */
 void Test_ActReq_PublishesOneThrusterCmdEchoingSeq(void)
@@ -207,6 +207,7 @@ void Test_ActReq_PublishesOneThrusterCmdEchoingSeq(void)
     UtAssert_UINT32_EQ(Cmd->Seq, 4242);
     UtAssert_UINT32_EQ(Cmd->Cmd.NumThrusters, SIMLINK_NUM_THRUSTERS);
     UtAssert_INT32_EQ(Cmd->Cmd.GncPhase, 3);
+    UtAssert_UINT32_EQ(Cmd->Cmd.MechCmd, 0xA5000001u + 4242);
     for (i = 0; i < SIMLINK_NUM_THRUSTERS; i++)
     {
         UtAssert_True(isfinite(Cmd->Cmd.OnTime_s[i]) && Cmd->Cmd.OnTime_s[i] >= 0.0f &&
@@ -361,6 +362,7 @@ void Test_ActReq_NoTableStillAnswersAllClosed(void)
     Cmd = OnlyCmd();
     UtAssert_UINT32_EQ(Cmd->Seq, 77);
     UtAssert_INT32_EQ(Cmd->Cmd.GncPhase, 2);
+    UtAssert_UINT32_EQ(Cmd->Cmd.MechCmd, 0xA5000001u + 77);
     UtAssert_UINT32_EQ(Cmd->Cmd.NumThrusters, SIMLINK_NUM_THRUSTERS);
     UtAssert_True(AllClosed(Cmd), "all valves closed");
     UtAssert_True(Cmd->AchievedLinImpulse_Ns[2] == 0.0f, "no impulse claimed");

@@ -165,7 +165,7 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 
 | ID | Requirement | Source | Method |
 |---|---|---|---|
-| IF-001 | The simulation and flight software shall exchange SimLink v6 frames as defined in [SIMLINK_ICD.md](SIMLINK_ICD.md), built from one shared C header. | ICD | T |
+| IF-001 | The simulation and flight software shall exchange SimLink v7 frames as defined in [SIMLINK_ICD.md](SIMLINK_ICD.md), built from one shared C header. | ICD | T |
 | IF-002 | The simulation shall hold its integration at each cycle until flight software answers; an answer later than 500 ms of real time shall close all valves, and the link shall re-engage by itself. | ICD | I |
 | IF-003 | Under dispersed conditions, the closed loop shall complete with no lock-step timeouts, corrupt frames or rejected commands. | Design | T |
 | IF-004 | The ground's message IDs, packet layouts, command codes, events and limits shall match the flight software's headers and tables. | Design | T |

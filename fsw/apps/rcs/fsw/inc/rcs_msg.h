@@ -21,6 +21,7 @@ typedef struct
     int32                     GncPhase;              /* passed through for HUD display */
     float                     LinImpulse_Ns[3];      /* body frame, N·s                */
     float                     AngImpulse_Nms[3];     /* body frame, N·m·s              */
+    uint32                    MechCmd;               /* SIMLINK_MECH_CMD_*, passed through to the sim */
 } RCS_ActReqMsg_t;
 
 /* Ground command codes */
@@ -73,7 +74,7 @@ typedef struct
 
 /* Layout checks: GNC and RCS exchange ACT_REQ on the Software Bus, and the
 ** ground (ground/mission_db.py) decodes RCS_HK with a fixed struct format. */
-CompileTimeAssert(sizeof(RCS_ActReqMsg_t) == 48, RCS_ActReqLayoutChanged);
+CompileTimeAssert(sizeof(RCS_ActReqMsg_t) == 52, RCS_ActReqLayoutChanged);
 CompileTimeAssert(sizeof(RCS_NoArgsCmd_t) == 8, RCS_NoArgsCmdLayoutChanged);
 CompileTimeAssert(sizeof(RCS_SetThrusterUseCmd_t) == 12, RCS_SetThrusterUseCmdLayoutChanged);
 CompileTimeAssert(sizeof(RCS_HkTlm_t) == 80, RCS_HkLayoutChanged);
