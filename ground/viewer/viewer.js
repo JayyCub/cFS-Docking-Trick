@@ -159,7 +159,7 @@ function buildFromGeometry(g) {
   marks = buildThrusterMarks(g.DRACO);
   dragon.add(...marks.objects);
 
-  // Approach corridor: 15 deg cone out of the ISS port, 30 m long.
+  // Approach corridor: 15 deg cone out of the ISS port, 30 m long; updateCamera() grows it for a longer approach.
   {
     const len = 30, half = THREE.MathUtils.degToRad(15);
     const geo = new THREE.ConeGeometry(len * Math.tan(half), len, 48, 1, true);
@@ -350,6 +350,10 @@ document.querySelectorAll('#cams button').forEach(b => b.addEventListener('click
 const local = (obj, p) => v3(p).applyMatrix4(obj.matrixWorld);
 const localDir = (obj, d) => v3(d).transformDirection(obj.matrixWorld);
 function updateCamera() {
+  if (corridor) {
+    const range = dragon.position.distanceTo(local(iss, G.ISS_PORT_POS));
+    corridor.scale.setScalar(Math.max(corridor.scale.x, range / 30));
+  }
   dragon.updateMatrixWorld(); iss.updateMatrixWorld();
   if (!G) return;
   const port = G.DRAGON_PORT_POS;
@@ -369,8 +373,9 @@ function updateCamera() {
     camera.up.copy(localDir(iss, [T[0][1], T[1][1], T[2][1]]));
     camera.lookAt(local(iss, at([0, 0, 5])));
   } else if (camMode === 'wide') {
-    const mid = dragon.position.clone().lerp(local(iss, G.ISS_PORT_POS), 0.5);
-    camera.position.copy(mid).add(new THREE.Vector3(10, 45, -18));
+    const port = local(iss, G.ISS_PORT_POS), mid = dragon.position.clone().lerp(port, 0.5);
+    const back = Math.max(1, dragon.position.distanceTo(port) / 45);      // keep both in the picture
+    camera.position.copy(mid).addScaledVector(new THREE.Vector3(10, 45, -18), back);
     camera.up.copy(ZENITH);
     camera.lookAt(mid);
   } else {
