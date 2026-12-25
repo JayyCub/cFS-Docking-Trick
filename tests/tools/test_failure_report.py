@@ -65,7 +65,7 @@ class Verdicts(unittest.TestCase):
         self.assertIn("thruster dead T04", text)
 
 
-# Verifies: SIM-010 (random failures per seed)
+# Verifies: SIM-010 (port errors and random failures per seed)
 class Draws(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -76,7 +76,30 @@ class Draws(unittest.TestCase):
     def draw(self, seed):
         ns = dict(self.nominal)
         exec(self.source, ns)
+        ns["disperse_ports"](ns["dispersion_rng"]("ports", seed))
         return ns
+
+    def test_a_seed_repeats_and_seeds_differ(self):
+        a, b, c = self.draw(3), self.draw(3), self.draw(4)
+        self.assertEqual(a["ISS_PORT_POS"], b["ISS_PORT_POS"])
+        self.assertNotEqual(a["ISS_PORT_POS"], c["ISS_PORT_POS"])
+
+    def test_ports_stay_close_to_the_drawing_and_square(self):
+        for seed in range(200):
+            ns = self.draw(seed)
+            for pos, T, limit_m, limit_deg in (("DRAGON_PORT_POS", "DRAGON_PORT_T", 0.012, 0.35),
+                                               ("ISS_PORT_POS", "ISS_PORT_T", 0.06, 0.7),
+                                               ("LIDAR_POS", "LIDAR_T", 0.012, 0.35)):
+                self.assertLess(math.dist(ns[pos], self.nominal[pos]), limit_m)
+                A, B = ns[T], self.nominal[T]
+                trace = sum(A[i][j] * B[i][j] for i in range(3) for j in range(3))
+                self.assertLess(math.degrees(math.acos(min(1.0, (trace - 1) / 2))), limit_deg)
+                for i in range(3):
+                    for j in range(3):
+                        dot = sum(A[k][i] * A[k][j] for k in range(3))
+                        self.assertAlmostEqual(dot, float(i == j), places=9)
+            # The reflectors follow the station's port
+            self.assertLess(math.dist(ns["ISS_REFLECTOR_POS"], ns["ISS_PORT_POS"]), 0.006)
 
     def test_random_failures_are_complete_and_only_touch_known_switches(self):
         ns = self.draw(1)

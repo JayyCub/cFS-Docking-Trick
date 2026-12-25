@@ -769,6 +769,7 @@ The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/disper
 |---|---|
 | Start state | Position 0.6 m (1σ per axis) around nominal; extra attitude error 4° (1σ); residual drift 3 mm/s |
 | Mass properties | Dry mass ±2 %, CoM 2 cm lateral / 5 cm axial, propellant load ±100 kg |
+| Docking ports and LIDAR | Position and alignment of each part as built, 1σ per axis: Dragon's port 2 mm and 0.05°, the station's port 10 mm and 0.10°, its reflectors 1 mm and 0.03° more, the LIDAR 2 mm and 0.05° (assumed values) |
 | Orbit | ISS true anomaly and orbit plane uniform: Sun angle, eclipses and star-tracker blinding all vary |
 | Sensors | Gyro bias 2e-6 rad/s, accelerometer bias 3e-5 m/s² (1σ), IMU location 5 cm, independent noise seeds |
 | Thrusters | Independent seed for the unit thrust (2 %) and pointing (0.3°) errors |
@@ -781,13 +782,13 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
 | Closing speed at contact | 0.080 m/s mean (0.079–0.081; IDSS band 0.05–0.10) |
-| Lateral miss at contact | 1.0 cm mean, 2.2 cm worst |
-| Misalignment at contact | 0.65° mean, 0.79° worst |
+| Lateral miss at contact | 0.9 cm mean, 1.9 cm worst |
+| Misalignment at contact | 0.62° mean, 0.87° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.003 mm lateral and 0.003° worst; the model has no manufacturing or alignment tolerances, so real ports would not line up this well |
-| Propellant, 25 m to contact | 19.8 kg mean, 22.8 kg worst |
+| Hard-mate alignment | 0.003 mm lateral and 0.003° worst; the hard-mate model pulls the two port frames together exactly, so real ports would not line up this well |
+| Propellant, 25 m to contact | 19.2 kg mean, 21.7 kg worst |
 | Lock-step and link | no timeouts, no corrupt or rejected frames (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
-| Against the previous baseline | capture damping added ([§7.5](#75-the-docking-system-dockingmechanism)): average peak ring load falls from 1.2 to 0.3 kN and hard-mate misalignment from 0.17° to 0.003°; every other metric's mean within 0.3 baseline sd, spread within 1.4× (`tools/mc_compare.py`) |
+| Against the previous baseline | small port and LIDAR errors added to the dispersions: every metric's mean within 0.4 baseline sd, spread within 1.6× (`tools/mc_compare.py`). The misalignment at contact spreads more, 0.15° against 0.10° ([VV_REPORT.md §5](VV_REPORT.md#5-analyses)) |
 | IDSS contact conditions | all met in every case (`tools/mc_verify.py`; [VV_REPORT.md §4](VV_REPORT.md#4-mission-results-against-the-idss-contact-conditions)) |
 
 ```bash

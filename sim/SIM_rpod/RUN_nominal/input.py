@@ -38,6 +38,7 @@ if _seed:
     _exec("Modified_data/dispersions.py")
     _rng = random.Random(int(_seed))
     disperse_geometry(_rng)
+    disperse_ports(dispersion_rng("ports", int(_seed)))
 
 _exec("Modified_data/vehicles.py")
 _exec("Modified_data/hardware.py")

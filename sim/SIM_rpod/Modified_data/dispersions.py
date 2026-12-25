@@ -3,14 +3,16 @@
 # Monte Carlo dispersions, driven by RPOD_SEED (see tools/monte_carlo.sh).
 #
 #   disperse_geometry(rng)  before vehicles.py: start pose, mass properties, orbit
+#   disperse_ports(rng)    before vehicles.py: how the docking ports, the LIDAR and
+#                          its reflectors were built and aligned
 #   random_failure(rng)    one hardware failure at a random time (RPOD_FAILURES=1)
 #   disperse_hardware(rng, seed)
 #                           after hardware.py: sensor and thruster unit errors;
 #                           seed also reseeds the sensor and RCS generators
 #
 # Each draw but random_failure's is a plausible as-built / as-flown variation, not a
-# fault. Failures have a generator of their own (dispersion_rng), so adding them
-# left every older draw of a seed as it was. Flight
+# fault. Ports and failures have generators of their own (dispersion_rng), so
+# adding them left every older draw of a seed as it was. Flight
 # software keeps its nominal tables, so every dispersion is a modelling error it
 # has to absorb.
 ################################################################################
@@ -19,6 +21,14 @@ import math
 import random
 
 DISPERSION_LOG = {}
+
+# How far from its drawing each part is, 1 sigma per axis: (position m, angle
+# deg). Assumed: sizes typical of machined, surveyed structure, not published
+# values. The station's reflectors are surveyed against its port, so they share
+# the port's error and add a small one of their own.
+PORT_SIGMA = {"dragon_port": (0.002, 0.05), "iss_port": (0.010, 0.10),
+              "reflector": (0.001, 0.03), "lidar": (0.002, 0.05)}
+
 
 def dispersion_rng(what, seed):
     return random.Random("%s-%d" % (what, seed))
@@ -61,6 +71,30 @@ def disperse_geometry(rng):
     DISPERSION_LOG.update(start_offset_m=d, start_att_extra_deg=math.degrees(ang),
                           dry_mass=DRAGON_DRY_MASS, prop_mass=DRAGON_PROP_MASS,
                           true_anomaly_deg=math.degrees(ISS_TANOM), raan_deg=math.degrees(ISS_RAAN))
+
+
+def _built(pos, T, off_m, off_deg):
+    """A part's position and axes (its columns) with the building error, given in
+    the part's own axes, added."""
+    ang = math.sqrt(sum(a * a for a in off_deg))
+    R = _rot_about([a / ang for a in off_deg], math.radians(ang)) if ang > 0 else [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    return ([pos[i] + sum(T[i][k] * off_m[k] for k in range(3)) for i in range(3)],
+            [[sum(T[i][k] * R[k][j] for k in range(3)) for j in range(3)] for i in range(3)])
+
+
+def disperse_ports(rng):
+    """The ports as built. The flight software's tables keep the drawing's values."""
+    global DRAGON_PORT_POS, DRAGON_PORT_T, ISS_PORT_POS, ISS_PORT_T
+    global ISS_REFLECTOR_POS, ISS_REFLECTOR_T, LIDAR_POS, LIDAR_T
+    err = {}
+    for part, (sigma_m, sigma_deg) in PORT_SIGMA.items():
+        err[part] = ([rng.gauss(0, sigma_m) for _ in range(3)], [rng.gauss(0, sigma_deg) for _ in range(3)])
+    DRAGON_PORT_POS, DRAGON_PORT_T = _built(DRAGON_PORT_POS, DRAGON_PORT_T, *err["dragon_port"])
+    LIDAR_POS, LIDAR_T = _built(LIDAR_POS, LIDAR_T, *err["lidar"])
+    ISS_PORT_POS, ISS_PORT_T = _built(ISS_PORT_POS, ISS_PORT_T, *err["iss_port"])
+    ISS_REFLECTOR_POS, ISS_REFLECTOR_T = _built(ISS_PORT_POS, ISS_PORT_T, *err["reflector"])
+    DISPERSION_LOG.update(ports={part: {"mm": [1000 * m for m in off], "deg": deg}
+                                 for part, (off, deg) in err.items()})
 
 
 # Relative chance of each kind of failure. Assumed, to exercise every response;

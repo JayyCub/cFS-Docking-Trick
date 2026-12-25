@@ -83,6 +83,7 @@ ISS_PORT_T = [[0.0, 0.0, 1.0],    # rows of T_isss_tp: columns are X_tp, Y_tp, Z
               [-1.0, 0.0, 0.0],
               [0.0, -1.0, 0.0]]
 ISS_REFLECTOR_POS = list(ISS_PORT_POS)         # LIDAR target at the port centre
+ISS_REFLECTOR_T = [list(row) for row in ISS_PORT_T]  # and its axes: the port's
 
 # Torque equilibrium attitude the ISS flies (+XVV), relative to LVLH, rad.
 ISS_TEA_YAW = math.radians(-2.0)
