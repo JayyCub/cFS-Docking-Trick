@@ -1,6 +1,6 @@
 # Plan: camera navigation as a backup to the LIDAR
 
-Status: built on 24 December 2026, not yet flown. As built it differs from this plan in three places: relative navigation ends 30 s after the last precise fix (not 60 s), SimLink is v8 (undocking took v7), and NAV's allowance for the camera's fixed errors is the table field `CamBiasSigma_rad`. Written 24 December 2026 against `b18bc72` plus the uncommitted GO-interlock and propellant-alert work then on `gnc/go-interlock`. Line numbers will drift; symbols are given so they can be found again. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
+Status: built on 24 December 2026, flown on the 25th. As built it differs from this plan in three places: relative navigation ends 30 s after the last precise fix (not 60 s), SimLink is v8 (undocking took v7), and NAV's allowance for the camera's fixed errors is the table field `CamBiasSigma_rad`. Written 24 December 2026 against `b18bc72` plus the uncommitted GO-interlock and propellant-alert work then on `gnc/go-interlock`. Line numbers will drift; symbols are given so they can be found again. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
 
 How sure each statement is: **[read]** seen in the code, **[recorded]** taken from an existing flight recording, **[calculated]** by hand, **[inferred]** reasoning not yet tested. Nothing was built or flown for this plan.
 

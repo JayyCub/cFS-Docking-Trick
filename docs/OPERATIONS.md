@@ -466,7 +466,7 @@ cFS does its own navigation. The sim sends raw sensor readings (gyro, accelerome
 - **GNC needs a few seconds after start.** NAV initialises attitude from the star tracker and position from the first LIDAR fix, and reports relative nav VALID once its velocity estimate has converged (a few seconds at 25 m). Until then a GO only holds attitude.
 - **The viewer shows both sides.** Its truth column is the simulation; its flight-software column is what NAV believes. They agree to 1–3 cm on approach.
 - **Star tracker heads get blinded.** Depending on where the station is in its orbit, the Sun can fall inside a head's 26° exclusion cone. The sensor switches heads; if both are blind, NAV carries attitude on the gyro with its estimated bias. The viewer shows which head is in use.
-- **After capture** the LIDAR is inside its 0.3 m minimum range, so NAV falls back to relative GPS and goes invalid. That's expected once docked. It restarts its filter at an undocking.
+- **After capture** the LIDAR is inside its 0.3 m minimum range, so NAV uses the docking camera (NAV event 20 can come and go around 0.3 m). Without the camera it goes invalid, which is harmless once docked. It restarts its filter at an undocking.
 
 The ground console's NAV panel shows validity, the σ's, LIDAR fixes used/rejected, the last innovation (under about 3 σ is normal), and NAV's bias estimates. The sim's true biases are about 0.3–0.4 °/h and 2–3 µg; NAV's estimates drift toward them over a few minutes. To test degraded modes, fail a sensor in the running sim (see [Fault injection](#fault-injection)).
 
@@ -564,5 +564,5 @@ Flight software's model of the vehicle (`gnc_param_tbl.c`, `rcs_thr_tbl.c`, `nav
 - **HS CPU and system monitoring under Docker Desktop.** HS's Linux system monitor reads `/proc/schedstat`, which Docker Desktop's VM kernel doesn't provide. HS logs `Error in system monitor initialization` at boot and reports no CPU load (the console shows `---`). Application monitoring, event monitoring and everything else in HS work normally. On a Linux host with a standard kernel the monitor works.
 - **Closed-loop runs are statistically, not bitwise, repeatable.** See [Testing](#testing).
 - **Trick and JEOD are a native install.** The flight software and ground tools run anywhere Docker and Python do; the simulation needs Trick and JEOD built on the host (macOS or Linux). CI therefore builds and tests the flight software against the Python world stand-in, not against Trick.
-- **After capture** NAV falls back to relative GPS and reports invalid (the LIDAR is inside its minimum range). Harmless once docked.
+- **After capture** NAV runs on the docking camera (the LIDAR is inside its minimum range), or reports invalid if the camera is off. Harmless once docked.
 - **The Dragon 3D model's licence is unknown** (see [THIRD_PARTY.md](../THIRD_PARTY.md)); it is a visual asset only.

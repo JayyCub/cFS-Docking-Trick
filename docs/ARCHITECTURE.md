@@ -523,7 +523,7 @@ Two commands: `UNDOCK_ARM`, accepted only at hard mate, then `UNDOCK` within 30 
 
 - **Nothing fires while attached.** `ComputeControl` returns zero whenever the capture or hard-mate switch is set, whatever the phase.
 - **ABORT** before release withdraws the request and stays docked; after it, DEPART, even inside the 10 s. If the hooks let go after an undocking was given up, GNC retreats: it never drifts in DOCKED.
-- **Navigation.** NAV restarts its translation filter as the capture switch clears, because docked it had only relative GPS. The LIDAR is back at 0.3 m, about 6 s later. Without relative navigation for 30 s, GNC starts DEPART; once it has been usable, LC's 10 s rule (AP 2) is quicker. The corridor and attitude monitors count from the Backing step on.
+- **Navigation.** NAV restarts its translation filter as the capture switch clears, because docked it had no LIDAR, and with the camera off only relative GPS. The LIDAR is back at 0.3 m, about 6 s later. Without relative navigation for 30 s, GNC starts DEPART; once it has been usable, LC's 10 s rule (AP 2) is quicker. The corridor and attitude monitors count from the Backing step on.
 - **GO is refused** from UNDOCK on: the ring is retracted, so there is no second docking.
 
 #### The abort manoeuvre (DEPART) and passive safety
@@ -1004,7 +1004,7 @@ Full detail is in [OPERATIONS.md](OPERATIONS.md).
 
 - **After an undocking:** a second docking (the ring would have to extend again), and undockings in the Monte Carlo.
 - **Plume impingement** loads on the station, and thruster failure injection from the console.
-- **Navigation after capture.** Once the LIDAR is inside its minimum range, NAV falls back to relative GPS and goes invalid. Harmless when docked (GNC is in DOCKED, FDIR doesn't monitor it), but untidy; the mechanism switches could gate it.
+- **Navigation after capture.** Inside the LIDAR's minimum range the docking camera carries on, so navigation stays valid while docked. After an approach flown on the camera alone, NAV can restart its filter once or twice while the ring draws Dragon in. Harmless (guidance has ended), but untidy.
 - **Mechanism trade studies** with the Monte Carlo: approach speed, attenuator tuning and latch windows against capture margin.
 - **UT-Assert unit tests** for the four mission apps, and requirements traceability with a verification report.
 - **Console panels** for the files onboard (FM), the vehicle summary (HK) and the GNC internals (MD).

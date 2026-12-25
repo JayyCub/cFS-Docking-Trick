@@ -637,9 +637,16 @@ that, 32 s is the design; the rest is probably SC's 1 Hz wake-up at some 25 time
 real time (see F-9). The 15 s
 dropout still docks.
 
+**Since then** the docking camera backs up the LIDAR (FSW-NAV-014). Flown on 25
+December 2026, `lidar_loss` docks on the camera, 1.3 cm off centre at 0.081 m/s;
+NAV's error before contact stayed within 0.52 of its limit, and under 0.23 cm
+inside 2 m. With the camera dead as well (`lidar_camera_loss`) Dragon aborts, as
+before. On the camera alone NAV restarted its filter twice after capture, while the
+ring drew Dragon in; guidance has ended by then.
+
 ### F-12 A stuck-open thruster blamed on healthy ones
 
-**Status:** detection fixed on 24 December 2026, replayed but not flown again; the response is open.
+**Status:** detection fixed on 24 December 2026 and flown again on the 25th; the response is open.
 
 First flight with a thruster jammed open (`thruster_stuck_open`, T08 from 300 s).
 Guidance held Dragon off the port against it, 3 to 7 m out and up to 24° off in
@@ -651,7 +658,8 @@ would have switched off good ones.
 **Fix.** RCS first looks for one thruster that explains what the commands do not
 (FSW-RCS-009). Replayed over this flight it names T08 after 1 s and nothing else;
 over 126 other recordings (failure campaigns, scenarios and dispersed healthy
-flights) it names none open, and its weak-thruster findings are unchanged.
+flights) it names none open, and its weak-thruster findings are unchanged. Flown again, RCS
+named T08 and blamed no other thruster; Dragon still hovers and burns 728 kg.
 
 **Open.** Whether flight software should ABORT by itself when a thruster is stuck
 open. Today the operator has to. `ABORT` with a thruster stuck open has not been flown.
