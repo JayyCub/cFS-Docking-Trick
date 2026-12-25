@@ -26,6 +26,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 - All 20 Monte Carlo cases dock and meet every requirement. Peak ring load falls from 1.7 to 1.2 kN on average; hard mate is slightly looser, at worst 0.29 mm and 0.35° against tolerances of 6 mm and 0.6°. The Monte Carlo baseline is replaced.
 - **Capture damping.** Once the three latches hold, the docking system damps Dragon's motion against the station. Dragon used to keep swinging on the ring, by up to 1.5°, and mated wherever the swing happened to be (0.5999° against the 0.6° limit in one flight of 60). It is now still when the hooks close, and no longer bounces back into the ring after capture: average peak ring load falls from 1.2 to 0.3 kN. The Monte Carlo baseline is replaced again.
 - **Thruster health.** `hw.rcs.health[0..15]` (0 to 1, default 1) scales one Draco's thrust, torque and propellant flow, and can be changed at any moment of a flight, even in the middle of a pulse. Flight software is not told. The recording gains the 16 values.
+- **Random failures in the Monte Carlo.** `RPOD_FAILURES=1 tools/monte_carlo.sh` adds one random hardware failure to each seed and ends with `tools/failure_report.py`: the share of flights that stayed safe, with its uncertainty.
 - **Stuck-open and slow thruster valves.** `hw.rcs.stuck_open[0..15]` jams a Draco open; `open_delay_s` and `close_delay_s` make its valve up to 0.1 s late. New scenarios `thruster_stuck_open` and `thruster_slow`.
 
 ### Ground

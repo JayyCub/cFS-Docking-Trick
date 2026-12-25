@@ -153,6 +153,7 @@ Simulation switches (environment variables, see the top of `RUN_nominal/input.py
 | `RPOD_STOP=<s>` | Stop time (default 3600 s) |
 | `RPOD_NO_CFS=1` | Run the world without flight software (valves closed): dynamics checks, viewer work |
 | `RPOD_SEED=<n>` | Monte Carlo case: dispersed start, mass properties, orbit geometry, hardware errors |
+| `RPOD_FAILURES=1` | With `RPOD_SEED`: one random hardware failure at a random time |
 | `RPOD_SCENARIO=<name>` | Start pose and failures ([Scenarios](#scenarios)); combines with `RPOD_SEED` |
 | `RPOD_CFS_HOST`, `RPOD_VS_PORT` | Where SIM_IO is; variable-server port |
 
@@ -461,6 +462,7 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |
 | Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | 1–2 min |
 | Monte Carlo | `tools/monte_carlo.sh 1 20` | ~2 min per case |
+| Monte Carlo with random failures | `RPOD_FAILURES=1 tools/monte_carlo.sh 1 100`: how often Dragon stays safe (`tools/failure_report.py`, also run on its own over an earlier run) | ~2 min per case |
 | Watch a Monte Carlo in the browser | `python3 tools/mc_dashboard.py`, or `--lan` for a phone (below) | - |
 | Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20`, or `python3 tools/mc_compare.py <baseline> <candidate>` | seconds after the run |
 | Profiling (Trick per-job timing) | `tools/closed_loop.sh RUN_profile 1100`, then read `RUN_profile/log_frame_userjobs_main.trk` | ~1 min |

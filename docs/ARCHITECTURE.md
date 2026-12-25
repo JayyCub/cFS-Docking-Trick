@@ -798,6 +798,8 @@ python3 tools/mc_compare.py <baseline.jsonl> <candidate.jsonl>    # or compare t
 
 The Monte Carlo builds the sim and cFS once and flies every case on that build. **Regression gate.** Because closed-loop runs are not bit-for-bit repeatable (§3.4), a change to flight software is judged against a baseline run of the same seeds (`tests/mc_baseline/seeds_1_20.jsonl`, the results in the table above): `tools/mc_compare.py` fails if any case loses docking, aborts or reports a link, lock-step or summary error, and flags any metric whose mean moved by more than one baseline standard deviation or whose spread more than doubled.
 
+**With random failures.** `RPOD_FAILURES=1` gives each seed one hardware failure at a random time between 60 and 500 s as well: a thruster dead, weak, stuck open or slow, two thrusters dead, or a sensor or the ISS broadcast lost. `tools/failure_report.py` then judges each flight from the truth recording (docked, held, backed off, or unsafe) and gives the share that stayed safe with its 95 % interval. The mix of failures is chosen to exercise every response, not to match failure rates of real hardware. No GO is sent after an automatic stop, and there is no baseline.
+
 This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_filter_sim.c`) of the Unity era. Both carried their own simplified world in the old frames; the Trick/JEOD world is now the only truth model.
 
 ### 13.5 Continuous integration
@@ -932,6 +934,7 @@ cFS-Docking-Trick/
 │   ├── mm.py, fm.py, cfdp_get.py   memory diagnostics, file listings, CFDP file downlink
 │   ├── closed_loop.sh, auto_go.py   unattended cFS + sim run
 │   ├── monte_carlo.sh, run_summary.py, mc_compare.py   Monte Carlo, verdicts, regression gate
+│   ├── failure_report.py         random-failure Monte Carlo: how often Dragon stayed safe
 │   ├── mc_dashboard.py           watch a Monte Carlo in a browser (read-only)
 │   ├── run_scenarios.py          fly every scenario, check each against its expected ending
 │   ├── thruster_failures.py      fly a list of thruster failures, judge how flight software coped
