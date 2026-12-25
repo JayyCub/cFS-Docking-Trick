@@ -224,7 +224,8 @@ class DemoVehicle:
                   min_impulse_drops=self.cycle // 3, min_impulse_rounds=self.cycle // 9,
                   last_residual_norm=0.02 + 0.01 * stage, last_max_on_time_s=0.04 if fired else 0.0,
                   last_fired_mask=fired, prop_used_kg=0.02 * self.cycle,
-                  prop_window_kg=min(0.02 * self.cycle, 4.0))
+                  prop_window_kg=min(0.02 * self.cycle, 4.0),
+                  **{f"thrust_pct_T{i:02d}": 100 for i in range(db.N_THRUSTERS)})
 
     def evs_hk(self):
         with self.lock:

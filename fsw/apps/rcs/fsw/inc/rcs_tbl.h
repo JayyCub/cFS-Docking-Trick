@@ -39,6 +39,11 @@ typedef struct
     float             Isp_s;          /* specific impulse, for the propellant estimate (s)     */
     float             PropWindowLimit_kg; /* propellant commanded over the last
                                       ** RCS_PROP_WINDOW_CYCLES cycles that raises the alert   */
+    float             Mass_kg;        /* vehicle mass and principal inertia: how the vehicle   */
+    float             Inertia_kgm2[3]; /* should answer a thruster (weak-thruster monitor only) */
+    float             ImuPos_m[3];    /* IMU position relative to the CoM, body axes (m)       */
+    float             WeakLimit;      /* a thruster surely delivering less than this share of
+                                      ** its commanded thrust is reported                      */
     RCS_ThrusterDef_t Thruster[RCS_MAX_THRUSTERS];
 } RCS_ThrTbl_t;
 

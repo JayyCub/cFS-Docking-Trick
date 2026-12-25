@@ -53,6 +53,15 @@ typedef struct
     uint16 FiredMask;
 } RCS_AllocResult_t;
 
+/* The weak-thruster monitor (rcs_health.c) */
+typedef struct
+{
+    double Eff[RCS_MAX_THRUSTERS];                     /* share of commanded thrust delivered   */
+    double P[RCS_MAX_THRUSTERS][RCS_MAX_THRUSTERS];    /* its covariance                        */
+    uint32 Streak[RCS_MAX_THRUSTERS];                  /* cycles in a row that would change ... */
+    uint16 Suspect;                                    /* ... this: bit i = thruster i is weak   */
+} RCS_Health_t;
+
 typedef struct
 {
     uint32          RunStatus;
@@ -68,6 +77,12 @@ typedef struct
     uint32 LastSeq;
     uint32 PropIdx;
     float  PropCycle_kg[RCS_PROP_WINDOW_CYCLES];
+
+    /* Weak-thruster monitor. The last command is in ThrCmdMsg. */
+    RCS_Health_t Health;
+    bool         HaveRate;     /* Rate_B is the body rate when the command for RateSeq went out */
+    uint32       RateSeq;
+    float        Rate_B[3];
 } RCS_Data_t;
 
 extern RCS_Data_t RCS_Data;
@@ -76,8 +91,14 @@ void         RCS_Main(void);
 CFE_Status_t RCS_Init(void);
 
 /* rcs_alloc.c */
+void  RCS_Column(const RCS_ThrusterDef_t *T, double c[6]);
 void  RCS_Allocate(const RCS_ThrTbl_t *Tbl, const float Lin[3], const float Ang[3], RCS_AllocResult_t *Out);
 bool  RCS_KeepsControl(const RCS_ThrTbl_t *All, const RCS_ThrTbl_t *Left);
 int32 RCS_ValidateThrTbl(void *TblPtr);
+
+/* rcs_health.c */
+void RCS_HealthReset(RCS_Health_t *H);
+void RCS_HealthUpdate(RCS_Health_t *H, const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUSTERS],
+                      const float DeltaV[3], const float Before[3], const float After[3]);
 
 #endif /* RCS_H */

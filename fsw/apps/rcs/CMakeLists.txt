@@ -3,6 +3,7 @@ project(RCS C)
 add_cfe_app(rcs
     fsw/src/rcs.c
     fsw/src/rcs_alloc.c
+    fsw/src/rcs_health.c
 )
 
 # sim_io/fsw/inc: THRUSTER_CMD (this app's output) is the valve-driver

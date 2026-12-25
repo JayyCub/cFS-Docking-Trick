@@ -414,7 +414,7 @@ function updateSubsystems(d) {
     tile('rcsmin', `${r.min_impulse_drops} / ${r.min_impulse_rounds}`);
     tile('rcsres', r.last_residual_norm.toFixed(3));
     tile('rcson', (r.last_max_on_time_s * 1000).toFixed(0));
-    thrusters.outOfUse(r.out_of_use);
+    thrusters.reported({ outOfUse: r.out_of_use, weak: r.weak, percent: r.thrust_pct });
     tile('prop', r.prop_used_kg.toFixed(1));
     tile('propwin', r.prop_window_kg.toFixed(1), r.prop_alert ? 'red' : 'green');
   }

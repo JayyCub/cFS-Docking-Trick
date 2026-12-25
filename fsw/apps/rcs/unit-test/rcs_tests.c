@@ -38,7 +38,7 @@ static bool AllClosed(const SIM_IO_ThrusterCmdMsg_t *Cmd)
 
 /* ============================================================== init */
 
-/* README Interfaces/Table/Events: init registers filters, makes the pipe, subscribes the three inputs,
+/* README Interfaces/Table/Events: init registers filters, makes the pipe, subscribes the four inputs,
  * registers and loads the thruster table with the validation callback, and reports success */
 void Test_Init_Success(void)
 {
@@ -62,13 +62,14 @@ void Test_Init_Success(void)
     UtAssert_UINT32_EQ(RCS_UT_Init.InitMids[1], SIM_IO_THRUSTER_CMD_MID);
     UtAssert_UINT32_EQ(RCS_UT_Init.InitMids[1], 0x0898);
 
-    /* Pipe and subscriptions: ACT_REQ, SEND_HK, ground commands */
+    /* Pipe and subscriptions: ACT_REQ, SEND_HK, ground commands, SIM_STATE */
     UtAssert_StrCmp(RCS_UT_Init.PipeName, "RCS_PIPE", "pipe name");
     UtAssert_UINT32_EQ(RCS_UT_Init.PipeDepth, RCS_PIPE_DEPTH);
-    UtAssert_UINT32_EQ(RCS_UT_Init.NumSubs, 3);
+    UtAssert_UINT32_EQ(RCS_UT_Init.NumSubs, 4);
     UtAssert_UINT32_EQ(RCS_UT_Init.SubscribedMids[0], 0x08A2);
     UtAssert_UINT32_EQ(RCS_UT_Init.SubscribedMids[1], 0x18A2);
     UtAssert_UINT32_EQ(RCS_UT_Init.SubscribedMids[2], 0x1899);
+    UtAssert_UINT32_EQ(RCS_UT_Init.SubscribedMids[3], SIM_IO_SIM_STATE_MID);
 
     /* Table: name, size, file, and the validation callback */
     UtAssert_StrCmp(RCS_UT_Init.TblName, "ThrTbl", "table name");
@@ -111,12 +112,12 @@ void Test_Init_CreatePipeFails(void)
     UtAssert_STUB_COUNT(CFE_TBL_Register, 0);
 }
 
-/* Init failure: each of the three subscriptions can fail, and stops init there */
+/* Init failure: each of the four subscriptions can fail, and stops init there */
 void Test_Init_EachSubscribeFailureStopsInit(void)
 {
     int call;
 
-    for (call = 1; call <= 3; call++)
+    for (call = 1; call <= 4; call++)
     {
         RCS_UT_Setup();
         UT_SetDeferredRetcode(UT_KEY(CFE_SB_Subscribe), call, CFE_SB_MAX_MSGS_MET);
@@ -639,6 +640,109 @@ void Test_Cmd_ThrusterUseClearedByNewFlight(void)
     UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_USE_EID), 2);
 }
 
+/* ================================================ weak-thruster monitor */
+
+/* A push every cycle with the IMU's answer after it. Thruster Weak (if any) delivers nothing. */
+static void QueueFlight(uint32 FirstSeq, uint32 Cycles, int Weak, uint32 Valid, uint32 Mech)
+{
+    const float       Lin[3] = {0.0f, 0.0f, 100.0f};
+    double            Share[RCS_MAX_THRUSTERS];
+    float             dv[3], dw[3], Rate[3] = {0.0f, 0.0f, 0.0f};
+    RCS_AllocResult_t Res;
+    uint32            k;
+    int               i;
+
+    for (i = 0; i < RCS_MAX_THRUSTERS; i++)
+        Share[i] = (i == Weak) ? 0.0 : 1.0;
+    RCS_Allocate(&RCS_UT_FlightTbl, Lin, Zero3, &Res);
+    RCS_UT_Imu(&RCS_UT_FlightTbl, Res.OnTime_s, Share, dv, dw);
+    RCS_UT_QueueSimState(FirstSeq, Valid, Mech, Zero3, Rate);
+    for (k = 0; k < Cycles; k++)
+    {
+        RCS_UT_QueueActReq(FirstSeq + k, 2, Lin, Zero3);
+        for (i = 0; i < 3; i++)
+            Rate[i] += dw[i];
+        RCS_UT_QueueSimState(FirstSeq + k + 1, Valid, Mech, dv, Rate);
+    }
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+}
+
+/* README Weak thrusters: a dead one is reported once, by event and in HK, and nothing else happens to it */
+/* Verifies: FSW-RCS-008 */
+void Test_Weak_ReportedOnceAndLeftInUse(void)
+{
+    QueueFlight(1, 60, 5, SIMLINK_SENSOR_IMU, 0);
+    RCS_Main();
+    UtAssert_UINT32_EQ(NthHk(0)->WeakMask, 1u << 5);
+    UtAssert_UINT32_LT(NthHk(0)->Thrust_pct[5], 20);
+    UtAssert_UINT32_EQ(NthHk(0)->Thrust_pct[8], 100);
+    UtAssert_UINT32_EQ(NthHk(0)->OutOfUseMask, 0);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_WEAK_EID), 1);
+    UtAssert_UINT32_EQ(RCS_UT_FindEvent(RCS_THR_WEAK_EID)->EventType, CFE_EVS_EventType_ERROR);
+    UtAssert_True(strstr(RCS_UT_FindEvent(RCS_THR_WEAK_EID)->Text, "T05") != NULL, "the event names T05");
+}
+
+/* README Weak thrusters: a healthy flight reports nothing */
+void Test_Weak_HealthyFlightQuiet(void)
+{
+    QueueFlight(1, 60, -1, SIMLINK_SENSOR_IMU, 0);
+    RCS_Main();
+    UtAssert_UINT32_EQ(NthHk(0)->WeakMask, 0);
+    UtAssert_UINT32_EQ(NthHk(0)->Thrust_pct[5], 100);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_WEAK_EID), 0);
+}
+
+/* README Weak thrusters: without an IMU, in contact, or with no table the monitor rests; so it does when a cycle is
+ * missing and the readings do not belong to the last command */
+void Test_Weak_RestsWithoutMatchingReadings(void)
+{
+    uint32 k;
+
+    QueueFlight(1, 60, 5, 0, 0);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.Health.Suspect, 0);
+
+    RCS_UT_Setup();
+    QueueFlight(1, 60, 5, SIMLINK_SENSOR_IMU, SIMLINK_MECH_RING_CONTACT);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.Health.Suspect, 0);
+
+    RCS_UT_Setup();
+    UT_SetDefaultReturnValue(UT_KEY(CFE_TBL_GetAddress), CFE_TBL_ERR_UNREGISTERED);
+    QueueFlight(1, 60, 5, SIMLINK_SENSOR_IMU, 0);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.Health.Suspect, 0);
+
+    RCS_UT_Setup();
+    for (k = 0; k < 60; k++) /* every second frame lost */
+    {
+        RCS_UT_QueueSimState(2 * k + 1, SIMLINK_SENSOR_IMU, 0, Zero3, Zero3);
+        RCS_UT_QueueActReq(2 * k + 1, 2, (const float[3]) {0.0f, 0.0f, 100.0f}, Zero3);
+    }
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.Health.Suspect, 0);
+}
+
+/* A restarted simulation starts the monitor afresh. A SIM_STATE that overtakes a late request is no restart. */
+void Test_Weak_NewFlightStartsAfresh(void)
+{
+    QueueFlight(100, 60, 5, SIMLINK_SENSOR_IMU, 0);
+    RCS_UT_QueueActReq(1, 0, Zero3, Zero3);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_Main();
+    UtAssert_UINT32_EQ(NthHk(0)->WeakMask, 1u << 5);
+    UtAssert_UINT32_EQ(NthHk(1)->WeakMask, 0);
+    UtAssert_UINT32_EQ(NthHk(1)->Thrust_pct[5], 100);
+
+    RCS_UT_Setup();
+    RCS_UT_QueueThrusterUse(8, 0);
+    RCS_UT_QueueActReq(10, 0, Zero3, Zero3);
+    RCS_UT_QueueSimState(12, SIMLINK_SENSOR_IMU, 0, Zero3, Zero3);
+    RCS_UT_QueueActReq(11, 0, Zero3, Zero3);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 1u << 8);
+}
+
 /* README Commands: a command of the wrong length is an error whatever its code, and does nothing */
 void Test_Cmd_WrongLengthRejected(void)
 {
@@ -735,6 +839,10 @@ void UtTest_Setup(void)
     T(Cmd_ThrusterUseRefusedWithoutControl);
     T(Cmd_ThrusterUseBadRequests);
     T(Cmd_ThrusterUseClearedByNewFlight);
+    T(Weak_ReportedOnceAndLeftInUse);
+    T(Weak_HealthyFlightQuiet);
+    T(Weak_RestsWithoutMatchingReadings);
+    T(Weak_NewFlightStartsAfresh);
     T(Main_UnknownMessageIgnored);
     T(Hk_ManagesTableAndPublishesCounters);
     T(Hk_EveryRequestPublishes);

@@ -30,7 +30,7 @@
 #define RCS_ZERO_REQ      1.0e-9
 
 /* Column i of B (unit thrust) */
-static void RCS_Column(const RCS_ThrusterDef_t *T, double c[6])
+void RCS_Column(const RCS_ThrusterDef_t *T, double c[6])
 {
     const float *r = T->Pos_m;
     const float *d = T->Dir;
@@ -375,6 +375,16 @@ int32 RCS_ValidateThrTbl(void *TblPtr)
         CFE_EVS_SendEvent(RCS_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
                           "RCS: table rejected — Isp %g, PropWindowLimit %g", (double)t->Isp_s,
                           (double)t->PropWindowLimit_kg);
+        return RCS_TBL_VALIDATE_ERR;
+    }
+    if (!(isfinite(t->Mass_kg) && t->Mass_kg > 0.0f) || !(t->WeakLimit > 0.0f && t->WeakLimit < 1.0f) ||
+        !(isfinite(t->Inertia_kgm2[0]) && t->Inertia_kgm2[0] > 0.0f) ||
+        !(isfinite(t->Inertia_kgm2[1]) && t->Inertia_kgm2[1] > 0.0f) ||
+        !(isfinite(t->Inertia_kgm2[2]) && t->Inertia_kgm2[2] > 0.0f) ||
+        !(isfinite(t->ImuPos_m[0]) && isfinite(t->ImuPos_m[1]) && isfinite(t->ImuPos_m[2])))
+    {
+        CFE_EVS_SendEvent(RCS_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
+                          "RCS: table rejected — Mass, Inertia, ImuPos or WeakLimit out of range");
         return RCS_TBL_VALIDATE_ERR;
     }
     for (i = 0; i < t->NumThrusters; i++)

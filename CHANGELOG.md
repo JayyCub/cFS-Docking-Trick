@@ -11,6 +11,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 - **GO is refused while Dragon is turning** faster than 0.3°/s on any axis (new table field `GoMaxRate_rads`). GO after an abort with failed thrusters used to start guidance on a tumbling vehicle.
 - **Propellant alert.** RCS estimates the propellant it commands, reports it in housekeeping (`PropUsed_kg`, `PropWindow_kg`, `PropAlert`; the packet grows from 52 bytes) and sends event 9 when 60 s take more than 9 kg. The console shows both numbers. New table fields `Isp_s` and `PropWindowLimit_kg`: older `rcs_thr_tbl` and `gnc_param_tbl` images no longer load.
 - **Taking a failed thruster out of use.** New RCS command `SET_THRUSTER_USE` (`gnc_cmd.py thruster-out N` / `thruster-in N`, and a button per thruster on the console): the others share its work. RCS refuses if Dragon could not then be controlled. Housekeeping lists the thrusters out of use (64 bytes).
+- **RCS notices weak and dead thrusters by itself.** It compares what the IMU feels each cycle with the valve commands and estimates the share of its thrust each thruster delivers (`rcs_health.c`). One that surely delivers less than 75 % raises event 11 and appears on the console; nothing is commanded. Replayed over recorded flights, it names every thruster at 50 % or less, usually within 4 to 15 s, and blames none in 220 healthy dispersed flights. RCS now also reads SIM_STATE. New table fields `Mass_kg`, `Inertia_kgm2`, `ImuPos_m`, `WeakLimit`; housekeeping grows to 80 bytes.
 
 ### Verification
 

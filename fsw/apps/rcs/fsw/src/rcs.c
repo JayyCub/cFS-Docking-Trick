@@ -13,6 +13,28 @@ static bool RCS_VerifyLength(const CFE_MSG_Message_t *MsgPtr, size_t Expected)
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static void RCS_HealthToHk(void)
+{
+    uint32 i;
+
+    RCS_Data.HkTlm.WeakMask = RCS_Data.Health.Suspect;
+    for (i = 0; i < RCS_MAX_THRUSTERS; i++)
+    {
+        double Pct = 100.0 * RCS_Data.Health.Eff[i] + 0.5;
+
+        RCS_Data.HkTlm.Thrust_pct[i] = (uint8)(Pct < 0.0 ? 0.0 : Pct > 255.0 ? 255.0 : Pct);
+    }
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static void RCS_ResetHealth(void)
+{
+    RCS_HealthReset(&RCS_Data.Health);
+    RCS_Data.HaveRate = false;
+    RCS_HealthToHk();
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /* A Seq that goes backwards means the simulation restarted: a new flight,  */
 /* with full tanks and every thruster in use.                               */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -25,6 +47,7 @@ static void RCS_CheckNewFlight(uint32 Seq)
         RCS_Data.HkTlm.PropUsed_kg   = 0.0f;
         RCS_Data.HkTlm.PropWindow_kg = 0.0f;
         RCS_Data.HkTlm.PropAlert     = 0;
+        RCS_ResetHealth();
         if (RCS_Data.HkTlm.OutOfUseMask != 0)
         {
             RCS_Data.HkTlm.OutOfUseMask = 0;
@@ -75,6 +98,56 @@ static void RCS_TrackPropellant(const RCS_ThrTbl_t *Tbl, const RCS_AllocResult_t
         CFE_EVS_SendEvent(RCS_PROP_EID, CFE_EVS_EventType_INFORMATION,
                           "RCS: propellant use back to normal — %.1f kg used", (double)Hk->PropUsed_kg);
     }
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* What the IMU felt over the last cycle, against what the valves were told */
+/* to do in it. Reports weak thrusters and stops there: the operator takes  */
+/* them out of use. Contact and capture push the vehicle too, so the        */
+/* monitor rests from the first touch of the docking ring.                  */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static void RCS_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
+{
+    const SIMLINK_SimState_t *S    = &Msg->State;
+    RCS_ThrTbl_t             *Tbl  = NULL;
+    bool                      Imu  = (S->SensorValid & SIMLINK_SENSOR_IMU) != 0;
+    uint16                    Was;
+    uint32                    i;
+    CFE_Status_t              Status;
+
+    /* No RCS_CheckNewFlight here: after a link timeout this can overtake the
+    ** request before it, which would then look like a restart. */
+    if (Imu && S->MechFlags == 0 && RCS_Data.HaveRate && Msg->Seq == RCS_Data.RateSeq + 1 &&
+        RCS_Data.ThrCmdMsg.Seq == RCS_Data.RateSeq)
+    {
+        Status = CFE_TBL_GetAddress((void **)&Tbl, RCS_Data.ThrTblHandle);
+        if (Status == CFE_SUCCESS || Status == CFE_TBL_INFO_UPDATED)
+        {
+            Was = RCS_Data.Health.Suspect;
+            RCS_HealthUpdate(&RCS_Data.Health, Tbl, RCS_Data.ThrCmdMsg.Cmd.OnTime_s, S->DeltaV_B, RCS_Data.Rate_B,
+                             S->GyroRate_B);
+            CFE_TBL_ReleaseAddress(RCS_Data.ThrTblHandle);
+            RCS_HealthToHk();
+
+            for (i = 0; i < RCS_MAX_THRUSTERS; i++)
+            {
+                if (!((Was ^ RCS_Data.Health.Suspect) & (1u << i)))
+                    continue;
+                if (RCS_Data.Health.Suspect & (1u << i))
+                    CFE_EVS_SendEvent(RCS_THR_WEAK_EID, CFE_EVS_EventType_ERROR,
+                                      "RCS: T%02u looks weak — delivers about %u %% of its commanded thrust",
+                                      (unsigned int)i, (unsigned int)RCS_Data.HkTlm.Thrust_pct[i]);
+                else
+                    CFE_EVS_SendEvent(RCS_THR_WEAK_EID, CFE_EVS_EventType_INFORMATION,
+                                      "RCS: T%02u delivers its thrust again (about %u %%)", (unsigned int)i,
+                                      (unsigned int)RCS_Data.HkTlm.Thrust_pct[i]);
+            }
+        }
+    }
+
+    RCS_Data.HaveRate = Imu;
+    RCS_Data.RateSeq  = Msg->Seq;
+    memcpy(RCS_Data.Rate_B, S->GyroRate_B, sizeof(RCS_Data.Rate_B));
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -279,6 +352,7 @@ CFE_Status_t RCS_Init(void)
 
     memset(&RCS_Data, 0, sizeof(RCS_Data));
     RCS_Data.RunStatus = CFE_ES_RunStatus_APP_RUN;
+    RCS_ResetHealth();
 
     Status = CFE_EVS_Register(RCS_EventFilters, sizeof(RCS_EventFilters) / sizeof(RCS_EventFilters[0]),
                               CFE_EVS_EventFilter_BINARY);
@@ -300,6 +374,8 @@ CFE_Status_t RCS_Init(void)
         Status = CFE_SB_Subscribe(CFE_SB_ValueToMsgId(RCS_SEND_HK_MID), RCS_Data.CmdPipe);
     if (Status == CFE_SUCCESS)
         Status = CFE_SB_Subscribe(CFE_SB_ValueToMsgId(RCS_CMD_MID), RCS_Data.CmdPipe);
+    if (Status == CFE_SUCCESS)
+        Status = CFE_SB_Subscribe(CFE_SB_ValueToMsgId(SIM_IO_SIM_STATE_MID), RCS_Data.CmdPipe);
     if (Status != CFE_SUCCESS)
     {
         CFE_EVS_SendEvent(RCS_PIPE_ERR_EID, CFE_EVS_EventType_ERROR, "RCS: pipe create/subscribe failed, RC=0x%08lX",
@@ -352,6 +428,11 @@ void RCS_Main(void)
                     RCS_ProcessActReq((const RCS_ActReqMsg_t *)BufPtr);
                 else
                     CFE_EVS_SendEvent(RCS_REQ_ERR_EID, CFE_EVS_EventType_ERROR, "RCS: ACT_REQ length error");
+                break;
+
+            case SIM_IO_SIM_STATE_MID:
+                if (RCS_VerifyLength(&BufPtr->Msg, sizeof(SIM_IO_SimStateMsg_t)))
+                    RCS_ProcessSimState((const SIM_IO_SimStateMsg_t *)BufPtr);
                 break;
 
             case RCS_SEND_HK_MID:

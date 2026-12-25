@@ -332,6 +332,21 @@ void RCS_UT_QueueThrusterUse(uint8 Thruster, uint8 InUse)
     Cmd->InUse    = InUse;
 }
 
+void RCS_UT_QueueSimState(uint32 Seq, uint32 SensorValid, uint32 MechFlags, const float DeltaV[3], const float Rate[3])
+{
+    RCS_UT_QueueItem_t   *Item = RCS_UT_NextSlot();
+    SIM_IO_SimStateMsg_t *Msg  = (SIM_IO_SimStateMsg_t *)(void *)Item->Storage;
+
+    Item->Status           = CFE_SUCCESS;
+    Item->MsgId            = SIM_IO_SIM_STATE_MID;
+    Item->Size             = sizeof(SIM_IO_SimStateMsg_t);
+    Msg->Seq               = Seq;
+    Msg->State.SensorValid = SensorValid;
+    Msg->State.MechFlags   = MechFlags;
+    memcpy(Msg->State.DeltaV_B, DeltaV, sizeof(Msg->State.DeltaV_B));
+    memcpy(Msg->State.GyroRate_B, Rate, sizeof(Msg->State.GyroRate_B));
+}
+
 void RCS_UT_QueueMsg(uint32 MsgIdValue, size_t Size)
 {
     RCS_UT_QueueItem_t *Item = RCS_UT_NextSlot();
@@ -370,4 +385,25 @@ void RCS_UT_Achieved(const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUS
         Torque[1] += ((double)r[2] * d[0] - (double)r[0] * d[2]) * Imp;
         Torque[2] += ((double)r[0] * d[1] - (double)r[1] * d[0]) * Imp;
     }
+}
+
+void RCS_UT_Imu(const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUSTERS],
+                const double Share[RCS_MAX_THRUSTERS], float DeltaV[3], float DeltaRate[3])
+{
+    float        Real[RCS_MAX_THRUSTERS];
+    double       F[3], T[3], w[3];
+    const float *r = Tbl->ImuPos_m;
+    int          i;
+
+    for (i = 0; i < RCS_MAX_THRUSTERS; i++)
+        Real[i] = (float)(OnTime_s[i] * Share[i]);
+    RCS_UT_Achieved(Tbl, Real, F, T);
+    for (i = 0; i < 3; i++)
+    {
+        w[i]         = T[i] / Tbl->Inertia_kgm2[i];
+        DeltaRate[i] = (float)w[i];
+    }
+    DeltaV[0] = (float)(F[0] / Tbl->Mass_kg + w[1] * r[2] - w[2] * r[1]);
+    DeltaV[1] = (float)(F[1] / Tbl->Mass_kg + w[2] * r[0] - w[0] * r[2]);
+    DeltaV[2] = (float)(F[2] / Tbl->Mass_kg + w[0] * r[1] - w[1] * r[0]);
 }
