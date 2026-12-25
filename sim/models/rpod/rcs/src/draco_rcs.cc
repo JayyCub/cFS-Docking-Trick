@@ -15,6 +15,14 @@ namespace rpod
 {
 
 static const double G0 = 9.80665; // m/s^2, standard gravity (Isp definition)
+static const double MAX_VALVE_DELAY = 0.1; // s, half a command cycle: at most two pulses overlap
+static const double LONG_AGO = -1.0e9;     // s, no pulse
+
+/* The variable server can write anything, so limit what it wrote. */
+static double limited(double v, double hi)
+{
+    return std::isfinite(v) ? std::max(0.0, std::min(hi, v)) : 0.0;
+}
 
 DracoRcs::DracoRcs()
     : num_thrusters(16),
@@ -41,8 +49,10 @@ DracoRcs::DracoRcs()
         thrust_scale[i] = 1.0;
         dir_actual[i][0] = dir_actual[i][1] = 0.0;
         dir_actual[i][2] = 1.0;
-        valve_open_t[i] = -1.0e9;
-        valve_close_t[i] = -1.0e9;
+        stuck_open[i] = 0;
+        open_delay_s[i] = close_delay_s[i] = 0.0;
+        valve_open_t[i] = valve_close_t[i] = LONG_AGO;
+        prev_open_t[i] = prev_close_t[i] = LONG_AGO;
         level[i] = 0.0;
     }
     force_struct[0] = force_struct[1] = force_struct[2] = 0.0;
@@ -94,8 +104,27 @@ void DracoRcs::command(const double on_time_s[RPOD_RCS_MAX_THRUSTERS], double t_
             /* A zero on-time does not cut short a pulse that is still tailing off. */
             continue;
         }
-        valve_open_t[i] = t_now;
-        valve_close_t[i] = t_now + on;
+        const double open_delay = limited(open_delay_s[i], MAX_VALVE_DELAY);
+        const double close_delay = limited(close_delay_s[i], MAX_VALVE_DELAY);
+        const double t_open = t_now + open_delay;
+        const double t_close = t_now + on + close_delay;
+        if(t_close <= t_open)
+        {
+            continue; // told to close before it had opened
+        }
+        prev_open_t[i] = prev_close_t[i] = LONG_AGO;
+        if(open_delay > 0.0 || close_delay > 0.0)
+        {
+            if(valve_close_t[i] >= t_open)
+            {
+                valve_close_t[i] = std::max(valve_close_t[i], t_close); // it never shut
+                continue;
+            }
+            prev_open_t[i] = valve_open_t[i];
+            prev_close_t[i] = valve_close_t[i];
+        }
+        valve_open_t[i] = t_open;
+        valve_close_t[i] = t_close;
     }
 }
 
@@ -103,9 +132,10 @@ void DracoRcs::close_all(double t_now)
 {
     for(int i = 0; i < num_thrusters; ++i)
     {
-        if(valve_close_t[i] > t_now)
+        const double t_shut = t_now + limited(close_delay_s[i], MAX_VALVE_DELAY);
+        if(valve_close_t[i] > t_shut)
         {
-            valve_close_t[i] = std::max(t_now, valve_open_t[i]);
+            valve_close_t[i] = std::max(t_shut, valve_open_t[i]);
         }
     }
 }
@@ -124,7 +154,7 @@ static double line_integral(double a, double b, double x0, double x1, double l0,
     return (hi - lo) * (l0 + slope * (0.5 * (lo + hi) - x0));
 }
 
-/* Average thrust fraction of thruster i over [t0, t1], exactly.
+/* Average thrust fraction of one pulse over [t0, t1], exactly.
 **
 ** The thrust profile of one pulse is piecewise linear: a linear rise from
 ** valve open (reaching full thrust after rise_time_s, or the level reached
@@ -136,10 +166,8 @@ static double line_integral(double a, double b, double x0, double x1, double l0,
 ** exact across the slope kinks at rise end, close and tail end: up to about
 ** 1.4e-3 N s per pulse, ~0.02 % of the 8 N s minimum impulse bit, and 17
 ** profile evaluations per thruster per step, valves closed or not.) */
-double DracoRcs::average_level(int i, double t0, double t1) const
+double DracoRcs::average_level(double t_open, double t_close, double t0, double t1) const
 {
-    const double t_open = valve_open_t[i];
-    const double t_close = valve_close_t[i];
     const double rise = rise_time_s;
     const double tail = tail_off_s;
     const double t_end = (tail > 0.0) ? t_close + tail : t_close;
@@ -183,10 +211,18 @@ void DracoRcs::update(double t, double dt, const double com_struct[3])
 
     for(int i = 0; i < num_thrusters; ++i)
     {
-        /* The variable server can write anything here, so limit it, and keep
-        ** the limited value: what is reported is what is flown. */
-        health[i] = std::isfinite(health[i]) ? std::max(0.0, std::min(1.0, health[i])) : 0.0;
-        level[i] = (dt > 0.0 && enabled[i]) ? health[i] * average_level(i, t, t + dt) : 0.0;
+        /* Keep the limited values: what is reported is what is flown. */
+        health[i] = limited(health[i], 1.0);
+        open_delay_s[i] = limited(open_delay_s[i], MAX_VALVE_DELAY);
+        close_delay_s[i] = limited(close_delay_s[i], MAX_VALVE_DELAY);
+        double open = 0.0;
+        if(dt > 0.0 && enabled[i])
+        {
+            open = stuck_open[i] ? 1.0
+                                 : std::min(1.0, average_level(prev_open_t[i], prev_close_t[i], t, t + dt) +
+                                                     average_level(valve_open_t[i], valve_close_t[i], t, t + dt));
+        }
+        level[i] = health[i] * open;
         if(level[i] <= 0.0)
         {
             continue;

@@ -117,6 +117,8 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 | `nominal` | 25 m, everything working (the default) | Docks |
 | `far_start` | Starts 55 m out and about 7 m off the docking axis | Docks |
 | `thruster_out` | One of the four forward-pushing Dracos stops firing at 300 s, on the approach | Fault protection holds and waits for you |
+| `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | Aborts and retreats |
+| `thruster_slow` | One of the forward-pushing Dracos opens and closes 0.1 s late, from 60 s | Docks |
 | `lidar_dropout` | LIDAR blind for 15 s from 300 s, on the approach | Docks |
 | `lidar_loss` | The LIDAR dies for good at 300 s, on the approach | Aborts and retreats |
 | `gps_outage` | Dragon's GPS receiver off from 60 s | Docks |
@@ -270,6 +272,8 @@ tools/sim_set.py hw.sensors.st_fail 1      # star trackers off    -> attitude on
 tools/sim_set.py hw.sensors.iss_link_fail 1  # no ISS broadcast   -> LVLH lost after 30 s
 tools/sim_set.py "hw.rcs.health[5]" 0.7    # Draco T05 at 70 % (0 = dead, 1 = healthy), as the console's panel does
 tools/sim_set.py "hw.rcs.enabled[5]" 0     # Draco T05 fails closed (flight software doesn't know)
+tools/sim_set.py "hw.rcs.stuck_open[8]" 1  # Draco T08 jams open: full thrust until its propellant is gone
+tools/sim_set.py "hw.rcs.open_delay_s[4]" 0.05   # Draco T04 opens 50 ms late (0 to 0.1; close_delay_s likewise)
 tools/sim_set.py docking.mech.mode         # read a value
 ```
 

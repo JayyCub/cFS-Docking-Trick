@@ -286,6 +286,8 @@ The ISS is placed with orbital elements (418 km, 51.64°, e = 0.0004). Dragon st
 
 `health[i]` (0 dead to 1, the default) is for failures injected in flight: it scales a thruster's force, torque and propellant flow from the next 5 ms step, even in the middle of a pulse, and the model limits whatever is written to it. It is separate from `enabled` (configuration, and what scenarios switch off) and from the unit-to-unit thrust error. A weak thruster keeps its nominal specific impulse, a simplification. Flight software is not told.
 
+Two more failures can be injected the same way. `stuck_open[i]` jams a valve open: the thruster fires at full thrust (times its health) whatever is commanded, and burns propellant all the while. `open_delay_s[i]` and `close_delay_s[i]` (0 to 0.1 s, limited by the model) make a valve open or close late; a pulse that runs past the end of its cycle is finished in the next one. With neither set, the thrust is bit for bit what it was without them.
+
 ### 7.4 ISS attitude control (`IssAttitudeControl`)
 The ISS isn't locked in place. A control-moment-gyro style controller holds it at the **gravity-gradient equilibrium of the current stack**: its principal axes on the LVLH axes, re-computed every 10 s from the root body's composite inertia. When Dragon hard-mates, the stack inertia changes and the station slowly re-trims, as the real one does. Output torque is limited to 500 N·m per axis and stored momentum to 19,000 N·m·s (four CMGs). Above 80 % of capacity, thrusters desaturate it. Contact loads during docking really move the station, and it really pushes back.
 

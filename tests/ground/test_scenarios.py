@@ -38,7 +38,7 @@ class ScenarioData(unittest.TestCase):
                     owner, field = variable.rsplit(".", 1)
                     text = "".join(p.read_text() for p in
                                    (ROOT / "sim/models/rpod" / HEADERS[owner] / "include").glob("*.hh"))
-                    self.assertRegex(text, r"\bint %s\b" % re.escape(field.split("[")[0]))
+                    self.assertRegex(text, r"\b(int|double) %s\b" % re.escape(field.split("[")[0]))
                     self.assertGreater(start, 0)
                     self.assertTrue(duration is None or duration > 0)
 
