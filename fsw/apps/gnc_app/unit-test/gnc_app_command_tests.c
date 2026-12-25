@@ -196,7 +196,7 @@ static void Test_Abort_IsCountedAndSetsLatch(void)
 /* Verifies: FSW-GNC-014 */
 static void Test_InvalidFunctionCode_CountedAndReported(void)
 {
-    const uint16 codes[] = {5, 6, 99, 255};
+    const uint16 codes[] = {7, 8, 99, 255};
     uint32       i;
 
     GNC_T_SetupInit();

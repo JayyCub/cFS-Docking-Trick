@@ -84,7 +84,7 @@ class CommandCodes(unittest.TestCase):
 
     def test_gnc_codes(self):
         d = defines(GNC_INC / "gnc_app_msg.h")
-        for name in ("NOOP", "RESET_COUNTERS", "HOLD", "GO", "ABORT"):
+        for name in ("NOOP", "RESET_COUNTERS", "HOLD", "GO", "ABORT", "UNDOCK_ARM", "UNDOCK"):
             with self.subTest(name):
                 self.assertEqual(d[f"GNC_APP_{name}_CC"], getattr(db, f"GNC_APP_{name}_CC"))
 
@@ -126,6 +126,12 @@ class Enumerations(unittest.TestCase):
         d = defines(GNC_INC / "gnc_app_msg.h")
         fsw = {v: k[len("GNC_APP_PHASE_"):] for k, v in d.items() if k.startswith("GNC_APP_PHASE_")}
         self.assertEqual(fsw, db.PHASES)
+
+    def test_undock_steps(self):
+        d = defines(GNC_INC / "gnc_app_msg.h")
+        fsw = {v: k[len("GNC_APP_UNDOCK_"):] for k, v in d.items()
+               if k.startswith("GNC_APP_UNDOCK_") and not k.endswith("_CC")}
+        self.assertEqual(fsw, db.UNDOCK_STEPS)
 
     def test_gnc_flags(self):
         d = defines(GNC_INC / "gnc_app_msg.h")

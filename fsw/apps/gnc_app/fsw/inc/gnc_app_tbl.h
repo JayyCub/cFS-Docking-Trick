@@ -109,7 +109,7 @@ typedef struct
     /*
     ** Attitude angle deadband. The applied deadband is scaled by phase:
     ** × AttDbApproachScale in APPROACH, × AttDbCorrectScale in CORRECT, ×1 in
-    ** HOLD and DEPART. Inside it no correction is made unless the rate exceeds
+    ** HOLD, DEPART and UNDOCK. Inside it no correction is made unless the rate exceeds
     ** SpinThreshold_rads; it breaks the limit cycle of lateral burns
     ** disturbing attitude and attitude burns disturbing lateral. 0 disables it.
     */
@@ -259,6 +259,26 @@ typedef struct
     uint32 CamMaxCycles; /* control cycles                                          */
     float  CamStep_ms;   /* m/s per cycle                                           */
     float  DriftStep_s;  /* s                                                       */
+
+    /*
+    ** Undocking (UNDOCK phase). UNDOCK must follow UNDOCK_ARM within
+    ** UndockArmTime_s. The hooks get UndockReleaseTime_s to open, or GNC goes
+    ** back to DOCKED. Once free, nothing fires for UndockCoastTime_s, while the
+    ** springs carry the vehicle off. It then backs away on the docking axis, at
+    ** UndockSpeedMin_ms by the port rising linearly to UndockSpeedMax_ms at
+    ** UndockRange_m, and there burns as an abort does: UndockBurnDv_ms, and on
+    ** (up to CamMaxDeltaV_ms) until the free drift is passively safe.
+    ** UndockNavTime_s without a usable relative solution, from release on,
+    ** turns the undocking into the abort manoeuvre. Times in simulated seconds.
+    */
+    float UndockArmTime_s;     /* s                                                 */
+    float UndockReleaseTime_s; /* s                                                 */
+    float UndockCoastTime_s;   /* s                                                 */
+    float UndockNavTime_s;     /* s, more than UndockCoastTime_s                    */
+    float UndockSpeedMin_ms;   /* m/s                                               */
+    float UndockSpeedMax_ms;   /* m/s                                               */
+    float UndockRange_m;       /* m                                                 */
+    float UndockBurnDv_ms;     /* m/s, at most CamMaxDeltaV_ms                      */
 
 } GNC_ParamTbl_t;
 

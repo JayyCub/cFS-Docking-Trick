@@ -17,4 +17,5 @@ void UtTest_Setup(void)
     GNC_T_AddControlTests();
     GNC_T_AddMonitorTests();
     GNC_T_AddCommandTests();
+    GNC_T_AddUndockTests();
 }

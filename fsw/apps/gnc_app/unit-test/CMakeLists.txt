@@ -33,6 +33,7 @@ add_cfe_coverage_test(gnc_app
     ${CMAKE_CURRENT_SOURCE_DIR}/gnc_app_control_tests.c
     ${CMAKE_CURRENT_SOURCE_DIR}/gnc_app_monitor_tests.c
     ${CMAKE_CURRENT_SOURCE_DIR}/gnc_app_command_tests.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/gnc_app_undock_tests.c
     ${CMAKE_CURRENT_SOURCE_DIR}/utilities/gnc_app_test_utils.c
   SUBJECT_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../fsw/src/gnc_app.c

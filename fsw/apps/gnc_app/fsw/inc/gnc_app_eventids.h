@@ -36,5 +36,7 @@
 #define GNC_APP_MANUAL_INF_EID    29  /* crew hand-controller takeover                     */
 #define GNC_APP_NAV_INF_EID       30  /* NAV relative solution lost / restored             */
 #define GNC_APP_CAM_INF_EID       31  /* collision-avoidance manoeuvre started / complete   */
+#define GNC_APP_UNDOCK_INF_EID    32  /* undocking armed, started, or a step reached       */
+#define GNC_APP_UNDOCK_ERR_EID    33  /* undocking refused, timed out or given up          */
 
 #endif /* GNC_APP_EVENTIDS_H */

@@ -22,7 +22,13 @@ or the parameter table cannot be read, so the lock-step is never left waiting.
 | HOLD | station-keep at the range captured on entry (ground HOLD, SC RTS 3, or a hold point) | GO or ABORT |
 | MANUAL | crew hand-controller flight (THC acceleration, RHC rate command with rate hold); entered from any undocked phase when a stick passes `HcTakeoverThreshold` | GO or ABORT |
 | DEPART | collision-avoidance manoeuvre: retreat until the free drift is passively safe, then IDLE | completion, `CamMaxCycles` or the delta-v cap |
-| DOCKED | capture latches engaged; all thrust inhibited | cFS restart |
+| DOCKED | capture latches engaged; all thrust inhibited | UNDOCK_ARM then UNDOCK, or a cFS restart |
+| UNDOCK | undocking: hooks commanded open, 10 s without thrust, backs away to 20 m, burns onto a passively safe drift, then IDLE | completion; ABORT (back to DOCKED while attached, DEPART once free); sticks |
+
+UNDOCK runs through the steps in `GNC_APP_UNDOCK_*` (HK `UndockStep`). The
+request to open the hooks goes out as `MechCmd` in ACT_REQ. No phase can fire a
+thruster while the capture or hard-mate switch is set. After UNDOCK, GO is
+refused: the ring is retracted.
 
 Two autonomous hold points (`HoldPoint1_m`, `HoldPoint2_m`) stop the approach
 for a GO. A braking lookahead starts the stop early enough to halt at the point.

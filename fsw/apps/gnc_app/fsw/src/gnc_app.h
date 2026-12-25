@@ -126,6 +126,8 @@ typedef GNC_APP_NoArgsCmd_t GNC_APP_ResetCountersCmd_t;
 typedef GNC_APP_NoArgsCmd_t GNC_APP_HoldCmd_t;
 typedef GNC_APP_NoArgsCmd_t GNC_APP_GoCmd_t;
 typedef GNC_APP_NoArgsCmd_t GNC_APP_AbortCmd_t;
+typedef GNC_APP_NoArgsCmd_t GNC_APP_UndockArmCmd_t;
+typedef GNC_APP_NoArgsCmd_t GNC_APP_UndockCmd_t;
 
 /*
 ** GNC operational phase — drives which control law is active each cycle.
@@ -147,6 +149,9 @@ typedef GNC_APP_NoArgsCmd_t GNC_APP_AbortCmd_t;
 **             along the docking axis until the free drift is passively safe,
 **             then IDLE. GO is refused until it completes; the crew can still
 **             take over on the sticks.
+**   UNDOCK  — undocking and departure, in steps (GNC_APP_UNDOCK_*). Entered
+**             from DOCKED by UNDOCK_ARM then UNDOCK. No thrust until the
+**             springs have carried the vehicle clear; ends in IDLE.
 **
 ** ABORT command sets AbortLatch and starts DEPART (IDLE if already stopped);
 ** after the manoeuvre all thrust is inhibited until GO.
@@ -164,7 +169,8 @@ typedef enum
     GNC_PHASE_DOCKED   = GNC_APP_PHASE_DOCKED,   /* docked — all thrust inhibited           */
     GNC_PHASE_HOLD     = GNC_APP_PHASE_HOLD,     /* ground-commanded hold — await GO        */
     GNC_PHASE_MANUAL   = GNC_APP_PHASE_MANUAL,   /* crew hand-controller flight — await GO  */
-    GNC_PHASE_DEPART   = GNC_APP_PHASE_DEPART    /* abort retreat (CAM) in progress         */
+    GNC_PHASE_DEPART   = GNC_APP_PHASE_DEPART,   /* abort retreat (CAM) in progress         */
+    GNC_PHASE_UNDOCK   = GNC_APP_PHASE_UNDOCK    /* undocking and departure in progress     */
 } GNC_Phase_t;
 
 /*
@@ -208,6 +214,7 @@ typedef struct
     float Thc[3];   /* crew translation hand controller, body X/Y/Z, -1..+1 */
     float Rhc[3];   /* crew rotation hand controller, pitch/yaw/roll, -1..+1 */
     bool  Captured; /* soft-capture latches engaged                          */
+    bool  Attached; /* Captured, or the hooks still sense hard mate          */
 } GNC_APP_Input_t;
 
 /* HK and per-cycle STATE telemetry packets: gnc_app_msg.h */
@@ -263,10 +270,17 @@ typedef struct
     uint32             AttLossStreak;      /* cycles above AttLossThreshold_deg since then     */
     float              DriftSafeRange_m;   /* predicted closest free-drift approach (STATE)    */
     bool               DriftSafe;          /* DriftSafeRange_m >= PassiveSafeRange_m           */
-    float              CamDv_ms;           /* DEPART: retreat Δv delivered                     */
-    uint32             CamCycles;          /* DEPART: cycles so far                            */
+    float              CamDv_ms;           /* DEPART, UNDOCK burn: retreat Δv delivered        */
+    uint32             CamCycles;          /* DEPART, UNDOCK burn: cycles so far               */
     float              CamLastCmd_ms;      /* DEPART: retreat Δv requested last cycle — counted
                                            ** as delivered when the IMU can't measure it      */
+
+    /* Undocking */
+    uint16             UndockStep;         /* GNC_APP_UNDOCK_*                                 */
+    float              UndockTime_s;       /* simulated time in this step                      */
+    float              UndockNavLost_s;    /* time without relative nav since release          */
+    bool               ReleaseCommanded;   /* the hooks have been told to open: DOCKED with the
+                                           ** switches clear now means free, and GO is refused */
 
     /* Hardware readings from the latest SIM_STATE, matched to the NAV solution by Seq */
     uint32             HwSeq;

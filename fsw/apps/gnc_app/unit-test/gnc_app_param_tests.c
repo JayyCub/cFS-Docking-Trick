@@ -119,6 +119,16 @@ MUT(m_camStep0, p->CamStep_ms = 0.0f)
 MUT(m_camStepAboveMax, p->CamStep_ms = p->CamMaxDeltaV_ms * 2.0f)
 MUT(m_drift0, p->DriftStep_s = 0.0f)
 MUT(m_driftTooFine, p->DriftStep_s = 1.0f) /* (5600-120)/1 = 5480 samples */
+/* ---- undocking */
+MUT(m_undockArm0, p->UndockArmTime_s = 0.0f)
+MUT(m_undockRel0, p->UndockReleaseTime_s = 0.0f)
+MUT(m_undockCoast0, p->UndockCoastTime_s = 0.0f)
+MUT(m_undockNavBelowCoast, p->UndockNavTime_s = p->UndockCoastTime_s)
+MUT(m_undockSpeedMin0, p->UndockSpeedMin_ms = 0.0f)
+MUT(m_undockSpeedMaxBelowMin, p->UndockSpeedMax_ms = p->UndockSpeedMin_ms * 0.5f)
+MUT(m_undockRange0, p->UndockRange_m = 0.0f)
+MUT(m_undockBurn0, p->UndockBurnDv_ms = 0.0f)
+MUT(m_undockBurnAboveMax, p->UndockBurnDv_ms = p->CamMaxDeltaV_ms * 2.0f)
 
 #define R(m, msg) {#m, m, msg}
 
@@ -209,6 +219,15 @@ static const Reject_t Rejects[] = {
     R(m_camStepAboveMax, "CamStep_ms must be > 0 and <= CamMaxDeltaV_ms"),
     R(m_drift0, "DriftStep_s must be > 0 and give at most GNC_DRIFT_MAX_SAMPLES drift samples"),
     R(m_driftTooFine, "DriftStep_s must be > 0 and give at most GNC_DRIFT_MAX_SAMPLES drift samples"),
+    R(m_undockArm0, "UndockArmTime_s and UndockReleaseTime_s must be finite and > 0"),
+    R(m_undockRel0, "UndockArmTime_s and UndockReleaseTime_s must be finite and > 0"),
+    R(m_undockCoast0, "UndockCoastTime_s must be > 0 and UndockNavTime_s > UndockCoastTime_s (finite)"),
+    R(m_undockNavBelowCoast, "UndockCoastTime_s must be > 0 and UndockNavTime_s > UndockCoastTime_s (finite)"),
+    R(m_undockSpeedMin0, "UndockSpeedMin_ms must be > 0 and UndockSpeedMax_ms >= UndockSpeedMin_ms (finite)"),
+    R(m_undockSpeedMaxBelowMin, "UndockSpeedMin_ms must be > 0 and UndockSpeedMax_ms >= UndockSpeedMin_ms (finite)"),
+    R(m_undockRange0, "UndockRange_m must be finite and > 0"),
+    R(m_undockBurn0, "UndockBurnDv_ms must be > 0 and <= CamMaxDeltaV_ms"),
+    R(m_undockBurnAboveMax, "UndockBurnDv_ms must be > 0 and <= CamMaxDeltaV_ms"),
 };
 
 /* The flight table itself passes */
@@ -286,7 +305,7 @@ static void Test_CheckParams_RejectsNanInEveryFloatField(void)
             UtAssert_Failed("+Inf in table word %u accepted", (unsigned int)w);
         tested++;
     }
-    UtAssert_True(tested == 60, "non-finite value rejected in %u float fields", (unsigned int)tested);
+    UtAssert_True(tested == 68, "non-finite value rejected in %u float fields", (unsigned int)tested);
 }
 
 /* Boundary values inside the allowed range are accepted */
