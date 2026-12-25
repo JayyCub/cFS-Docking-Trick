@@ -5,7 +5,8 @@ Flies each scenario (sim/SIM_rpod/Modified_data/scenarios.py) once, unattended,
 through tools/closed_loop.sh, and checks that it ended as the scenario expects:
 "dock" is a hard mate with no abort, "hold" is fault protection's HOLD (LC's
 under-delivery, LIDAR or overspeed response) still in force at the end, "abort"
-is an abort with no contact.
+is an abort with no contact, "depart" is an undocking that stays inside the
+corridor and ends coasting away.
 
     tools/run_scenarios.py                   all of them, about two minutes each
     tools/run_scenarios.py gps_outage ...    only these
@@ -33,7 +34,8 @@ import mission_db as db  # noqa: E402
 import scenarios  # noqa: E402
 from run_summary import summarize  # noqa: E402
 
-PHASE_HOLD = next(k for k, v in db.PHASES.items() if v == "HOLD")
+PHASE_IDLE, PHASE_HOLD = (next(k for k, v in db.PHASES.items() if v == n) for n in ("IDLE", "HOLD"))
+CORRIDOR_DEG = 15.0     # GNC's approach cone (ConeHalfAngle_deg)
 RUN_DIR = ROOT / "sim" / "SIM_rpod" / "RUN_nominal"
 
 
@@ -63,6 +65,14 @@ def verdict(expect, row):
         if "contact_t" in row:
             return "touched the ISS"
         return None if row.get("aborted") else "did not abort"
+    if expect == "depart":
+        if "release_t" not in row or "departed_t" not in row:
+            return "did not undock"
+        if row.get("aborted") or row.get("final_phase") != PHASE_IDLE:
+            return "aborted" if row.get("aborted") else "did not end coasting"
+        if row["undock_cone_deg"] > CORRIDOR_DEG:
+            return "left the corridor (%.0f deg off the axis)" % row["undock_cone_deg"]
+        return None if row["drift_closest_m"] >= 0.9 * row["departed_axial_m"] else "drifted back toward the station"
     return "unknown expectation %r" % expect
 
 
@@ -115,6 +125,9 @@ def main():
         if "contact_t" in row:
             detail = "  contact %.3f m/s, %.1f cm, %.2f deg at t=%.0f" % (
                 row["contact_speed_mps"], 100 * row["contact_lateral_m"], row["contact_angle_deg"], row["contact_t"])
+        if "departed_t" in row:
+            detail = "  left at %.3f m/s, burn done at %.1f m (t=%.0f), at most %.1f deg off the axis" % (
+                row["separation_speed_mps"], row["departed_axial_m"], row["departed_t"], row["undock_cone_deg"])
         print(("PASS" if why is None else "FAIL: " + why) + f"  ({known[name]['expect']})" + detail
               + "  prop %.1f kg" % row.get("prop_used_kg", float("nan")), flush=True)
         if why:

@@ -44,6 +44,7 @@ moment the guide petals first touch.
 | MSN-008 | The roll misalignment at first contact shall not exceed 4.0°. | IDSS | T |
 | MSN-009 | Soft capture (all three latches) shall follow first contact without a second approach. | Design | T |
 | MSN-010 | The approach from the start pose to first contact shall use no more than 30 kg of propellant. | Design: final-approach allocation; the vehicle carries 1000 kg of propellant (11 000 kg dry) | T |
+| MSN-011 | From hard mate, on ground command, the vehicle shall undock, back away inside the 15° approach corridor, and end on a free drift that stays at least 10 m from the ISS port for one orbit. | Design: undocking | T |
 
 ## Safety (SAF)
 
@@ -53,9 +54,10 @@ moment the guide petals first touch.
 | SAF-002 | ABORT, from the ground or from fault protection, shall start a collision-avoidance retreat (DEPART) from any undocked phase. | Design | T |
 | SAF-003 | DEPART shall end at the first of: (a) at least 0.10 m/s of retreat delivered with relative navigation valid and the free drift predicted from the current state staying at least 10 m from the ISS port from 120 s ahead to one orbit; (b) 0.30 m/s delivered; (c) 300 cycles (60 s). Ending by (b) or (c) without a passively safe drift shall raise an error event. | Design: passive safety, with the burn bounded in Δv and time | T |
 | SAF-004 | After an abort, flight software shall command no approach thrust until GO; a HOLD received in that state shall be recorded and inhibited until GO. | Design: abort latch | T |
-| SAF-005 | Once soft capture is sensed, flight software shall command no thrust. | Design | T |
+| SAF-005 | While soft capture or hard mate is sensed, flight software shall command no thrust. | Design | T |
 | SAF-006 | A hand-controller deflection beyond the takeover threshold in any undocked phase shall put flight software in crew manual control. | Design | T |
 | SAF-007 | Flight software shall publish, every cycle, the closest approach to the ISS port of a free drift starting now. | Design | T |
+| SAF-008 | Undocking shall take two commands, UNDOCK_ARM and then UNDOCK within 30 s, accepted only while hard mate is sensed. After release, flight software shall fire no thruster for 10 s, except for an ABORT or a hand-controller takeover. | Design: hazardous command; plumes near the station | T |
 
 ## Flight software: device interface, `sim_io` (FSW-SIO)
 
@@ -85,6 +87,7 @@ moment the guide petals first touch.
 | FSW-NAV-011 | NAV shall reject a configuration table with any field out of range. | Design | T |
 | FSW-NAV-012 | NAV shall estimate the error of the broadcast ISS attitude from the LIDAR pose and the star tracker, shall correct the broadcast by it by no more than 0.15°, and shall report when that limit is reached. | Design: the broadcast drifts, and FSW-NAV-009 has no margin for it ([F-2](VV_REPORT.md#f-2-attitude-navigation-margin)) | T |
 | FSW-NAV-013 | NAV shall not flag relative navigation valid before the first LIDAR fix, nor when the last LIDAR fix it used is more than 30 s old. | Design: relative GPS is good to a metre, docking needs centimetres | T |
+| FSW-NAV-015 | When the capture switch clears, NAV shall restart its translation filter and keep its attitude estimate. | Design: docked, NAV runs on relative GPS alone | T |
 
 ## Flight software: guidance and control, `gnc_app` (FSW-GNC)
 
@@ -103,10 +106,11 @@ moment the guide petals first touch.
 | FSW-GNC-011 | GNC shall detect axial under-delivery (accelerometer below 50 % of the Δv RCS reported achievable, after saturation), approach-envelope overspeed and corridor exits inside 20 m (15° cone), and shall publish each as a consecutive-cycle streak. | Design | T |
 | FSW-GNC-012 | GNC shall publish the seconds since the last `SIM_STATE` in its housekeeping. | Design | T |
 | FSW-GNC-013 | GNC shall ask LC to sample its cycle-rate actionpoints once per control cycle. | Design | T |
-| FSW-GNC-014 | GNC shall accept NOOP, RESET_COUNTERS, HOLD, GO and ABORT, shall refuse GO and HOLD during DEPART, and shall reject commands with an invalid function code or length, counting and reporting each. | Design | T |
+| FSW-GNC-014 | GNC shall accept NOOP, RESET_COUNTERS, HOLD, GO, ABORT, UNDOCK_ARM and UNDOCK, shall refuse GO and HOLD during DEPART, and shall reject commands with an invalid function code or length, counting and reporting each. | Design | T |
 | FSW-GNC-015 | GNC shall reject a parameter table with any field non-finite, out of range or out of order. | Design | T |
 | FSW-GNC-016 | In CORRECT, APPROACH and HOLD, GNC shall count, as a consecutive-cycle streak, the cycles with a valid attitude whose error exceeds 12° on any axis, once every axis has been within 6° since guidance last started, and the cycles, settled or not, with a measured body rate above 2.5°/s on any axis. | Design: F-9; flights start up to 24° off attitude, healthy ones turn at 1.2°/s at most | T |
 | FSW-GNC-017 | GNC shall refuse GO while the measured body rate exceeds 0.3°/s on any axis, leaving its phase and the abort latch as they were. | Design: F-9 | T |
+| FSW-GNC-019 | In UNDOCK, GNC shall command the hooks open until both mechanism switches clear (60 s at most), back away along the docking axis to 20 m with its opening speed rising from 0.05 to 0.15 m/s, burn at least 0.10 m/s until the free drift is passively safe, and end in IDLE. It shall start DEPART after 30 s without relative navigation, and refuse HOLD during an undocking and GO after one. | Design: undocking | T |
 
 ## Flight software: actuator management, `rcs` (FSW-RCS)
 

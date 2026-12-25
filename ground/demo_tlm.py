@@ -123,7 +123,7 @@ class DemoVehicle:
             return
         fc = pkt[6] & 0x7F if len(pkt) > 6 else -1
         bad = not db.checksum_ok(pkt) or (mid == db.GNC_APP_CMD_MID and fc == db.GNC_APP_HOLD_CC
-                                          and self.phase in ("DOCKED", "DEPART"))
+                                          and self.phase in ("DOCKED", "DEPART", "UNDOCK"))
         with self.lock:
             if mid == db.GNC_APP_CMD_MID and fc == db.GNC_APP_RESET_COUNTERS_CC:
                 self.cmds[app] = [0, 0]

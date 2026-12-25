@@ -41,7 +41,7 @@ if _seed:
     disperse_geometry(_rng)
     disperse_ports(dispersion_rng("ports", int(_seed)))
 
-if os.environ.get("RPOD_DOCKED") == "1":
+if os.environ.get("RPOD_DOCKED") == "1" or SCENARIOS[_scenario].get("docked"):
     DOCKED_START = True
     DRAGON_CM_FROM_PORT_L, T_L_B_START = docked_pose()
     DRAGON_VEL_L = [0.0, 0.0, 0.0]

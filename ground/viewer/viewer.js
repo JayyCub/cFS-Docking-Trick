@@ -34,7 +34,8 @@ const ZENITH = new THREE.Vector3(0, 0, -1);
 // served by the console as /defs.json), so they match the flight software.
 let PHASES = {};
 if (!REPLAY) fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
-const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED'];
+const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED',
+  'UNLATCHING', 'SEPARATING', 'SEPARATED'];
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, lights
@@ -416,7 +417,7 @@ function updateHud() {
   const d = truth;
   setText('simt', f(d.t, 1, ' s'));
   setText('phase', PHASES[d.phase] ?? '?', d.phase === 6 ? 'bad' : d.phase === 3 ? 'ok' : '');
-  setText('mech', MECH[d.mech] ?? '?', d.mech >= 2 ? 'ok' : d.mech === 1 ? 'warn' : '');
+  setText('mech', MECH[d.mech] ?? '?', d.mech >= 2 && d.mech <= 4 ? 'ok' : d.mech === 1 || d.mech === 5 ? 'warn' : '');
   setText('link', d.engaged ? `lock-step ${f(d.rtt, 1)} ms` : 'free-running', d.engaged ? 'ok' : 'warn');
   setText('t_axial', f(d.axial, 3, ' m'));
   setText('t_lat', f(d.lateral, 3, ' m'));

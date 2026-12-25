@@ -459,7 +459,9 @@ stateDiagram-v2
     DEPART --> IDLE: retreat done +<br/>free drift passively safe
     IDLE --> CORRECT: GO (after abort)
     IDLE --> HOLD: HOLD (thrust inhibited<br/>until GO if ABORT is latched)
-    DOCKED --> [*]
+    DOCKED --> UNDOCK: UNDOCK_ARM, UNDOCK
+    UNDOCK --> IDLE: 20 m out, burn done,<br/>drift passively safe
+    UNDOCK --> DEPART: ABORT once released
     note right of DEPART: GO and HOLD are refused<br/>until the manoeuvre ends
     note left of IDLE: any undocked phase → MANUAL<br/>on a stick deflection; GO → CORRECT
 ```
@@ -472,6 +474,7 @@ stateDiagram-v2
 | **HOLD** | Station-keeps at the range where it stopped (position + velocity feedback). Released by GO. Commanded while the ABORT latch is set (after an abort, or at boot), HOLD is recorded but nothing fires until GO. Commanded without a usable relative solution, the hold range is captured when NAV becomes valid, and the vehicle only damps its velocity until then. |
 | **MANUAL** | Crew flies: translation stick = acceleration command; rotation stick = rate command with **rate hold** (released stick → damps to zero). |
 | **DEPART** | Abort: collision-avoidance manoeuvre (below). |
+| **UNDOCK** | Opens the hooks, backs away and burns onto a safe drift (below). |
 | **DOCKED** | Soft capture sensed. Nothing fires; the mechanism retracts and hard-mates on its own. |
 
 If NAV's relative solution isn't valid (still converging, or LIDAR lost long enough), GNC **coasts in translation**. It holds the phase, the gates wait, and attitude control continues on the star tracker and gyro alone.
@@ -496,6 +499,21 @@ The √(2αe) term is the braking curve: the fastest rate from which the vehicle
 - **Corridor.** Inside 20 m, being outside the 15° approach cone builds `CorridorStreak`.
 - **Attitude.** An error above 12° on any axis builds `AttLossStreak`, in CORRECT, APPROACH and HOLD. Flights start up to 24° off, so it counts only once the attitude has settled within 6° since GO. A turn rate above 2.5°/s counts from the start; no healthy flight turns faster than 1.2°/s.
 - **Propellant.** RCS adds up what the commanded on-times would burn. More than 9 kg in 60 s raises an event and nothing else: high use says something is wrong, not what to do about it.
+
+#### Undocking (UNDOCK)
+Two commands: `UNDOCK_ARM`, accepted only at hard mate, then `UNDOCK` within 30 s. HOLD, GO or ABORT cancels the arming. The steps go out in HK as `UndockStep`:
+
+| Step | What happens | Ends |
+|---|---|---|
+| Releasing | GNC asks for the hooks to open (`MechCmd`, through RCS and SIM_IO). No thrust. | Both switches clear; after 60 s it gives up and is back in DOCKED |
+| Coasting | The springs carry Dragon off at 0.05 m/s. No thrust, attitude control included. | 10 s, about 0.5 m |
+| Backing | Axial, lateral and attitude control; opening speed 0.05 m/s at the port, rising to 0.15 m/s | 20 m |
+| Burn | As the abort manoeuvre: 0.10 m/s, then on until the drift is passively safe | Then IDLE, latch set |
+
+- **Nothing fires while attached.** `ComputeControl` returns zero whenever the capture or hard-mate switch is set, whatever the phase.
+- **ABORT** before release withdraws the request and stays docked; after it, DEPART, even inside the 10 s. If the hooks let go after an undocking was given up, GNC retreats: it never drifts in DOCKED.
+- **Navigation.** NAV restarts its translation filter as the capture switch clears, because docked it had only relative GPS. The LIDAR is back at 0.3 m, about 6 s later. Without relative navigation for 30 s, GNC starts DEPART; once it has been usable, LC's 10 s rule (AP 2) is quicker. The corridor and attitude monitors count from the Backing step on.
+- **GO is refused** from UNDOCK on: the ring is retracted, so there is no second docking.
 
 #### The abort manoeuvre (DEPART) and passive safety
 Real proximity operations never "just stop" near a station. A chaser coasting at 0.1 m/s, or merely drifting under orbital mechanics, can still hit it. Before phase 5, ABORT did exactly that: it cut thrust. The Monte Carlo showed **32 % of aborts hit the station**.
@@ -748,6 +766,7 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 15 | Rolling at 2°/s, thrusters dead | LC AP7 → ABORT |
 | 16 | GO while rolling; roll stopped; rolling at 3°/s | Refused; accepted; ABORT on the turn rate alone |
 | 17 | T08 out of use during the retreat, then T13 | T08 stays closed; T13 refused |
+| 18 | Docked: UNDOCK alone, then ARM and UNDOCK; hooks open | Refused; hooks asked for; no thrust for 10 s, backs away, burns, IDLE; GO refused |
 
 ```bash
 scripts/cfs-dev.sh bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1'   # in one terminal
@@ -970,7 +989,7 @@ Full detail is in [OPERATIONS.md](OPERATIONS.md).
 
 ## 17. What's next
 
-- **Undocking and departure.** DOCKED is still terminal: add hook release, separation springs, a departure burn and its keep-out checks.
+- **After an undocking:** a second docking (the ring would have to extend again), and undockings in the Monte Carlo.
 - **Plume impingement** loads on the station, and thruster failure injection from the console.
 - **Navigation after capture.** Once the LIDAR is inside its minimum range, NAV falls back to relative GPS and goes invalid. Harmless when docked (GNC is in DOCKED, FDIR doesn't monitor it), but untidy; the mechanism switches could gate it.
 - **Mechanism trade studies** with the Monte Carlo: approach speed, attenuator tuning and latch windows against capture margin.

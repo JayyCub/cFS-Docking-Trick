@@ -66,7 +66,7 @@ FIELDS = {
 RUN_FACTS = ("docked", "seed", "contact_t", "contact_speed_mps", "contact_lateral_m", "contact_angle_deg",
              "soft_capture_t", "hard_mate_t", "mate_lateral_m", "mate_angle_deg", "prop_used_kg",
              "peak_ring_load_N", "aborted")
-MODE_COMPLIANT, MODE_SOFT, MODE_RETRACTING, MODE_MATED = 1, 2, 3, 4
+MODE_COMPLIANT, MODE_SOFT, MODE_RETRACTING, MODE_MATED = 1, 2, 3, 4      # past MATED: undocking
 REQUIRED = ["sys.exec.out.time", "docking.mech.mode", "dragon.dyn_body.mass.composite_properties.position[2]"] + [
     "hw.truth.%s[%d]" % (name, i) for name, n in (("chaser_cm_L", 3), ("cp_pos_tp", 3), ("q_L_B", 4), ("q_L_T", 4))
     for i in range(n)]
@@ -168,7 +168,7 @@ def _round(value, digits):
 
 def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
     """(sample times, {field: column}) from a recording. tail_s: seconds kept
-    after hard mate (None = all)."""
+    after a docking's hard mate (None = all)."""
     missing = [c for c in REQUIRED if c not in data]
     if missing:
         raise ValueError("the recording has no " + ", ".join(missing))
@@ -177,7 +177,8 @@ def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
         raise ValueError("the recording is empty")
     end = len(t)
     mate = data.get("docking.mech.hard_mate_t", [-1.0])[-1]
-    if tail_s is not None and mate >= 0.0:
+    mode = data["docking.mech.mode"]
+    if tail_s is not None and mate >= 0.0 and max(mode) <= MODE_MATED:       # an undocking is kept whole
         end = next((k for k, tk in enumerate(t) if tk > mate + tail_s), end)
 
     # every rate_hz-th of a second, and always the last record
@@ -190,7 +191,6 @@ def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
         picks.append(end - 1)
 
     cycle = t[1] - t[0] if len(t) > 1 else 0.2
-    mode = data["docking.mech.mode"]
     retract_start = next((t[k] for k in range(len(t)) if mode[k] == MODE_RETRACTING), None)
     vec = lambda name, k, n=3: [data["%s[%d]" % (name, i)][k] for i in range(n)]
     iss_r = "iss.dyn_body.composite_body.state.trans.position"
@@ -218,7 +218,7 @@ def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
         put("hw.truth.iss_origin_L", iss)
 
         m = mode[k]
-        if m == MODE_MATED:
+        if m >= MODE_MATED:
             values["docking.mech.extend_now_m"] = 0.0
         elif m == MODE_RETRACTING:
             moving = max(0.0, t[k] - retract_start - settings["gain_ramp_s"])

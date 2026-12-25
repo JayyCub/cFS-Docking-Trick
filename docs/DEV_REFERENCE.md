@@ -121,8 +121,13 @@ Defined in `gnc_app.h` as `GNC_Phase_t`. Transitions are computed in `GNC_APP_Se
                │  docked flag set
                ▼
     ┌──────────────────────┐
-    │     DOCKED (3)        │  Contact confirmed. No thrust. Terminal state.
-    └──────────────────────┘
+    │     DOCKED (3)        │  Contact confirmed. No thrust.
+    └──────────┬───────────┘
+               │  UNDOCK_ARM, then UNDOCK
+               ▼
+    ┌──────────────────────┐
+    │     UNDOCK (7)        │  Hooks open, 10 s coast, back away to 20 m, burn ──► IDLE
+    └──────────────────────┘  (ABORT: DOCKED while attached, DEPART once free)
 
     Any undocked flying state ──ABORT──► DEPART (6) ──retreat done, drift safe──► IDLE
                                          (AbortLatch set; GO refused during DEPART, required after)
@@ -214,6 +219,16 @@ ends (→ IDLE) when delivered ≥ CamDeltaV_ms and the drift is safe (or NAV ca
 ```
 
 **Passive safety** (`GNC_APP_DriftSafeRange`): every cycle GNC propagates NAV's CoM state with the closed-form Clohessy-Wiltshire (Hill) solution, attitude held. It reports the closest the port would come to the target port between `PassiveSafeStart_s` (120 s) and `PassiveSafeHorizon_s` (one orbit) if all thrusters stopped now. This goes out as STATE `DriftSafeRange_m`, and it's "safe" at ≥ `PassiveSafeRange_m`.
+
+**UNDOCK — undocking and departure** (`GNC_APP_RunUndock`; HK `UndockStep`)
+
+```
+2 RELEASING  MechCmd = release, no impulse       until capture and hard mate both clear (≤ UndockReleaseTime_s)
+3 COASTING   no impulse                          UndockCoastTime_s
+4 BACKING    v_axial = −(Min + (Max − Min) × range / UndockRange_m), Min/Max = UndockSpeedMin/Max_ms
+             lateral as APPROACH, attitude 1× deadband    until UndockRange_m
+5 BURN       as DEPART, with UndockBurnDv_ms     then IDLE, AbortLatch set (6 DEPARTED)
+```
 
 **MANUAL — crew hand controllers** (viewer keys → sim → `Thc`/`Rhc` in SIM_STATE)
 
@@ -415,6 +430,8 @@ Stop the sim and start it again (the dispersed start comes back with the same `R
 python3 ground/gnc_cmd.py go         # release the ABORT latch (boot) → CORRECT; also releases HOLD and MANUAL
 python3 ground/gnc_cmd.py hold       # station-keep at the current range (thrust only once guidance is enabled)
 python3 ground/gnc_cmd.py abort      # collision-avoidance retreat (DEPART), then IDLE with guidance inhibited
+python3 ground/gnc_cmd.py undock-arm # docked: allow undock for the next 30 s (simulated)
+python3 ground/gnc_cmd.py undock     # open the hooks, back away, burn onto a safe drift
 python3 ground/gnc_cmd.py noop       # heartbeat (verifies the command link)
 python3 ground/gnc_cmd.py reset      # zero GNC HK counters
 python3 ground/gnc_cmd.py rearm      # SC RTS 4: re-arm the LC fault responses after one fired
@@ -454,6 +471,8 @@ Sent to CI_LAB on port 1234. Every command is acknowledged by an EVS event in th
 | 29 | MANUAL_INF | Crew hand-controller takeover |
 | 30 | NAV_INF | NAV relative solution became unusable (translation coasts) or usable again |
 | 31 | CAM_INF | Abort manoeuvre complete (Δv delivered, free-drift closest approach) |
+| 32 | UNDOCK_INF | Undocking armed, disarmed, started, or a step reached; complete (ERROR severity if the drift is not safe) |
+| 33 | UNDOCK_ERR | UNDOCK_ARM or UNDOCK refused (with the reason), hooks not open in time, or given up and retreating |
 
 ---
 

@@ -120,7 +120,7 @@ export const LAYOUT = [
         tip: { d: 'Closest the port would come to the target port in free drift (CW prediction; 0 if NAV is invalid, shown as ---).', src: STATE,
                th: `Green: ${L.passive_safe_range_m} m or more (passively safe). Yellow: under ${L.passive_safe_range_m} m.` } },
       { id: 'cam', label: 'Abort Retreat Δv', unit: 'm/s',
-        tip: { d: 'Retreat Δv delivered so far in DEPART. Shown during DEPART or when non-zero.', src: STATE, th: 'Red: in DEPART.' } },
+        tip: { d: 'Retreat Δv delivered so far in DEPART, or in the burn that ends an undocking. Shown then or when non-zero.', src: STATE, th: 'Red: in DEPART.' } },
     ],
   ], apRow: true },
   { title: 'Navigation', rows: [
@@ -228,7 +228,7 @@ function attLimits() {
 }
 
 export const PHASE_SEV = { IDLE: 'gray', CORRECT: 'yellow', APPROACH: 'cyan', DOCKED: 'green',
-                    HOLD: 'purple', MANUAL: 'orange', DEPART: 'red' };
+                    HOLD: 'purple', MANUAL: 'orange', DEPART: 'red', UNDOCK: 'cyan' };
 
 // One plain-English sentence per box, for readers who didn't build this.
 export const PLAIN = {

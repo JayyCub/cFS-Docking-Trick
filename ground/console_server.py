@@ -189,6 +189,7 @@ def _decode_gnc_hk(data: bytes):
         "sim_state_count": hk["sim_state_count"],
         "flags": _flag_names(hk["flags"]),
         "stale_sec": hk["tlm_stale_sec"],
+        "undock_step": db.UNDOCK_STEPS.get(hk["undock_step"], "?"),
     }
 
 

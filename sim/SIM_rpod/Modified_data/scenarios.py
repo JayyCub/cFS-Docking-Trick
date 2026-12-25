@@ -9,8 +9,10 @@
 #   title, summary   for people
 #   expect           what tools/run_scenarios.py requires of an unattended run:
 #                    "dock" (hard mate, no abort), "hold" (fault protection
-#                    stops the approach and waits for the operator) or "abort"
-#                    (guidance retreats)
+#                    stops the approach and waits for the operator), "abort"
+#                    (guidance retreats) or "depart" (undocks and leaves on a
+#                    passively safe drift)
+#   docked           True: start hard mated instead of on the approach
 #   start            optional overrides of geometry.py's start pose: offset_m,
 #                    added to Dragon's CoM position in ISS LVLH (x is away from
 #                    the port along +V-bar, y to starboard, z down), and
@@ -93,6 +95,13 @@ SCENARIOS = {
                    "and retreat.",
         "expect": "abort",
         "faults": [("hw.sensors.imu_fail", 300.0, None)],
+    },
+    "undock": {
+        "title": "Undocking",
+        "summary": "Starts docked. Arm, then undock: the hooks open, springs push Dragon off, and "
+                   "it backs away onto a drift that stays clear of the station.",
+        "expect": "depart",
+        "docked": True,
     },
 }
 

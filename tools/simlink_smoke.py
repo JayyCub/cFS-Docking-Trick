@@ -52,6 +52,12 @@ Command authority:
      rolling again at 3 deg/s, not settled    -> LC AP 7 -> ABORT on the turn rate alone
  17. T08 taken out of use mid-retreat         -> the others brake; T13 as well: refused
 
+Undocking:
+ 18. docked: UNDOCK refused, ARM then UNDOCK  -> MechCmd asks for the hooks, valves closed;
+     hooks open                               -> valves closed 10 s, then backs away and
+                                                 burns with the brake group, then IDLE;
+                                                 GO refused
+
 Usage (cFS running, SIM_IO DestHost resolving to this machine, CI_LAB on --ci-port):
     python3 tools/simlink_smoke.py [--host 127.0.0.1]
 
@@ -83,6 +89,9 @@ assert HDR.size == 24 and STATE.size == 232 and THR.size == 76
 SENSOR_IMU, SENSOR_ST, SENSOR_RPS, SENSOR_RPS_POSE = 0x1, 0x2, 0x4, 0x8
 SENSOR_GPS, SENSOR_ISS_LINK = 0x10, 0x20
 POSE_MAX_RANGE = 30.0
+LIDAR_MIN_RANGE = 0.3
+MECH_CAPTURE, MECH_HARD_MATE = 0x1, 0x4
+MECH_CMD_RELEASE = 0x1
 CYCLE_DT = 0.2
 
 # Geometry, as in cFS nav_cfg_tbl.c: target port (= LIDAR reflector) relative to the
@@ -193,6 +202,7 @@ class Truth:
         self.responds = True
         self.roll = 0.0                         # rad about the docking axis (body from D)
         self.roll_rate = 0.0                    # rad/s
+        self.mech = 0                           # docking-mechanism switches (SIMLINK_MECH_*)
 
     def to_body(self, v):
         c, s = math.cos(self.roll), math.sin(self.roll)
@@ -200,7 +210,7 @@ class Truth:
 
     def thrust(self, on_times):
         """Valve on-times for the coming cycle -> Δv (body = D, no rotation)."""
-        if not self.responds:
+        if not self.responds or self.mech:      # docked: the station holds it
             return
         for t, d, en in zip(on_times, THR_DIR, THR_ENABLED):
             if en and t > 0:
@@ -222,6 +232,9 @@ class Truth:
 
     def step(self):
         """Advance one cycle; return the non-gravitational Δv (body)."""
+        if self.mech:
+            self.vel = [0.0, 0.0, 0.0]
+            return [0.0, 0.0, 0.0]
         new = self.pending or list(self.vel)
         self.pending = None
         new = [new[i] + self.dv_cmd[i] for i in range(3)]
@@ -268,17 +281,17 @@ def sim_state_frame(seq, sim_time, truth, thc=(0, 0, 0), rhc=(0, 0, 0)):
     cols = (lx, ly, lz)
     off = [sum(cols[j][i] * r_L[j] for j in range(3)) for i in range(3)]
     gps_p = [r_iss[i] + off[i] for i in range(3)]
-    pose = SENSOR_RPS_POSE if rng <= POSE_MAX_RANGE else 0
+    lidar = 0 if rng < LIDAR_MIN_RANGE else SENSOR_RPS | (SENSOR_RPS_POSE if rng <= POSE_MAX_RANGE else 0)
     imu = SENSOR_IMU if truth.imu_ok else 0
     body = HDR.pack(SYNC, VERSION, TYPE_SIM_STATE, seq, length, sim_time) + STATE.pack(
         CYCLE_DT,
-        imu | SENSOR_ST | SENSOR_RPS | pose | SENSOR_GPS | SENSOR_ISS_LINK,
+        imu | SENSOR_ST | lidar | SENSOR_GPS | SENSOR_ISS_LINK,
         *w_B,                                  # gyro: inertial rate (orbit rate)
         *dv,                                   # IMU Δv over the cycle
         *q_I_B,                                # star tracker q_I_B
         rng, az, el,                           # LIDAR
         *q_S_TP,                               # LIDAR pose (used only when flagged)
-        0,                                     # mechanism: not captured
+        truth.mech,
         *thc, *rhc,
         sim_time, *gps_p, *v_iss,              # GPS
         sim_time, *r_iss, *v_iss, *q_I_L,      # ISS broadcast (ISS axes on LVLH)
@@ -673,6 +686,47 @@ def main():
             show("17 retreat without T08", c)
         if not c or c["phase"] != 6 or 8 in fired(c) or 13 not in fired(c):
             L.fail("expected the retreat to go on with T13 and without T08")
+
+    # Verifies: MSN-011, SAF-005, SAF-008, FSW-GNC-019, FSW-NAV-015 (smoke step 18: undocking, end to end)
+    # 18. Undocking. The chaser is put on the station first, everything back in use
+    L.ground(db.RCS_SET_THRUSTER_USE_CC, mid=db.RCS_CMD_MID, payload=db.thruster_use_payload(8, 1))
+    L.truth.responds, L.truth.roll, L.truth.roll_rate = True, 0.0, 0.0
+    L.truth.pos, L.truth.mech = [0.0, 0.0, -0.01], MECH_CAPTURE | MECH_HARD_MATE
+    L.paced(10)
+    c = L.ground(db.GNC_APP_UNDOCK_CC)
+    if c:
+        show("18a docked, UNDOCK without ARM", c)
+    if not c or c["phase"] != 3 or c["mech_cmd"] or fired(c):
+        L.fail("expected DOCKED, and UNDOCK refused without UNDOCK_ARM")
+    # The two together: unpaced cycles would run the arming out before the second arrives
+    L.tx.sendto(ccsds_cmd(GNC_CMD_MID, db.GNC_APP_UNDOCK_ARM_CC), (a.host, a.ci_port))
+    c = L.ground(db.GNC_APP_UNDOCK_CC)
+    if c:
+        show("18b ARM, UNDOCK: hooks asked for", c)
+    if not c or c["phase"] != 7 or c["mech_cmd"] != MECH_CMD_RELEASE or fired(c):
+        L.fail("expected UNDOCK asking for the hooks to open, with valves closed")
+    L.truth.mech = 0
+    L.truth.set_vel(0.0, 0.0, -0.05)
+    early = [c for c in (L.cycle() for _ in range(49)) if c is None or fired(c) or c["phase"] != 7]
+    if early:
+        L.fail("expected no thrust for 10 s after the hooks opened")
+    used, c = set(), None
+    for _ in range(3000):
+        c = L.cycle() or c
+        if c and c["phase"] != 7:
+            break
+        used |= set(fired(c)) if c else set()
+    if c:
+        show("18c departed", c)
+        print(f"  {'':<34} {-L.truth.pos[2]:.1f} m out, leaving at {-L.truth.vel[2]:.2f} m/s, "
+              f"{math.hypot(*L.truth.pos[:2]):.2f} m off the axis")
+    if not c or c["phase"] != 0 or fired(c) or not used & set(range(8, 16)):
+        L.fail("expected the departure to end in IDLE after backing away on the brake group")
+    if L.truth.pos[2] > -20.0 or L.truth.vel[2] > -0.2 or math.hypot(*L.truth.pos[:2]) > 1.0:
+        L.fail("expected to be over 20 m out on the docking axis, leaving at 0.2 m/s or more")
+    c = L.ground(GNC_GO)
+    if not c or c["phase"] != 0 or fired(c):
+        L.fail("expected GO refused after an undocking")
 
     if L.rtts:
         r = sorted(L.rtts)
