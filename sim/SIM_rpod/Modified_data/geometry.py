@@ -58,6 +58,9 @@ DRACO = [
 IMU_POS = [0.25, 0.30, -3.70]                  # m, avionics bay, ~0.5 m from the CoM
 LIDAR_POS = [0.0, 0.0, -0.07]                  # m, at the docking port, looking out of it
 LIDAR_T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+CAMERA_POS = [0.05, 0.0, -0.47]                # m, behind the hatch window, 0.4 m inside the port
+CAMERA_T = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+CAMERA_FOCAL_ERROR = 0.0
 ST_BORESIGHTS = [[0.6, 1.0, 0.0], [-0.6, 1.0, 0.0]]  # two heads, zenith-ish, 62 deg apart
 
 # ---- ISS ----------------------------------------------------------------------
@@ -84,6 +87,12 @@ ISS_PORT_T = [[0.0, 0.0, 1.0],    # rows of T_isss_tp: columns are X_tp, Y_tp, Z
               [0.0, -1.0, 0.0]]
 ISS_REFLECTOR_POS = list(ISS_PORT_POS)         # LIDAR target at the port centre
 ISS_REFLECTOR_T = [list(row) for row in ISS_PORT_T]  # and its axes: the port's
+
+# What the docking camera recognises, station port axes (m): four marks on the
+# ring and, for the last metre, a small target on the hatch 0.1 m behind it with
+# a raised centre. Assumed: the layout is not a published one.
+PORT_FEATURES_TP = [[0.424, 0.424, 0.0], [-0.424, 0.424, 0.0], [-0.424, -0.424, 0.0], [0.424, -0.424, 0.0],
+                    [0.10, 0.0, -0.10], [-0.05, 0.087, -0.10], [-0.05, -0.087, -0.10], [0.0, 0.0, 0.0]]
 
 # Torque equilibrium attitude the ISS flies (+XVV), relative to LVLH, rad.
 ISS_TEA_YAW = math.radians(-2.0)

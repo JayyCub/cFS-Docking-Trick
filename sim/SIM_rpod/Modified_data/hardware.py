@@ -49,6 +49,18 @@ s.rps_range_sigma_frac = 0.001
 s.rps_angle_sigma = 5.0e-4
 s.rps_pose_sigma = 3.0e-3
 
+# Docking camera: assumed values, not those of a real one
+s.cam_pos_struct = CAMERA_POS
+s.cam_T_struct_sensor = CAMERA_T
+s.cam_num_features = len(PORT_FEATURES_TP)
+for _i, _f in enumerate(PORT_FEATURES_TP):  # on the port as built
+    s.cam_feature_iss[_i] = [ISS_PORT_POS[_k] + sum(ISS_PORT_T[_k][_j] * _f[_j] for _j in range(3)) for _k in range(3)]
+s.cam_sigma = 2.0e-4                         # about a third of a pixel
+s.cam_focal_error = CAMERA_FOCAL_ERROR
+s.cam_fov_half = math.radians(25.0)
+s.cam_range_max = 50.0
+s.cam_sun_excl = math.radians(30.0)
+
 s.gps_common_sigma = 3.0                     # m, shared by both receivers
 s.gps_indep_sigma = 0.5                      # m, each receiver
 s.gps_tau = 300.0

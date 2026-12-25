@@ -44,6 +44,9 @@
 **
 ** v7: THRUSTER_CMD carries MechCmd, flight software's command to the docking
 ** mechanism, so that a docked vehicle can be released.
+**
+** v8: SIM_STATE carries the docking camera's readings (CamXY, CamMask), at the
+** end, so nothing else moved.
 */
 
 #include <stddef.h> /* offsetof */
@@ -51,7 +54,7 @@
 #include "common_types.h"
 
 #define SIMLINK_SYNC_WORD 0x324B4C53u /* bytes 'S','L','K','2' on the wire (LE) */
-#define SIMLINK_VERSION   7u
+#define SIMLINK_VERSION   8u
 
 #define SIMLINK_TYPE_SIM_STATE    1u /* sim -> cFS, once per GNC cycle              */
 #define SIMLINK_TYPE_THRUSTER_CMD 3u /* cFS -> sim, echoes the SIM_STATE Seq        */
@@ -84,6 +87,9 @@ typedef struct
 #define SIMLINK_SENSOR_RPS_POSE 0x08u /* RpsQuat — close enough for a pose solution             */
 #define SIMLINK_SENSOR_GPS      0x10u /* GpsPos_I / GpsVel_I — receiver has a fix (v6)          */
 #define SIMLINK_SENSOR_ISS_LINK 0x20u /* IssPos_I / IssVel_I / IssQuat — fresh ISS broadcast (v6) */
+#define SIMLINK_SENSOR_CAM      0x40u /* CamXY — the camera sees at least one feature (v8)       */
+
+#define SIMLINK_CAM_FEATURES 8
 
 /* MechFlags bits in SIMLINK_SimState_t: docking-mechanism switches */
 #define SIMLINK_MECH_CAPTURE      0x1u /* soft capture: all three capture latches engaged          */
@@ -148,6 +154,13 @@ typedef struct
     double IssPos_I[3];  /* ISS CoM position, J2000 (m)                                 */
     double IssVel_I[3];  /* ISS CoM velocity, J2000 (m/s)                               */
     float  IssQuat[4];   /* q_I_T, ISS structural attitude in J2000 (x, y, z, w)        */
+
+    /* Docking camera (v8): where its image processor finds the known features on
+    ** the target port, camera frame, optical axis +Z. Directions, not a position:
+    ** what they are worth follows from the geometry. */
+    float  CamXY[SIMLINK_CAM_FEATURES][2]; /* x/z, y/z of feature i; 0 if not seen    */
+    uint32 CamMask;                        /* bit i = feature i seen this cycle       */
+    uint32 CamSpare;
 } SIMLINK_SimState_t;
 
 /*
@@ -170,9 +183,10 @@ typedef struct
 
 CompileTimeAssert(sizeof(SIMLINK_Header_t) == 24, SimLink_HeaderLayoutChanged);
 CompileTimeAssert(sizeof(SIMLINK_Trailer_t) == 4, SimLink_TrailerLayoutChanged);
-CompileTimeAssert(sizeof(SIMLINK_SimState_t) == 232, SimLink_SimStateLayoutChanged);
+CompileTimeAssert(sizeof(SIMLINK_SimState_t) == 304, SimLink_SimStateLayoutChanged);
 CompileTimeAssert(offsetof(SIMLINK_SimState_t, GpsTime_s) == 104, SimLink_GpsBlockMoved);
 CompileTimeAssert(offsetof(SIMLINK_SimState_t, IssQuat) == 216, SimLink_IssBlockMoved);
+CompileTimeAssert(offsetof(SIMLINK_SimState_t, CamXY) == 232, SimLink_CamBlockMoved);
 CompileTimeAssert(sizeof(SIMLINK_ThrusterCmd_t) == 76, SimLink_ThrusterCmdLayoutChanged);
 
 /* CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, no final XOR. */

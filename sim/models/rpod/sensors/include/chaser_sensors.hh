@@ -14,6 +14,14 @@ PURPOSE:
        LIDAR        range / azimuth / elevation to the ISS port reflector, and
                     a 6-DOF pose solution of the target port inside its pose
                     range; field of view and range limits
+       Camera       docking camera: the direction to each of up to eight known
+                    features on the ISS port, as an image processor would
+                    report them. Pinhole geometry with per-feature noise, a
+                    fixed focal-length error, field of view, range, and
+                    blinding by the Sun. Represents neither images nor image
+                    processing: no pixels, exposure, lens distortion left
+                    after calibration, darkness, processing delay, hidden or
+                    confused features
        GPS          chaser CoM J2000 position / velocity with first-order
                     Gauss-Markov errors (part common with the ISS receiver,
                     so relative GPS is better than absolute)
@@ -48,6 +56,7 @@ namespace rpod
 {
 
 #define RPOD_ST_HEADS 2
+#define RPOD_CAM_FEATURES 8 /* SIMLINK_CAM_FEATURES; the .cc checks */
 
 class ChaserSensors
 {
@@ -88,6 +97,18 @@ public:
     double rps_pose_sigma;             //!< trick_units(rad)
     int rps_fail;                      //!< trick_units(--)
 
+    /* Docking camera, optical axis +Z of its frame */
+    double cam_pos_struct[3];         //!< trick_units(m) optical centre, chaser structural
+    double cam_T_struct_sensor[3][3]; //!< trick_units(--) T_struct_sensor
+    int cam_num_features;             //!< trick_units(--)
+    double cam_feature_iss[RPOD_CAM_FEATURES][3]; //!< trick_units(m) features on the port, ISS structural
+    double cam_sigma;                 //!< trick_units(--) 1-sigma of x/z and y/z of a feature
+    double cam_focal_error;           //!< trick_units(--) fixed scale error of every x/z and y/z
+    double cam_fov_half;              //!< trick_units(rad)
+    double cam_range_max;             //!< trick_units(m) to the feature
+    double cam_sun_excl;              //!< trick_units(rad) blind with the Sun this close to the axis
+    int cam_fail;                     //!< trick_units(--) fault injection
+
     /* GPS (chaser) and ISS broadcast */
     double gps_common_sigma;    //!< trick_units(m) shared constellation/ephemeris error
     double gps_indep_sigma;     //!< trick_units(m) receiver-specific error
@@ -111,6 +132,9 @@ public:
     double rps_az;              //!< trick_units(rad)
     double rps_el;              //!< trick_units(rad)
     double rps_q_S_TP[4];       //!< trick_units(--)
+    double cam_xy[RPOD_CAM_FEATURES][2]; //!< trick_units(--) x/z, y/z of each feature seen, 0 otherwise
+    unsigned int cam_mask;      //!< trick_units(--) bit i = feature i seen
+    int cam_blind;              //!< trick_units(--) 1 = the Sun is too close to the axis
     double gps_time;            //!< trick_units(s) TT since J2000
     double gps_pos_I[3];        //!< trick_units(m)
     double gps_vel_I[3];        //!< trick_units(m/s)
@@ -161,11 +185,13 @@ private:
     std::mt19937 rng_rps; //!< trick_io(**)
     std::mt19937 rng_gps; //!< trick_io(**) GPS errors (both receivers' Gauss-Markov terms) and chaser velocity
     std::mt19937 rng_iss; //!< trick_io(**) ISS broadcast: velocity noise and attitude knowledge error
+    std::mt19937 rng_cam; //!< trick_io(**)
     std::normal_distribution<double> n_imu; //!< trick_io(**)
     std::normal_distribution<double> n_st; //!< trick_io(**)
     std::normal_distribution<double> n_rps; //!< trick_io(**)
     std::normal_distribution<double> n_gps; //!< trick_io(**)
     std::normal_distribution<double> n_iss; //!< trick_io(**)
+    std::normal_distribution<double> n_cam; //!< trick_io(**)
 #endif
 };
 

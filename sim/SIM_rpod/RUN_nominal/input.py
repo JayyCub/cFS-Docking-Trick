@@ -40,6 +40,7 @@ if _seed:
     _rng = random.Random(int(_seed))
     disperse_geometry(_rng)
     disperse_ports(dispersion_rng("ports", int(_seed)))
+    disperse_camera(dispersion_rng("camera", int(_seed)))
 
 if os.environ.get("RPOD_DOCKED") == "1" or SCENARIOS[_scenario].get("docked"):
     DOCKED_START = True

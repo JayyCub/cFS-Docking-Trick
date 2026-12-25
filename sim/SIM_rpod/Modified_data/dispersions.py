@@ -6,6 +6,7 @@
 #   disperse_ports(rng)    before vehicles.py: how the docking ports, the LIDAR and
 #                          its reflectors were built and aligned
 #   random_failure(rng)    one hardware failure at a random time (RPOD_FAILURES=1)
+#   disperse_camera(rng)   before hardware.py: the docking camera's fixed errors
 #   disperse_hardware(rng, seed)
 #                           after hardware.py: sensor and thruster unit errors;
 #                           seed also reseeds the sensor and RCS generators
@@ -95,6 +96,15 @@ def disperse_ports(rng):
     ISS_REFLECTOR_POS, ISS_REFLECTOR_T = _built(ISS_PORT_POS, ISS_PORT_T, *err["reflector"])
     DISPERSION_LOG.update(ports={part: {"mm": [1000 * m for m in off], "deg": deg}
                                  for part, (off, deg) in err.items()})
+
+
+def disperse_camera(rng):
+    """The docking camera as mounted, and what its calibration missed."""
+    global CAMERA_POS, CAMERA_T, CAMERA_FOCAL_ERROR
+    off, deg = [rng.gauss(0, 0.003) for _ in range(3)], [rng.gauss(0, 0.05) for _ in range(3)]
+    CAMERA_POS, CAMERA_T = _built(CAMERA_POS, CAMERA_T, off, deg)
+    CAMERA_FOCAL_ERROR = rng.gauss(0, 0.001)
+    DISPERSION_LOG.update(camera={"mm": [1000 * m for m in off], "deg": deg, "focal": CAMERA_FOCAL_ERROR})
 
 
 # Relative chance of each kind of failure. Assumed, to exercise every response;
