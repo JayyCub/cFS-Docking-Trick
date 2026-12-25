@@ -428,8 +428,8 @@ const char *NAV_CheckConfig(const NAV_CfgTbl_t *Cfg)
         return "RelGpsSigma_m is not positive";
     if (!(Cfg->RelGpsTau_s > 0.0f && Cfg->RelGpsTau_s <= 1.0e5f))
         return "RelGpsTau_s outside (0, 1e5]";
-    if (!(Cfg->RpsFixMaxAge_s > 0.0f && Cfg->RpsFixMaxAge_s <= 600.0f))
-        return "RpsFixMaxAge_s outside (0, 600]";
+    if (!(Cfg->PreciseFixMaxAge_s > 0.0f && Cfg->PreciseFixMaxAge_s <= 600.0f))
+        return "PreciseFixMaxAge_s outside (0, 600]";
     if (!(Cfg->IssAttNoise_rad >= 0.0f))
         return "IssAttNoise_rad is negative";
     if (!(Cfg->RpsRangeSigma_m > 0.0f) || !(Cfg->RpsRangeSigmaFrac >= 0.0f) || !(Cfg->RpsAngleSigma_rad > 0.0f) ||
@@ -451,6 +451,13 @@ const char *NAV_CheckConfig(const NAV_CfgTbl_t *Cfg)
     if (!(Cfg->IssAttErrSigma_rad >= 0.0f && Cfg->IssAttErrSigma_rad <= 0.1f) || !(Cfg->IssAttErrTau_s > 0.0f) ||
         !(Cfg->IssAttErrMax_rad >= 0.0f && Cfg->IssAttErrMax_rad <= 0.1f))
         return "the ISS attitude error model is out of range";
+    if (!UnitQuat(Cfg->CamQuat_B) || !Finite(Cfg->CamPos_B, 3) || !Finite(&Cfg->CamFeature_TP[0][0], 3 * SIMLINK_CAM_FEATURES))
+        return "the camera geometry is not usable";
+    if (Cfg->CamNumFeatures > SIMLINK_CAM_FEATURES)
+        return "CamNumFeatures is over the limit";
+    if (!(Cfg->CamSigma > 0.0f && Cfg->CamSigma <= 0.1f) ||
+        !(Cfg->CamBiasSigma_rad >= 0.0f && Cfg->CamBiasSigma_rad <= 0.1f))
+        return "a camera sigma is out of range";
     if (!(Cfg->NoGyroRateSigma_rads > 0.0 && Cfg->NoGyroRateSigma_rads <= 1.0))
         return "NoGyroRateSigma_rads outside (0, 1]";
     return NULL;
@@ -783,6 +790,124 @@ static void RpsFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], const float q_
         }
 }
 
+/*
+** Docking camera -> chaser CoM position in LVLH, with its covariance.
+**
+** The attitudes are known, so each direction (u, v) = (x/z, y/z) to a known
+** feature gives two linear equations in the CoM position r alone:
+**   p_S = R_S_L (f_L - r) - R_S_B CamPos_B        the feature, camera frame
+**   [1 0 -u] p_S = 0,  [0 1 -v] p_S = 0
+** Solved by least squares, twice: the first pass finds how deep each feature
+** lies, the second weights each equation by 1 / (depth · CamSigma). The normal
+** matrix of that pass is the inverse of the noise covariance, so range
+** precision falls with distance as the geometry says. Added to it, isotropic:
+** the attitude uncertainty over the lever arm, as in RpsFix, and the camera's
+** fixed errors over the distance.
+**
+** False if fewer than CAM_MIN_FEATURES are usable, one comes out behind the
+** camera, or the position is not determined to better than CAM_MAX_SIGMA_M.
+*/
+#define CAM_MIN_FEATURES 3
+#define CAM_MAX_SIGMA_M  1.0
+
+static bool CamFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], const float q_L_T[4], double attSigma,
+                   const SIMLINK_SimState_t *In, double z[3], double Rm[9])
+{
+    float  q_L_S[4], q_L_TP[4], q[4], cam_S[3], tp_L[3];
+    float  R[9]; /* rows: camera axes in LVLH */
+    double f_S[SIMLINK_CAM_FEATURES][3], uv[SIMLINK_CAM_FEATURES][2], w[SIMLINK_CAM_FEATURES];
+    double Nm[9], b[3], Cov[9], r_S[3] = {0.0, 0.0, 0.0}, s2, lever2 = 0.0, dist2 = 0.0;
+    int    n = 0, i, j, k, pass;
+
+    NAV_QuatMul(q_L_B, Cfg->CamQuat_B, q_L_S);
+    NAV_QuatMul(q_L_T, Cfg->TargetPortQuat_T, q_L_TP);
+    RPOD_QuatRotatef(q_L_T, Cfg->TargetPortPos_T, tp_L);
+    RPOD_QuatConjf(Cfg->CamQuat_B, q);
+    RPOD_QuatRotatef(q, Cfg->CamPos_B, cam_S);
+    RPOD_QuatConjf(q_L_S, q);
+
+    for (i = 0; i < (int)Cfg->CamNumFeatures; i++)
+    {
+        float f_L[3], f[3];
+
+        if (!(In->CamMask & (1u << i)))
+            continue;
+        if (!Finite(In->CamXY[i], 2))
+            return false;
+        RPOD_QuatRotatef(q_L_TP, Cfg->CamFeature_TP[i], f_L);
+        for (k = 0; k < 3; k++)
+            f_L[k] += tp_L[k];
+        RPOD_QuatRotatef(q, f_L, f);
+        /* Work with r in camera axes: p_S = f_S - r_S, f_S including the camera's place */
+        for (k = 0; k < 3; k++)
+            f_S[n][k] = (double)f[k] - cam_S[k];
+        uv[n][0] = In->CamXY[i][0];
+        uv[n][1] = In->CamXY[i][1];
+        w[n]     = 1.0;
+        n++;
+    }
+    if (n < CAM_MIN_FEATURES)
+        return false;
+
+    for (pass = 0; pass < 2; pass++)
+    {
+        memset(Nm, 0, sizeof(Nm));
+        memset(b, 0, sizeof(b));
+        for (i = 0; i < n; i++)
+        {
+            for (k = 0; k < 2; k++)
+            {
+                double a[3] = {k == 0 ? 1.0 : 0.0, k == 1 ? 1.0 : 0.0, -uv[i][k]};
+                double y    = a[0] * f_S[i][0] + a[1] * f_S[i][1] + a[2] * f_S[i][2];
+                int    p, c;
+
+                for (p = 0; p < 3; p++)
+                {
+                    b[p] += w[i] * a[p] * y;
+                    for (c = 0; c < 3; c++)
+                        Nm[p * 3 + c] += w[i] * a[p] * a[c];
+                }
+            }
+        }
+        if (!Inverse3(Nm, Cov))
+            return false;
+        for (k = 0; k < 3; k++)
+            r_S[k] = Cov[k * 3 + 0] * b[0] + Cov[k * 3 + 1] * b[1] + Cov[k * 3 + 2] * b[2];
+        for (i = 0; i < n; i++)
+        {
+            double depth = f_S[i][2] - r_S[2];
+            if (!(depth > 0.0))
+                return false;
+            w[i] = 1.0 / ((depth * Cfg->CamSigma) * (depth * Cfg->CamSigma));
+        }
+    }
+
+    /* Back to LVLH */
+    for (k = 0; k < 3; k++)
+    {
+        float e[3] = {k == 0 ? 1.0f : 0.0f, k == 1 ? 1.0f : 0.0f, k == 2 ? 1.0f : 0.0f};
+        RPOD_QuatRotatef(q_L_S, e, &R[k * 3]);
+    }
+    for (i = 0; i < 3; i++)
+    {
+        z[i] = R[0 + i] * r_S[0] + R[3 + i] * r_S[1] + R[6 + i] * r_S[2];
+        lever2 += (z[i] - tp_L[i]) * (z[i] - tp_L[i]);
+        dist2 += (f_S[0][i] - r_S[i]) * (f_S[0][i] - r_S[i]);
+    }
+    s2 = attSigma * attSigma * lever2 + (double)Cfg->CamBiasSigma_rad * Cfg->CamBiasSigma_rad * dist2 +
+         pow((double)Cfg->IssAttNoise_rad * Norm3(Cfg->TargetPortPos_T), 2.0);
+    for (i = 0; i < 3; i++)
+        for (j = 0; j < 3; j++)
+        {
+            int c, p;
+            Rm[i * 3 + j] = (i == j) ? s2 : 0.0;
+            for (p = 0; p < 3; p++)
+                for (c = 0; c < 3; c++)
+                    Rm[i * 3 + j] += R[p * 3 + i] * Cov[p * 3 + c] * R[c * 3 + j];
+        }
+    return AllFinite(z, 3) && AllFinite(Rm, 9) && MaxDiagSigma(Rm, 3, 0, 3) <= CAM_MAX_SIGMA_M;
+}
+
 static void FilterInit(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, const double z[3], const double Rm[9])
 {
     double b[3] = {0.0, 0.0, 0.0};
@@ -801,7 +926,7 @@ static void FilterInit(NAV_Filter_t *F, const NAV_CfgTbl_t *Cfg, const double z[
         F->P[i + 3][i + 3] = (double)Cfg->InitVelSigma_ms * Cfg->InitVelSigma_ms;
         F->P[i + 6][i + 6] = sb * sb;
     }
-    F->RpsAge_s    = HUGE_VAL; /* the caller clears it when z is a LIDAR fix */
+    F->FixAge_s    = HUGE_VAL; /* the caller clears it when z is a LIDAR or camera fix */
     F->Initialized = true;
 }
 
@@ -868,6 +993,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
     bool             pose = false;
     bool             att  = false;
     bool             rpsUsedThisCycle = false;
+    bool             camUsedThisCycle = false;
     float            gyro[3] = {0.0f, 0.0f, 0.0f};
     float            dv_B[3] = {0.0f, 0.0f, 0.0f};
     float            q_st[4], q_pose[4], q_L_B[4], q_L_T[4];
@@ -1080,12 +1206,55 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         }
     }
 
-    /* --- 4b. Relative GPS, only when no LIDAR fix was used this cycle -------- */
+    /* --- 4a. Docking camera, only when no LIDAR fix was used this cycle ------- */
+    if (!rpsUsedThisCycle && att && (In->SensorValid & SIMLINK_SENSOR_CAM))
+    {
+        double z[3], Rm[9], y[3], mahal = 0.0;
+
+        if (!CamFix(Cfg, q_L_B, q_L_T, attSigma, In, z, Rm))
+        {
+            /* too few features in view, or malformed: no fix */
+        }
+        else if (!F->Initialized)
+        {
+            FilterInit(F, Cfg, z, Rm);
+            Out->Events |= NAV_EVT_FILTER_INIT;
+            Out->Status |= NAV_STATUS_CAM_USED;
+            camUsedThisCycle = true;
+        }
+        else
+        {
+            for (i = 0; i < 3; i++)
+                y[i] = z[i] - F->X[i];
+            if (KalmanUpdate3(NAV_NX, F->X, &F->P[0][0], y, Rm, NULL, Cfg->GateSigma, &mahal))
+            {
+                F->ConsecCamRejects = 0;
+                Out->Status |= NAV_STATUS_CAM_USED;
+                camUsedThisCycle = true;
+            }
+            else
+            {
+                Out->Status |= NAV_STATUS_CAM_REJECTED;
+                /* As for the LIDAR, but not against it: while the LIDAR still
+                ** reports, which of the two is wrong is not for NAV to say */
+                if (++F->ConsecCamRejects >= Cfg->MaxConsecRejects && !Out->RpsAvailable)
+                {
+                    FilterInit(F, Cfg, z, Rm);
+                    Out->Events |= NAV_EVT_FILTER_REINIT;
+                    Out->Status |= NAV_STATUS_CAM_USED;
+                    Out->InnovSigma = isfinite(mahal) ? (float)mahal : 1e30f;
+                    camUsedThisCycle = true;
+                }
+            }
+        }
+    }
+
+    /* --- 4b. Relative GPS, only without a LIDAR or camera fix this cycle ------ */
     const bool gps   = (In->SensorValid & SIMLINK_SENSOR_GPS) != 0;
     const bool gpsOk = gps && isfinite(In->GpsPos_I[0]) && isfinite(In->GpsPos_I[1]) && isfinite(In->GpsPos_I[2]);
     if (gps && !gpsOk)
         Out->Events |= NAV_EVT_SENSOR_REJECT; /* malformed, like every other sensor */
-    if (!rpsUsedThisCycle && Iss->Lvlh && gpsOk)
+    if (!rpsUsedThisCycle && !camUsedThisCycle && Iss->Lvlh && gpsOk)
     {
         double dr_I[3], z[3], Rm[9], y[3], mahal = 0.0;
         float  dr_If[3], dr_Lf[3], q_L_I[4];
@@ -1128,10 +1297,11 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
         Out->Events |= NAV_EVT_FILTER_REINIT;
     }
 
-    F->RpsAge_s = rpsUsedThisCycle ? 0.0 : F->RpsAge_s + dt;
+    F->FixAge_s = (rpsUsedThisCycle || camUsedThisCycle) ? 0.0 : F->FixAge_s + dt;
 
     /* --- 5. Outputs ------------------------------------------------------ */
     Out->ConsecRpsRejects = F->ConsecRejects;
+    Out->ConsecCamRejects = F->ConsecCamRejects;
     for (i = 0; i < 3; i++)
     {
         Out->DeltaV_B[i] = imu ? (float)(dv_B[i] - (F->Initialized ? F->X[6 + i] * dt : 0.0)) : 0.0f;
@@ -1208,7 +1378,7 @@ void NAV_Step(NAV_State_t *S, const NAV_CfgTbl_t *Cfg, const SIMLINK_SimState_t 
             /* The sigmas alone are not enough: they are what the filter believes, and
             ** they grow slowly while it coasts on the IMU */
             if (imu && Out->PosSigma_m <= Cfg->MaxPosSigma_m && Out->VelSigma_ms <= Cfg->MaxVelSigma_ms &&
-                F->RpsAge_s <= Cfg->RpsFixMaxAge_s)
+                F->FixAge_s <= Cfg->PreciseFixMaxAge_s)
                 Out->Status |= NAV_STATUS_RELNAV_VALID;
         }
     }

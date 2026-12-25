@@ -197,7 +197,7 @@ class DemoVehicle:
 
         # converging on gyro, star tracker, adding LIDAR pose, dropout, recovered;
         # the ISS state vector (LVLH) is held throughout
-        status = NAV_BIT["LVLH"] | [0x0B, 0x9F, 0x19F, 0x22, 0x19F][stage]
+        status = NAV_BIT["LVLH"] | [0x0B, 0x9F, 0x19F, 0x102F, 0x19F][stage]
         sigma = [[0.40, 0.021], [0.12, 0.008], [0.05, 0.004], [0.30, 0.015], [0.04, 0.003]][stage]
         self.send(db.NAV_HK, cmd_count=nav[0], cmd_err_count=nav[1], cycle_count=self.cycle,
                   rps_accepted=self.cycle, rps_rejected=stage // 3, filter_inits=1,

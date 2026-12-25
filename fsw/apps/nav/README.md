@@ -31,9 +31,13 @@ Each cycle `NAV_Step` runs:
    in LVLH, plus accelerometer bias). It propagates with Clohessy-Wiltshire
    dynamics and the IMU delta-v, and updates on LIDAR range, azimuth and
    elevation, with the same gate and re-initialisation as the attitude filter.
-   Relative GPS is used only on cycles without a LIDAR fix, weighted for an error
+   Without a usable LIDAR fix it takes the docking camera's: the directions to at
+   least 3 known port features, solved for position by least squares (`CamFix`),
+   with an allowance for the camera's fixed errors. Relative GPS is used only on
+   cycles with neither, weighted for an error
    that drifts over `RelGpsTau_s`: repeated readings hardly improve on one. The
-   solution is valid only within `RpsFixMaxAge_s` of the last LIDAR fix used. The
+   solution is valid only within `PreciseFixMaxAge_s` of the last LIDAR or camera fix used. When the
+   capture switch clears (undocking), the filter restarts. The
    covariance is in double precision with a Joseph-form update.
 
 From those it forms the docking-port quantities in the docking frame D: port
@@ -73,6 +77,7 @@ load. NAV holds the table address only while one cycle runs, and calls
 
 IDs are in `fsw/inc/nav_eventids.h`. Events are sent on transitions only
 (relative nav valid or lost, attitude valid or lost, LIDAR acquired or lost,
+docking camera taking over or LIDAR back,
 filter initialised or recovered, ISS attitude correction at its limit). `tools/auto_go.py` waits for
 "relative nav VALID". `NAV_TBL_ERR_EID`, `NAV_BAD_DT_EID` and `NAV_MSG_ERR_EID`
 are binary-filtered: the first 8 are sent, and `RESET_COUNTERS` re-arms them.

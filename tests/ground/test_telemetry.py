@@ -101,7 +101,7 @@ class ConsoleViews(unittest.TestCase):
         self.assertEqual(d["nav_lost_streak"], vals[-2])
 
     def test_nav_hk(self):
-        status = 0x01 | 0x04 | 0x80
+        status = 0x01 | 0x04 | 0x80 | 0x1000
         vals = [1, 0, 99, 40, 2, 5, 1, 0, status, 1.5, 0.25, 0.125, 0.0625,
                 1e-5, -2e-5, 3e-5, 1e-4, -1e-4, 2e-4, 6]
         raw = tlm_packet(db.NAV_HK_TLM_MID, db.NAV_HK.struct.pack(*vals))
@@ -111,6 +111,8 @@ class ConsoleViews(unittest.TestCase):
         self.assertTrue(d["nav_st"])
         self.assertFalse(d["nav_filter"])
         self.assertFalse(d["nav_pose"])
+        self.assertTrue(d["nav_cam"])
+        self.assertFalse(d["nav_lidar"])
         self.assertIn("RELNAV", d["nav_status"])   # run.sh's NAV-valid check greps for it
         self.assertEqual(d["nav_rps"], [40, 2, 5])
         self.assertEqual(d["nav_att_rej"], 6)

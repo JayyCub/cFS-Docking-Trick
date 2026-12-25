@@ -235,6 +235,8 @@ def _decode_nav_hk(data: bytes):
         "nav_pose": bool(status & 0x100),
         "nav_lvlh": bool(status & 0x400),
         "nav_gps": bool(status & 0x800),
+        "nav_lidar": bool(status & 0x10),
+        "nav_cam": bool(status & 0x1000),
         "nav_gyro_bias": [nav["gyro_bias_x"], nav["gyro_bias_y"], nav["gyro_bias_z"]],
         "nav_accel_bias": [nav["accel_bias_x"], nav["accel_bias_y"], nav["accel_bias_z"]],
     }

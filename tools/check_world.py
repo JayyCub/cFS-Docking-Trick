@@ -43,6 +43,7 @@ CYCLE = 0.2
 ST_CROSS, ST_ROLL = 5.0e-5, 4.0e-4
 ST_BORESIGHTS = ((0.6, 1.0, 0.0), (-0.6, 1.0, 0.0))
 RPS_RANGE_SIGMA, RPS_RANGE_FRAC, RPS_ANGLE_SIGMA = 0.005, 0.001, 5.0e-4
+CAM_SIGMA, CAM_FOV, CAM_RANGE = 2.0e-4, math.radians(25.0), 50.0
 
 
 def q2m(q):
@@ -250,6 +251,35 @@ def main():
               "az %.2e, el %.2e (spec %.0e)" % (sa, se_, RPS_ANGLE_SIGMA))
     else:
         check("LIDAR noise", False, "no valid LIDAR samples")
+    # Verifies: SIM-012 (world check: camera readings vs the port projected from truth)
+    # Docking camera: project the port's features from truth, with the drawing's geometry
+    geo = {"math": math}
+    exec(compile((SIM / "Modified_data" / "geometry.py").read_text(), "geometry.py", "exec"), geo)
+    err, wrong, seen = [], 0, 0
+    for i in range(N):
+        mask, blind = int(g("hw.sensors.cam_mask", i)), int(g("hw.sensors.cam_blind", i))
+        TD, TI = (mat("%s.dyn_body.structure.state.rot.T_parent_this" % b, i) for b in ("dragon", "iss"))
+        rd, ri = (vec("%s.dyn_body.structure.state.trans.position" % b, i) for b in ("dragon", "iss"))
+        cam = [rd[k] + mv(mT(TD), geo["CAMERA_POS"])[k] for k in range(3)]
+        for f, p_tp in enumerate(geo["PORT_FEATURES_TP"]):
+            on_iss = mv(geo["ISS_PORT_T"], p_tp)
+            p_i = mv(mT(TI), [geo["ISS_PORT_POS"][k] + on_iss[k] for k in range(3)])
+            c = mv(mT(geo["CAMERA_T"]), mv(TD, [ri[k] + p_i[k] - cam[k] for k in range(3)]))
+            R = math.hypot(*c)
+            inside = c[2] >= R * math.cos(CAM_FOV) and R <= CAM_RANGE
+            if mask >> f & 1:
+                seen += 1
+                wrong += blind or not inside
+                err += [g("hw.sensors.cam_xy[%d][%d]" % (f, k), i) - c[k] / c[2] for k in (0, 1)]
+            else:
+                wrong += inside and not blind
+    if len(err) > 200:
+        check("docking camera noise", abs(st.stdev(err) / CAM_SIGMA - 1) < 0.1 and abs(st.mean(err)) < 0.15 * CAM_SIGMA,
+              "sigma %.2e (spec %.0e), mean %.1e, %d samples" % (st.stdev(err), CAM_SIGMA, st.mean(err), len(err)))
+        check("docking camera field of view and range", wrong == 0,
+              "%d features seen, %d wrongly seen or missed" % (seen, wrong))
+    else:
+        check("docking camera noise", False, "only %d samples" % len(err))
     # GPS: correlated (Gauss-Markov, tau 300 s), so check size, not a sample sigma
     ge = [math.dist(vec("hw.sensors.gps_pos_I", i), vec("dragon.dyn_body.composite_body.state.trans.position", i))
           for i in range(N)]

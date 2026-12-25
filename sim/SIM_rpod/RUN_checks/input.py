@@ -38,6 +38,12 @@ for i in range(3):
         for j in range(3):
             ch += ["%s.dyn_body.structure.state.rot.T_parent_this[%d][%d]" % (b, i, j),
                    "%s.dyn_body.mass.composite_properties.inertia[%d][%d]" % (b, i, j)]
+# docking camera: its readings, and the bodies' states the checker projects the port from
+ch += ["hw.sensors.cam_mask", "hw.sensors.cam_blind"]
+ch += ["hw.sensors.cam_xy[%d][%d]" % (f, k) for f in range(8) for k in range(2)]
+for i in range(3):
+    ch += ["%s.dyn_body.structure.state.trans.position[%d]" % (b, i) for b in ("dragon", "iss")]
+    ch += ["iss.dyn_body.structure.state.rot.T_parent_this[%d][%d]" % (i, j) for j in range(3)]
 for i in range(4):
     ch += ["hw.sensors.st_q_I_B[%d]" % i]
 for c in ch:

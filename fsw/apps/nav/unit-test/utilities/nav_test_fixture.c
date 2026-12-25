@@ -285,7 +285,7 @@ void NAV_UT_MakeFrame(const NAV_UT_Scenario_t *Sc, const NAV_CfgTbl_t *Cfg, doub
     double qTP[4], qIS[4], qITP[4], qSTP[4], qIScj[4], qBd[4];
     double portB[3], portL[3], posL[3], qLD[4], qDL[4], posD[3];
     double qCp[4], qLBdes[4], qErr[4], qLBc[4], rvErr[3];
-    int    i;
+    int    i, k;
 
     memset(&S, 0, sizeof(S));
     memset(&T, 0, sizeof(T));
@@ -362,6 +362,35 @@ void NAV_UT_MakeFrame(const NAV_UT_Scenario_t *Sc, const NAV_CfgTbl_t *Cfg, doub
     QMulD(qIScj, qITP, qSTP);
     for (i = 0; i < 4; i++)
         S.RpsQuat[i] = (float)qSTP[i];
+
+    /* Docking camera: directions to the table's features on the port */
+    {
+        double qCam[4], qCamC[4], qLBcj[4], camB[3], fT[3], fL[3], tmp[3];
+
+        ToD4(Cfg->CamQuat_B, qCam);
+        QConjD(qCam, qCamC);
+        QConjD(qLB, qLBcj);
+        for (k = 0; k < (int)Cfg->CamNumFeatures; k++)
+        {
+            double f[3] = {Cfg->CamFeature_TP[k][0], Cfg->CamFeature_TP[k][1], Cfg->CamFeature_TP[k][2]};
+            QRotD(qTP, f, fT);
+            for (i = 0; i < 3; i++)
+                fT[i] += tpT[i];
+            QRotD(qLT, fT, fL);
+            for (i = 0; i < 3; i++)
+                tmp[i] = fL[i] - cmL[i];
+            QRotD(qLBcj, tmp, camB);
+            for (i = 0; i < 3; i++)
+                camB[i] -= Cfg->CamPos_B[i];
+            QRotD(qCamC, camB, pS);
+            if (pS[2] > 0.0 && sqrt(pS[0] * pS[0] + pS[1] * pS[1]) < 0.4663 * pS[2]) /* 25 deg */
+            {
+                S.CamXY[k][0] = (float)(pS[0] / pS[2]);
+                S.CamXY[k][1] = (float)(pS[1] / pS[2]);
+                S.CamMask |= 1u << k;
+            }
+        }
+    }
 
     /* GPS: the chaser's own state in J2000 */
     QRotD(qIL, cmL, cmI);

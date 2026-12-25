@@ -178,14 +178,14 @@ static void Test_NAV_CheckConfig_RejectsRelGpsTauOutOfRange(void)
     CheckCases(C, sizeof(C) / sizeof(C[0]), "RelGpsTau_s outside (0, 1e5]");
 }
 
-CASE(FixAgeZero, T->RpsFixMaxAge_s = 0.0f)
-CASE(FixAgeTooLong, T->RpsFixMaxAge_s = 601.0f)
-CASE(FixAgeNaN, T->RpsFixMaxAge_s = NAN)
+CASE(FixAgeZero, T->PreciseFixMaxAge_s = 0.0f)
+CASE(FixAgeTooLong, T->PreciseFixMaxAge_s = 601.0f)
+CASE(FixAgeNaN, T->PreciseFixMaxAge_s = NAN)
 /* Verifies: FSW-NAV-011 */
-static void Test_NAV_CheckConfig_RejectsRpsFixMaxAgeOutOfRange(void)
+static void Test_NAV_CheckConfig_RejectsPreciseFixMaxAgeOutOfRange(void)
 {
     static const CfgCase_t C[] = {ENTRY(FixAgeZero), ENTRY(FixAgeTooLong), ENTRY(FixAgeNaN)};
-    CheckCases(C, sizeof(C) / sizeof(C[0]), "RpsFixMaxAge_s outside (0, 600]");
+    CheckCases(C, sizeof(C) / sizeof(C[0]), "PreciseFixMaxAge_s outside (0, 600]");
 }
 
 CASE(IssAttNoiseNegative, T->IssAttNoise_rad = -1.0e-6f)
@@ -1156,7 +1156,7 @@ static void Test_NAV_Step_GpsReadingsDoNotAverageAway(void)
 static void Test_NAV_Step_RelNavEndsWhenLidarFixIsTooOld(void)
 {
     uint32 k   = Run(0, SETTLE);
-    uint32 max = (uint32)(Cfg.RpsFixMaxAge_s / DT + 0.5);
+    uint32 max = (uint32)(Cfg.PreciseFixMaxAge_s / DT + 0.5);
 
     Sc.SensorValid &= ~SIMLINK_SENSOR_RPS;
     k = Run(k, 75); /* 15 s */
@@ -1185,6 +1185,198 @@ static void Test_NAV_Step_RelNavNeedsAFirstLidarFix(void)
     (void)Run(0, 5);
     UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_GPS_USED);
     UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_RELNAV_VALID);
+}
+
+/* ======================================================================= */
+/* NAV_Step: docking camera                                                 */
+/* ======================================================================= */
+
+CASE(CamQuatZero, memset(T->CamQuat_B, 0, sizeof(T->CamQuat_B)))
+CASE(CamPosNaN, T->CamPos_B[1] = NAN)
+CASE(CamFeatureInf, T->CamFeature_TP[7][2] = INFINITY)
+CASE(CamSigmaZero, T->CamSigma = 0.0f)
+CASE(CamSigmaNaN, T->CamSigma = NAN)
+CASE(CamBiasNegative, T->CamBiasSigma_rad = -0.001f)
+CASE(CamTooMany, T->CamNumFeatures = SIMLINK_CAM_FEATURES + 1)
+/* Verifies: FSW-NAV-011 */
+static void Test_NAV_CheckConfig_RejectsBadCamera(void)
+{
+    static const CfgCase_t G[] = {ENTRY(CamQuatZero), ENTRY(CamPosNaN), ENTRY(CamFeatureInf)};
+    static const CfgCase_t S[] = {ENTRY(CamSigmaZero), ENTRY(CamSigmaNaN), ENTRY(CamBiasNegative)};
+    static const CfgCase_t N[] = {ENTRY(CamTooMany)};
+    CheckCases(G, sizeof(G) / sizeof(G[0]), "the camera geometry is not usable");
+    CheckCases(S, sizeof(S) / sizeof(S[0]), "a camera sigma is out of range");
+    CheckCases(N, 1, "CamNumFeatures is over the limit");
+}
+
+/* README "Estimation": LIDAR, else camera, else relative GPS; on the camera the solution stays valid */
+/* Verifies: FSW-NAV-014, FSW-NAV-006, FSW-NAV-013 */
+static void Test_NAV_Step_CameraTakesOverFromLidar(void)
+{
+    uint32 k;
+
+    Sc.SensorValid |= SIMLINK_SENSOR_CAM;
+    k = Run(0, SETTLE);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_RPS_USED);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_CAM_USED | NAV_STATUS_GPS_USED);
+
+    Sc.SensorValid &= ~(SIMLINK_SENSOR_RPS | SIMLINK_SENSOR_RPS_POSE);
+    k = Run(k, (uint32)(3.0 * Cfg.PreciseFixMaxAge_s / DT));
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_CAM_USED | NAV_STATUS_RELNAV_VALID);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_GPS_USED);
+    ASSERT_VEC3_NEAR(Out.PortPos_D, Tr.PortPos_D, 0.02, "port position on the camera");
+
+    /* the camera goes too */
+    Sc.SensorValid &= ~SIMLINK_SENSOR_CAM;
+    k = Run(k, 1);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_GPS_USED | NAV_STATUS_RELNAV_VALID);
+    k = Run(k, (uint32)(Cfg.PreciseFixMaxAge_s / DT + 0.5) + 1);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_RELNAV_VALID);
+
+    Sc.SensorValid |= SIMLINK_SENSOR_RPS;
+    (void)Run(k, 1);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_RPS_USED | NAV_STATUS_RELNAV_VALID);
+}
+
+/* Error of the first camera fix, by itself, and what NAV says it is good to */
+static double FirstCameraFix(double Range_m, double Noise, uint32 Trial, double *Sigma)
+{
+    NAV_State_t Ready;
+    float       x[3];
+    int         i;
+
+    NAV_UT_ScenarioInit(&Sc, &Cfg, Range_m);
+    Sc.SensorValid = SIMLINK_SENSOR_IMU | SIMLINK_SENSOR_ST | SIMLINK_SENSOR_ISS_LINK;
+    NAV_Reset(&St);
+    (void)Run(0, SETTLE);
+    Ready = St;
+    Sc.SensorValid |= SIMLINK_SENSOR_CAM;
+    MakeIn(SETTLE);
+    for (i = 0; i < SIMLINK_CAM_FEATURES; i++)
+    {
+        /* +1 or -1 sigma, a different pattern each trial */
+        In.CamXY[i][0] += (float)(((Trial * 2654435761u) >> (i + 8)) & 1u ? Noise : -Noise);
+        In.CamXY[i][1] += (float)(((Trial * 2654435761u) >> (i + 16)) & 1u ? Noise : -Noise);
+    }
+    St = Ready;
+    NAV_Step(&St, &Cfg, &In, &Out);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_CAM_USED);
+    for (i = 0; i < 3; i++)
+        x[i] = (float)St.Filter.X[i];
+    *Sigma = sqrt(St.Filter.P[0][0]);
+    return NAV_UT_Dist3(x, Tr.CmPos_L);
+}
+
+/* Perfect directions give the position; noisy ones err by about what the covariance says, more with distance */
+/* Verifies: FSW-NAV-014 */
+static void Test_NAV_Step_CameraFixIsExactAndHonest(void)
+{
+    static const double R[] = {0.05, 0.3, 1.0, 3.0, 10.0, 20.0, 40.0};
+    double              Sigma, Last = 0.0;
+    uint32              i, t;
+
+    for (i = 0; i < sizeof(R) / sizeof(R[0]); i++)
+    {
+        double sum = 0.0;
+
+        /* star tracker float rounding over the lever arm leaves a little */
+        UtAssert_DoubleCmpAbs(FirstCameraFix(R[i], 0.0, 0, &Sigma), 0.0, 1.0e-3 + 2.0e-5 * R[i] * R[i], "exact at %g m", R[i]);
+        UtAssert_BOOL_TRUE(Sigma >= Last);
+        Last = Sigma;
+        for (t = 1; t <= 40; t++)
+        {
+            double e = FirstCameraFix(R[i], Cfg.CamSigma, t, &Sigma);
+            sum += e * e;
+        }
+        /* The range axis dominates; the fixed-error allowance keeps sigma on the safe side */
+        UtAssert_True(sqrt(sum / 40.0) < 2.0 * Sigma, "rms %g within 2 sigma (%g) at %g m", sqrt(sum / 40.0), Sigma, R[i]);
+    }
+}
+
+/* Verifies: FSW-NAV-014, FSW-NAV-007 */
+static void Test_NAV_Step_CameraNeedsThreeGoodFeatures(void)
+{
+    uint32 k;
+
+    Sc.SensorValid = (Sc.SensorValid | SIMLINK_SENSOR_CAM) & ~SIMLINK_SENSOR_RPS;
+    k = Run(0, 1);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_CAM_USED);
+
+    MakeIn(k);
+    In.CamMask = 0x3; /* two */
+    NAV_Step(&St, &Cfg, &In, &Out);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_CAM_USED | NAV_STATUS_CAM_REJECTED);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_GPS_USED);
+
+    MakeIn(k + 1);
+    In.CamXY[2][1] = NAN;
+    NAV_Step(&St, &Cfg, &In, &Out);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_CAM_USED);
+    UtAssert_BOOL_TRUE(NAV_UT_OutputFinite(&Out));
+
+    MakeIn(k + 2);
+    for (uint32 i = 0; i < SIMLINK_CAM_FEATURES; i++) /* mirrored: the port would be behind the camera */
+    {
+        In.CamXY[i][0] = -In.CamXY[i][0];
+        In.CamXY[i][1] = -In.CamXY[i][1];
+    }
+    NAV_Step(&St, &Cfg, &In, &Out);
+    UtAssert_BITMASK_UNSET(Out.Status, NAV_STATUS_CAM_USED);
+}
+
+/* All features seen Shift further along x/z: a camera that points somewhere else */
+static void StepShifted(uint32 k, float Shift)
+{
+    int i;
+
+    MakeIn(k);
+    for (i = 0; i < SIMLINK_CAM_FEATURES; i++)
+        In.CamXY[i][0] += Shift;
+    NAV_Step(&St, &Cfg, &In, &Out);
+}
+
+/* A wrong camera beside a rejected LIDAR: each has its own count, and the camera restarts nothing */
+/* Verifies: FSW-NAV-014 */
+static void Test_NAV_Step_CameraRejectsNeverCountAgainstLidar(void)
+{
+    uint32 k, i;
+
+    Sc.SensorValid |= SIMLINK_SENSOR_CAM;
+    k = Run(0, SETTLE);
+    Sc.SensorValid &= ~SIMLINK_SENSOR_RPS;
+    for (i = 0; i < 3; i++)
+        StepShifted(k++, 0.2f);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_CAM_REJECTED);
+    UtAssert_UINT32_EQ(Out.ConsecCamRejects, 3);
+    UtAssert_UINT32_EQ(Out.ConsecRpsRejects, 0);
+}
+
+/* Verifies: FSW-NAV-014 */
+static void Test_NAV_Step_CameraRestartsFilterOnlyWithoutLidar(void)
+{
+    uint32 k, i;
+
+    Sc.SensorValid = (Sc.SensorValid | SIMLINK_SENSOR_CAM) & ~SIMLINK_SENSOR_GPS;
+    k = Run(0, SETTLE);
+    Sc.SensorValid &= ~SIMLINK_SENSOR_RPS;
+    for (i = 1; i < Cfg.MaxConsecRejects; i++)
+        StepShifted(k++, 0.2f);
+    UtAssert_BITMASK_UNSET(Out.Events, NAV_EVT_FILTER_REINIT);
+
+    /* The LIDAR reports again, but far off, so it is rejected too: no restart from the camera */
+    Sc.SensorValid |= SIMLINK_SENSOR_RPS;
+    MakeIn(k++);
+    In.RpsRange_m += 5.0f;
+    for (i = 0; i < SIMLINK_CAM_FEATURES; i++)
+        In.CamXY[i][0] += 0.2f;
+    NAV_Step(&St, &Cfg, &In, &Out);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_RPS_REJECTED | NAV_STATUS_CAM_REJECTED);
+    UtAssert_BITMASK_UNSET(Out.Events, NAV_EVT_FILTER_REINIT);
+
+    Sc.SensorValid &= ~SIMLINK_SENSOR_RPS;
+    StepShifted(k, 0.2f);
+    UtAssert_BITMASK_SET(Out.Events, NAV_EVT_FILTER_REINIT);
+    UtAssert_BITMASK_SET(Out.Status, NAV_STATUS_CAM_USED);
 }
 
 /* ======================================================================= */
@@ -1452,7 +1644,7 @@ void UtTest_Setup(void)
     ADD(Test_NAV_CheckConfig_RejectsIssLinkMaxAgeOutOfRange);
     ADD(Test_NAV_CheckConfig_RejectsNonPositiveRelGpsSigma);
     ADD(Test_NAV_CheckConfig_RejectsRelGpsTauOutOfRange);
-    ADD(Test_NAV_CheckConfig_RejectsRpsFixMaxAgeOutOfRange);
+    ADD(Test_NAV_CheckConfig_RejectsPreciseFixMaxAgeOutOfRange);
     ADD(Test_NAV_CheckConfig_RejectsNegativeIssAttNoise);
     ADD(Test_NAV_CheckConfig_RejectsNonPositiveMeasurementSigma);
     ADD(Test_NAV_CheckConfig_RejectsBadProcessNoise);
@@ -1509,6 +1701,12 @@ void UtTest_Setup(void)
     ADD(Test_NAV_Step_GpsReadingsDoNotAverageAway);
     ADD(Test_NAV_Step_RelNavEndsWhenLidarFixIsTooOld);
     ADD(Test_NAV_Step_RelNavNeedsAFirstLidarFix);
+    ADD(Test_NAV_CheckConfig_RejectsBadCamera);
+    ADD(Test_NAV_Step_CameraTakesOverFromLidar);
+    ADD(Test_NAV_Step_CameraFixIsExactAndHonest);
+    ADD(Test_NAV_Step_CameraNeedsThreeGoodFeatures);
+    ADD(Test_NAV_Step_CameraRejectsNeverCountAgainstLidar);
+    ADD(Test_NAV_Step_CameraRestartsFilterOnlyWithoutLidar);
 
     ADD(Test_NAV_Step_NonFiniteGyroOrDeltaVDiscardsImu);
     ADD(Test_NAV_Step_MalformedStarTrackerQuaternionIsDiscarded);

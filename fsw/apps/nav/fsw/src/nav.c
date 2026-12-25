@@ -36,13 +36,16 @@ static void NAV_ReportTransitions(const NAV_Output_t *Out, uint32 Seq)
 
     if (Out->Events & NAV_EVT_FILTER_INIT)
         CFE_EVS_SendEvent(NAV_FILTER_INF_EID, CFE_EVS_EventType_INFORMATION,
-                          "NAV: translation filter initialised from LIDAR at range %.2f m (Seq %lu)",
+                          "NAV: translation filter initialised from %s at range %.2f m (Seq %lu)",
+                          (Out->Status & NAV_STATUS_CAM_USED)   ? "the camera"
+                          : (Out->Status & NAV_STATUS_GPS_USED) ? "relative GPS"
+                                                                : "LIDAR",
                           (double)Out->Range_m, (unsigned long)Seq);
 
     if (Out->Events & NAV_EVT_FILTER_REINIT)
         CFE_EVS_SendEvent(NAV_FILTER_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "NAV: filter disagreed with LIDAR (innovation %.1f sigma) — re-initialised (Seq %lu)",
-                          (double)Out->InnovSigma, (unsigned long)Seq);
+                          "NAV: filter disagreed with %s (innovation %.1f sigma) — re-initialised (Seq %lu)",
+                          (Out->Status & NAV_STATUS_CAM_USED) ? "the camera" : "LIDAR", (double)Out->InnovSigma, (unsigned long)Seq);
 
     if (Out->Events & NAV_EVT_ATT_INIT)
         CFE_EVS_SendEvent(NAV_ATT_FILTER_INF_EID, CFE_EVS_EventType_INFORMATION,
@@ -79,6 +82,19 @@ static void NAV_ReportTransitions(const NAV_Output_t *Out, uint32 Seq)
     if (Out->RpsAvailable != NAV_Data.PrevRpsAvailable)
         CFE_EVS_SendEvent(NAV_RPS_INF_EID, CFE_EVS_EventType_INFORMATION,
                           Out->RpsAvailable ? "NAV: LIDAR tracking the target port" : "NAV: LIDAR lost the target port");
+
+    /* Which one relative navigation rests on. Cycles with neither change nothing. */
+    if ((Out->Status & NAV_STATUS_CAM_USED) && !NAV_Data.OnCamera)
+    {
+        NAV_Data.OnCamera = true;
+        CFE_EVS_SendEvent(NAV_CAM_INF_EID, CFE_EVS_EventType_INFORMATION,
+                          "NAV: no LIDAR fix — navigating on the docking camera at range %.2f m", (double)Out->Range_m);
+    }
+    else if ((Out->Status & NAV_STATUS_RPS_USED) && NAV_Data.OnCamera)
+    {
+        NAV_Data.OnCamera = false;
+        CFE_EVS_SendEvent(NAV_CAM_INF_EID, CFE_EVS_EventType_INFORMATION, "NAV: back on the LIDAR");
+    }
 
     if (Changed & NAV_STATUS_RELNAV_VALID)
         CFE_EVS_SendEvent(NAV_RELNAV_INF_EID,
@@ -163,6 +179,7 @@ static void NAV_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
     Sol->CycleDt_s = dt;
     Sol->Status    = Out.Status;
     Sol->ConsecRpsRejects = (Out.ConsecRpsRejects > 0xFFFF) ? 0xFFFF : (uint16)Out.ConsecRpsRejects;
+    Sol->ConsecCamRejects = (Out.ConsecCamRejects > 0xFFFF) ? 0xFFFF : (uint16)Out.ConsecCamRejects;
     memcpy(Sol->AttQuat_L, Out.AttQuat_L, sizeof(Sol->AttQuat_L));
     memcpy(Sol->AngRate_B, Out.AngRate_B, sizeof(Sol->AngRate_B));
     memcpy(Sol->AttErr_B, Out.AttErr_B, sizeof(Sol->AttErr_B));
@@ -231,7 +248,7 @@ static void NAV_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
             NAV_Data.HkTlm.CmdCount++;
             NAV_ResetFilter(&NAV_Data.State);
             CFE_EVS_SendEvent(NAV_RESET_INF_EID, CFE_EVS_EventType_INFORMATION,
-                              "NAV: translation filter reset — re-initialises on the next LIDAR fix");
+                              "NAV: translation filter reset — re-initialises on the next fix");
             break;
 
         default:
@@ -313,7 +330,7 @@ CFE_Status_t NAV_Init(void)
     }
 
     CFE_EVS_SendEvent(NAV_INIT_INF_EID, CFE_EVS_EventType_INFORMATION,
-                      "NAV initialized: attitude MEKF + CW Kalman filter (IMU, star tracker, LIDAR), table %s", NAV_CFG_TBL_FILE);
+                      "NAV initialized: attitude MEKF + CW Kalman filter (IMU, star tracker, LIDAR, camera), table %s", NAV_CFG_TBL_FILE);
     return CFE_SUCCESS;
 }
 

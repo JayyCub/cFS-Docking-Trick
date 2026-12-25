@@ -19,7 +19,7 @@ DockingMechanism → ring, latches, hooks      rcs          → allocation + PWM
 IssAttitudeControl → CMG attitude hold       *_tbl.h/.c   → geometry, gains, mass, thruster table
 RpodTruth     → TRUTH (viewer, logs only)
                       ←──────────────────────────────────
-                         SIM_STATE (port 5005, every 0.2 s sim time, 260 B, raw sensors)
+                         SIM_STATE (port 5005, every 0.2 s sim time, 332 B, raw sensors)
                       ──────────────────────────────────→
                          THRUSTER_CMD (port 5006, answers each SIM_STATE — lock-step, 104 B)
 ```
@@ -243,11 +243,11 @@ Any stick deflection over 0.5 enters MANUAL from any undocked phase, including I
 
 ---
 
-## UDP Interface (SimLink v7)
+## UDP Interface (SimLink v8)
 
 The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SIMLINK_ICD.md](SIMLINK_ICD.md)**. Short version:
 
-- The sim sends a 260-byte `SIM_STATE` frame (raw sensor readings, GPS, ISS broadcast, hand controllers, mechanism switches) to port 5005 once per GNC cycle (0.2 s of sim time), then waits.
+- The sim sends a 332-byte `SIM_STATE` frame (raw sensor readings, docking camera, GPS, ISS broadcast, hand controllers, mechanism switches) to port 5005 once per GNC cycle (0.2 s of sim time), then waits.
 - cFS `sim_io` validates the frame and publishes it on the Software Bus. `nav` publishes a navigation solution; `gnc_app` runs one cycle on it and publishes an impulse request; `rcs` allocates it and publishes `THRUSTER_CMD` (valve on-times); `sim_io` frames that back to the sim on port 5006 with the same Seq.
 - The sim opens the valves and JEOD integrates the next 0.2 s. With no answer within 500 ms the sim closes the valves, free-runs, and re-engages automatically.
 - On the cFS side, two seconds without a `SIM_STATE` is a fault: LC AP 0 starts the ABORT sequence (see [Fault Protection](#fault-protection)).

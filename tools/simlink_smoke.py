@@ -52,8 +52,12 @@ Command authority:
      rolling again at 3 deg/s, not settled    -> LC AP 7 -> ABORT on the turn rate alone
  17. T08 taken out of use mid-retreat         -> the others brake; T13 as well: refused
 
+Camera navigation:
+ 18. re-arm, GO, reach APPROACH, LIDAR dies   -> approach goes on for 35 s on the camera;
+     then the camera dies too                 -> no fix for 30 s -> LC AP 2 -> RTS 2 ABORT
+
 Undocking:
- 18. docked: UNDOCK refused, ARM then UNDOCK  -> MechCmd asks for the hooks, valves closed;
+ 19. docked: UNDOCK refused, ARM then UNDOCK  -> MechCmd asks for the hooks, valves closed;
      hooks open                               -> valves closed 10 s, then backs away and
                                                  burns with the brake group, then IDLE;
                                                  GO refused
@@ -75,19 +79,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ground"))
 import mission_db as db  # noqa: E402
 
 SYNC = 0x324B4C53
-VERSION = 7
+VERSION = 8
 TYPE_SIM_STATE = 1
 TYPE_THRUSTER_CMD = 3
 N_THR = 16
 
 HDR = struct.Struct("<IHHIId")                                   # 24 B
-STATE = struct.Struct("<fI3f3f4f3f4fI3f3f" "d3d3d" "d3d3d4f")    # 232 B (v6)
+STATE = struct.Struct("<fI3f3f4f3f4fI3f3f" "d3d3d" "d3d3d4f" "16f2I")    # 304 B (v8)
 THR = struct.Struct(f"<Ii{N_THR}fI")                             # 76 B (v7)
 TRL = struct.Struct("<HH")                                       # 4 B
-assert HDR.size == 24 and STATE.size == 232 and THR.size == 76
+assert HDR.size == 24 and STATE.size == 304 and THR.size == 76
 
 SENSOR_IMU, SENSOR_ST, SENSOR_RPS, SENSOR_RPS_POSE = 0x1, 0x2, 0x4, 0x8
-SENSOR_GPS, SENSOR_ISS_LINK = 0x10, 0x20
+SENSOR_GPS, SENSOR_ISS_LINK, SENSOR_CAM = 0x10, 0x20, 0x40
 POSE_MAX_RANGE = 30.0
 LIDAR_MIN_RANGE = 0.3
 MECH_CAPTURE, MECH_HARD_MATE = 0x1, 0x4
@@ -99,6 +103,10 @@ CYCLE_DT = 0.2
 TARGET_PORT_T = (17.8, 1.5, 0.5)
 # Docking frame D in LVLH: X_D = +Y_L, Y_D = -Z_L (zenith), Z_D = -X_L (into the ISS)
 D2L = ((0, 0, -1), (1, 0, 0), (0, -1, 0))          # rows: v_L = D2L * v_D
+# Docking camera and what it looks for, as in cFS nav_cfg_tbl.c
+CAM_FROM_PORT = (0.05, 0.0, -0.4)
+CAM_FEATURES_TP = ((0.424, 0.424, 0.0), (-0.424, 0.424, 0.0), (-0.424, -0.424, 0.0), (0.424, -0.424, 0.0),
+                   (0.10, 0.0, -0.10), (-0.05, 0.087, -0.10), (-0.05, -0.087, -0.10), (0.0, 0.0, 0.0))
 Q_S_TP = (0.0, 1.0, 0.0, 0.0)                     # target port seen from the docked-attitude LIDAR
 
 # Thruster push directions and enables from cFS rcs_thr_tbl.c; rated 400 N, 12000 kg
@@ -199,6 +207,8 @@ class Truth:
         self.pending = None
         self.dv_cmd = [0.0, 0.0, 0.0]
         self.imu_ok = True
+        self.lidar_ok = True
+        self.camera_ok = False
         self.responds = True
         self.roll = 0.0                         # rad about the docking axis (body from D)
         self.roll_rate = 0.0                    # rad/s
@@ -263,6 +273,20 @@ class Truth:
         rng = math.sqrt(sum(x * x for x in p))
         return rng, math.atan2(p[0], p[2]), math.asin(p[1] / rng)
 
+    def camera(self):
+        """x/z, y/z of each port feature from the docking camera, and which it sees."""
+        xy, mask = [], 0
+        for i, (fx, fy, fz) in enumerate(CAM_FEATURES_TP):
+            # target port axes to D: turned 180 deg about Y; the camera sits at CAM_FROM_PORT, body axes
+            p = self.to_body([-fx - self.pos[0], fy - self.pos[1], -fz - self.pos[2]])
+            p = [a - b for a, b in zip(p, CAM_FROM_PORT)]
+            if p[2] > 0 and math.hypot(p[0], p[1]) < p[2] * math.tan(math.radians(25.0)):
+                xy += [p[0] / p[2], p[1] / p[2]]
+                mask |= 1 << i
+            else:
+                xy += [0.0, 0.0]
+        return xy, mask
+
 
 def sim_state_frame(seq, sim_time, truth, thc=(0, 0, 0), rhc=(0, 0, 0)):
     length = HDR.size + STATE.size + TRL.size
@@ -281,11 +305,12 @@ def sim_state_frame(seq, sim_time, truth, thc=(0, 0, 0), rhc=(0, 0, 0)):
     cols = (lx, ly, lz)
     off = [sum(cols[j][i] * r_L[j] for j in range(3)) for i in range(3)]
     gps_p = [r_iss[i] + off[i] for i in range(3)]
-    lidar = 0 if rng < LIDAR_MIN_RANGE else SENSOR_RPS | (SENSOR_RPS_POSE if rng <= POSE_MAX_RANGE else 0)
+    cam_xy, cam_mask = truth.camera() if truth.camera_ok else ([0.0] * 16, 0)
+    lidar = 0 if rng < LIDAR_MIN_RANGE or not truth.lidar_ok else SENSOR_RPS | (SENSOR_RPS_POSE if rng <= POSE_MAX_RANGE else 0)
     imu = SENSOR_IMU if truth.imu_ok else 0
     body = HDR.pack(SYNC, VERSION, TYPE_SIM_STATE, seq, length, sim_time) + STATE.pack(
         CYCLE_DT,
-        imu | SENSOR_ST | lidar | SENSOR_GPS | SENSOR_ISS_LINK,
+        imu | SENSOR_ST | lidar | (SENSOR_CAM if cam_mask else 0) | SENSOR_GPS | SENSOR_ISS_LINK,
         *w_B,                                  # gyro: inertial rate (orbit rate)
         *dv,                                   # IMU Δv over the cycle
         *q_I_B,                                # star tracker q_I_B
@@ -295,6 +320,7 @@ def sim_state_frame(seq, sim_time, truth, thc=(0, 0, 0), rhc=(0, 0, 0)):
         *thc, *rhc,
         sim_time, *gps_p, *v_iss,              # GPS
         sim_time, *r_iss, *v_iss, *q_I_L,      # ISS broadcast (ISS axes on LVLH)
+        *cam_xy, cam_mask, 0,                  # docking camera
     )
     return body + TRL.pack(crc16(body), 0)
 
@@ -687,22 +713,60 @@ def main():
         if not c or c["phase"] != 6 or 8 in fired(c) or 13 not in fired(c):
             L.fail("expected the retreat to go on with T13 and without T08")
 
-    # Verifies: MSN-011, SAF-005, SAF-008, FSW-GNC-019, FSW-NAV-015 (smoke step 18: undocking, end to end)
-    # 18. Undocking. The chaser is put on the station first, everything back in use
+    # Verifies: FSW-NAV-014, FSW-NAV-013, IF-001 (smoke step 18: camera replaces a dead LIDAR; both dead -> ABORT)
+    # 18. NAV calls relative navigation invalid 30 s after the last precise fix, so an
+    #     approach still going after 35 s without the LIDAR is flying on the camera
+    L.rearm_fdir()
+    L.ground(db.RCS_SET_THRUSTER_USE_CC, mid=db.RCS_CMD_MID, payload=db.thruster_use_payload(8, 1))
+    L.truth.responds = True
+    L.truth.roll = L.truth.roll_rate = 0.0
+    L.truth.set_vel(0.0, 0.0, 0.0)
+    L.truth.pos = [0.0, 0.0, -15.0]
+    L.truth.camera_ok = True
+    L.ground(GNC_NAV_RESET, mid=NAV_CMD_MID)
+    L.paced(15)
+    L.ground(GNC_GO)
+    if approach(L):
+        wait_phase(L, 4, 10)                    # hold point 1 stops every approach once
+        L.ground(GNC_GO)
+    c = approach(L)
+    if c:
+        L.truth.lidar_ok = False
+        for _ in range(175):
+            c = L.cycle() or c
+        L.paced(15)
+        c = L.cycle() or c
+        show("18a LIDAR dead, on the camera", c)
+        if c["phase"] != 2:
+            L.fail("expected the approach to go on with the docking camera")
+        L.truth.camera_ok = False
+        for _ in range(140):
+            c = L.cycle() or c
+        if c["phase"] != 2:
+            L.fail("expected no ABORT within 28 s of the last camera fix")
+        c = wait_phase(L, 6, 60, pace=0.2)
+        if c:
+            show("18b camera dead as well (LC AP2)", c)
+        if not c or c["phase"] != 6:
+            L.fail("expected FDIR ABORT (DEPART) with neither LIDAR nor camera")
+    L.truth.lidar_ok = True
+
+    # Verifies: MSN-011, SAF-005, SAF-008, FSW-GNC-019, FSW-NAV-015 (smoke step 19: undocking, end to end)
+    # 19. Undocking. The chaser is put on the station first, everything back in use
     L.ground(db.RCS_SET_THRUSTER_USE_CC, mid=db.RCS_CMD_MID, payload=db.thruster_use_payload(8, 1))
     L.truth.responds, L.truth.roll, L.truth.roll_rate = True, 0.0, 0.0
     L.truth.pos, L.truth.mech = [0.0, 0.0, -0.01], MECH_CAPTURE | MECH_HARD_MATE
     L.paced(10)
     c = L.ground(db.GNC_APP_UNDOCK_CC)
     if c:
-        show("18a docked, UNDOCK without ARM", c)
+        show("19a docked, UNDOCK without ARM", c)
     if not c or c["phase"] != 3 or c["mech_cmd"] or fired(c):
         L.fail("expected DOCKED, and UNDOCK refused without UNDOCK_ARM")
     # The two together: unpaced cycles would run the arming out before the second arrives
     L.tx.sendto(ccsds_cmd(GNC_CMD_MID, db.GNC_APP_UNDOCK_ARM_CC), (a.host, a.ci_port))
     c = L.ground(db.GNC_APP_UNDOCK_CC)
     if c:
-        show("18b ARM, UNDOCK: hooks asked for", c)
+        show("19b ARM, UNDOCK: hooks asked for", c)
     if not c or c["phase"] != 7 or c["mech_cmd"] != MECH_CMD_RELEASE or fired(c):
         L.fail("expected UNDOCK asking for the hooks to open, with valves closed")
     L.truth.mech = 0
@@ -717,7 +781,7 @@ def main():
             break
         used |= set(fired(c)) if c else set()
     if c:
-        show("18c departed", c)
+        show("19c departed", c)
         print(f"  {'':<34} {-L.truth.pos[2]:.1f} m out, leaving at {-L.truth.vel[2]:.2f} m/s, "
               f"{math.hypot(*L.truth.pos[:2]):.2f} m off the axis")
     if not c or c["phase"] != 0 or fired(c) or not used & set(range(8, 16)):

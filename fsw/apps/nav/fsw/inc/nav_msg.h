@@ -47,7 +47,7 @@ typedef struct
     float                     CycleDt_s; /* sim time since the previous cycle                 */
     uint32                    Status;    /* NAV_STATUS_*                                      */
     uint16                    ConsecRpsRejects; /* LIDAR fixes rejected in a row (LC watches it) */
-    uint16                    Spare;
+    uint16                    ConsecCamRejects; /* docking camera fixes rejected in a row        */
     float                     AttQuat_L[4];    /* q_L_B (x, y, z, w), attitude filter estimate */
     float                     AngRate_B[3];    /* body rate, gyro minus estimated bias (rad/s) */
     float                     AttErr_B[3];     /* rotation vector, body axes, that takes the

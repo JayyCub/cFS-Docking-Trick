@@ -245,14 +245,14 @@ A small binary protocol with real-avionics framing. The full layout is in [SIMLI
 
 | Direction | Frame | Port | Payload |
 |---|---|---|---|
-| sim → cFS | `SIM_STATE` (type 1) | 5005 | 232 B: raw sensor readings and valid bits, mechanism switches, hand controllers, GPS state, ISS broadcast |
+| sim → cFS | `SIM_STATE` (type 1) | 5005 | 304 B: raw sensor readings and valid bits, docking-camera feature directions, mechanism switches, hand controllers, GPS state, ISS broadcast |
 | cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 76 B: GNC phase, 16 valve on-times (s), docking-mechanism command |
 
 **Integrity.** The receiver drops any frame with a bad sync word, version, type, length or CRC-16/CCITT. It counts the drop and never applies the frame.
 
 **Lock-step engagement.** The sim holds at t = 0 until cFS answers its first frame. Afterwards, if an answer takes more than 500 ms of real time, the bridge closes all valves, logs it, drops to free-running, and re-engages by itself when cFS catches up. Each `THRUSTER_CMD` echoes the `Seq` and `SimTime` it answers, so stale answers are detected and counted.
 
-**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches. **v7** the docking-mechanism command (hook release).
+**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches. **v7** the docking-mechanism command (hook release). **v8** the docking camera's feature directions.
 
 ---
 
@@ -330,13 +330,16 @@ Port-to-port position and rate in the ISS port frame, attitude error to the dock
 | **Star tracker** | Inertial attitude q_I_B × a small rotation, from the first unblinded of two heads | 5e-5 rad across the boresight, 4e-4 rad about it | a head is blind with the Sun within 26° or the Earth's limb within 20° of its boresight |
 | **LIDAR range/bearing** | Sensor → ISS port reflector, from both bodies' JEOD states → range, az, el + noise | 5 mm + 0.1 % of range; 0.5 mrad | 0.3–250 m, 35° half-angle |
 | **LIDAR pose** | ISS port axes in the sensor frame × a small rotation | 3e-3 rad | inside 30 m |
+| **Docking camera** | Direction (x/z, y/z) from the camera to each of 8 known features on the ISS port: four on a 0.6 m circle, four on a small centre target, one of them raised | 0.2 mrad; fixed per flight: mounting 0.05° and 2 mm, focal length 0.1 % | 25° half-angle, 50 m; blind with the Sun within 30° of its axis |
 | **GPS** | Chaser CoM J2000 position and velocity + Gauss-Markov errors (τ 300 s): 3 m shared with the ISS receiver + 0.5 m own | velocity 0.02 m/s | none |
 | **ISS broadcast** | The ISS's own GPS state (same error model) and attitude (0.02° Gauss-Markov, τ 600 s, + 0.002° white), at 1 Hz | | |
 | **Mechanism switches** | `DockingMechanism` state | none | none |
 
 **Independent noise streams.** Each device has its own seeded generator, so turning one sensor off doesn't change another's noise.
 
-**Fault injection.** `hw.sensors.imu_fail`, `st_fail`, `rps_fail`, `gps_fail` and `iss_link_fail` drop a device's valid bit.
+**The camera is the output of an image processor, not images.** Its values are assumptions, not a real camera's data. Not represented: pixels, exposure, blur, glare, darkness and floodlights, features hidden or confused with each other, lens distortion, processing delay.
+
+**Fault injection.** `hw.sensors.imu_fail`, `st_fail`, `rps_fail`, `cam_fail`, `gps_fail` and `iss_link_fail` drop a device's valid bit.
 
 **Two copies of the spec.** The sim's values (`Modified_data/hardware.py`) are the hardware spec sheet. NAV's table holds flight software's model of the same sensors, sometimes deliberately conservative: the star tracker is modelled isotropically at 2.5e-4 rad because flight software doesn't know which head is in use or about its weak roll axis.
 
@@ -397,7 +400,7 @@ flowchart TB
     end
     subgraph TR["Translation KF (9 states: r, v in LVLH; accel bias)"]
         TP["Propagate: CW dynamics + (Δv − bias·dt) rotated to LVLH"]
-        TU["Update: LIDAR fix → CoM position<br/>(attitude + mounting geometry)<br/>or relative GPS when no LIDAR"]
+        TU["Update: LIDAR fix → CoM position<br/>(attitude + mounting geometry)<br/>else docking camera, else relative GPS"]
         TP --> TU
     end
     OUT["Docking-frame outputs<br/>port position · port velocity v + ω×r · range · closing speed<br/>lateral offset · quaternion attitude error · σ's · validity bits"]
@@ -433,7 +436,8 @@ flowchart TB
   z   = q_L_T · TargetPortPos_T − q_L_B · p_B                         CoM relative to ISS CoM
   ```
 - *Measurement covariance:* built from the exact Jacobian of p_S(range, az, el), so range noise lies along the true line of sight. An early version put it along the boresight, and the gate then rejected good fixes inside 1 m. It also adds the attitude uncertainty swinging the lever arm, and the ISS attitude-broadcast jitter swinging the 18 m port lever arm (without that term the filter rejected good fixes inside 3 m).
-- *Relative GPS:* on cycles without a LIDAR fix, chaser GPS minus the ISS broadcast, rotated to LVLH, is a coarse position update (σ 1 m; the errors the two receivers share cancel). It can also initialise the filter, though relative nav only becomes valid once the LIDAR has tightened it. The error that is left drifts over minutes (`RelGpsTau_s`), so NAV gives each reading only the weight that a drifting error deserves; taken as fresh noise every cycle, a few seconds of readings would look good to centimetres. Relative nav also ends when the last LIDAR fix used is older than `RpsFixMaxAge_s` (30 s): a short dropout is ridden out, a dead LIDAR leads to ABORT.
+- *Docking camera:* on cycles without a usable LIDAR fix, the directions to at least 3 port features give the CoM position by weighted least squares (attitude is already known, so the problem is linear). The covariance comes from the same geometry plus an allowance for the camera's fixed errors (`CamBiasSigma_rad`), which averaging cannot remove. It passes the same 6σ gate, with its own rejection count, and restarts the filter only while the LIDAR reports nothing.
+- *Relative GPS:* on cycles without a LIDAR or camera fix, chaser GPS minus the ISS broadcast, rotated to LVLH, is a coarse position update (σ 1 m; the errors the two receivers share cancel). It can also initialise the filter, though relative nav only becomes valid once the LIDAR or the camera has tightened it. The error that is left drifts over minutes (`RelGpsTau_s`), so NAV gives each reading only the weight that a drifting error deserves; taken as fresh noise every cycle, a few seconds of readings would look good to centimetres. Relative nav also ends when the last LIDAR or camera fix used is older than `PreciseFixMaxAge_s` (30 s): a short loss of both is ridden out, a lasting one leads to ABORT.
 - *Rejection and recovery:* the same 6σ gate. After **10 consecutive rejections** (for example after a scenario reset teleports the chaser) the filter trusts the sensor and re-initialises.
 - *Validity:* relative nav is **valid** while position σ ≤ 0.5 m and velocity σ ≤ 5 mm/s.
 
@@ -612,7 +616,7 @@ flowchart LR
 |---|---|---|---|
 | 0 | Sim link loss | No `SIM_STATE` for ≥ 2 s, not docked, not already aborted (sampled at 1 Hz wall clock, ~4 s end to end) | ABORT |
 | 1 | Axial thruster under-delivery | Accelerometer sees < 50 % of the predicted Δv for 3 cycles, in APPROACH | HOLD |
-| 2 | Relative navigation lost | NAV relative solution invalid for 10 cycles in APPROACH, or 50 in CORRECT/HOLD, after it was valid (a filter restart after a LIDAR jump takes about 20). A LIDAR that stays silent gets here after 30 s | ABORT |
+| 2 | Relative navigation lost | NAV relative solution invalid for 10 cycles in APPROACH, or 50 in CORRECT/HOLD, after it was valid (a filter restart after a LIDAR jump takes about 20). A LIDAR and camera that both stay silent get here after 30 s | ABORT |
 | 3 | LIDAR disagreement | ≥ 5 LIDAR fixes rejected in a row, in APPROACH | HOLD |
 | 4 | Approach overspeed | Above the closing-speed envelope for 5 cycles (APPROACH/HOLD) | HOLD |
 | 5 | Out of the corridor | Outside the cone inside 20 m for 5 cycles | ABORT |
@@ -725,7 +729,7 @@ Every check below verifies requirements in [REQUIREMENTS.md](REQUIREMENTS.md). E
 flowchart BT
     L0["⓪ World-model checks<br/>dynamics vs closed form, momentum, sensor statistics"]
     L1["① Compile gates and unit tests<br/>-std=c99 -pedantic -Wall -Werror · _Static_assert layouts<br/>sim compiles the cFS ICD header itself<br/>UT-Assert tests of every mission app"]
-    L2["② SimLink smoke test + table integrity<br/>real cFS (all apps, LC/SC/CS/MM) + Python world stand-in, 14 steps, ~4 min"]
+    L2["② SimLink smoke test + table integrity<br/>real cFS (all apps, LC/SC/CS/MM) + Python world stand-in, 19 steps, ~4 min"]
     L3["③ Closed loop<br/>real cFS + full Trick/JEOD world + stand-in operator, ~1 min per docking"]
     L4["④ Monte Carlo<br/>closed loop × N dispersed seeds, JSON verdict per case,<br/>compared statistically against a baseline"]
     L5["⑤ Flight test<br/>run.sh + viewer + console, by hand"]
@@ -752,7 +756,7 @@ The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the 
 Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 391 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
-Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v7: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
+Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v8: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
 
 | # | Scenario | Expected |
 |---|---|---|
@@ -773,7 +777,8 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 15 | Rolling at 2°/s, thrusters dead | LC AP7 → ABORT |
 | 16 | GO while rolling; roll stopped; rolling at 3°/s | Refused; accepted; ABORT on the turn rate alone |
 | 17 | T08 out of use during the retreat, then T13 | T08 stays closed; T13 refused |
-| 18 | Docked: UNDOCK alone, then ARM and UNDOCK; hooks open | Refused; hooks asked for; no thrust for 10 s, backs away, burns, IDLE; GO refused |
+| 18 | LIDAR dies in APPROACH; 38 s later the camera too | Approach goes on with the camera; then LC AP2 → ABORT |
+| 19 | Docked: UNDOCK alone, then ARM and UNDOCK; hooks open | Refused; hooks asked for; no thrust for 10 s, backs away, burns, IDLE; GO refused |
 
 ```bash
 scripts/cfs-dev.sh bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1'   # in one terminal
@@ -990,7 +995,7 @@ Full detail is in [OPERATIONS.md](OPERATIONS.md).
 1. **Install** Docker Desktop, and build NASA Trick and JEOD natively (see OPERATIONS). `scripts/env.sh` points at them.
 2. **Launch:** `./run.sh`. It builds cFS and the sim if needed, starts cFS, the console and the sim in order, waits for lock-step and a valid NAV solution, and opens the console and the viewer.
 3. **Fly:** press **GO** on the console, or run `python3 ground/gnc_cmd.py go`. GNC corrects, approaches, stops at the 20 m and 3 m hold points (press GO at each), and docks; watch the ring take the load, latch and retract in the viewer. The viewer's keyboard sticks take over at any time (MANUAL); GO gives control back.
-4. **Try a fault** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1`. Relative nav needs the IMU, so after 2 s it's "NAV lost" → LC → SC → retreat. Set it back to 0, then `rearm` and `go`. Others: `hw.sensors.rps_fail` (LIDAR blind: NAV dead-reckons with relative GPS, and after 30 s the approach aborts), `hw.rcs.enabled[5] 0` (a Draco fails closed; flight software doesn't know, keeps allocating to it, and the delivered impulse falls short of the commanded one, which is what GNC's actuator-health check watches).
+4. **Try a fault** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1`. Relative nav needs the IMU, so after 2 s it's "NAV lost" → LC → SC → retreat. Set it back to 0, then `rearm` and `go`. Others: `hw.sensors.rps_fail` (LIDAR blind: NAV goes on with the docking camera; with `hw.sensors.cam_fail` too, the approach aborts after 30 s), `hw.rcs.enabled[5] 0` (a Draco fails closed; flight software doesn't know, keeps allocating to it, and the delivered impulse falls short of the commanded one, which is what GNC's actuator-health check watches).
 
 ---
 
