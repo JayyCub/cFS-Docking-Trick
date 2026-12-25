@@ -50,6 +50,7 @@ typedef struct
     /* Previous cycle's status and events, for transition-only EVS messages */
     uint32 PrevStatus;
     bool   PrevRpsAvailable;
+    bool   PrevCaptured; /* capture switch in the previous SIM_STATE */
     bool   SensorRejectLatched;
 } NAV_Data_t;
 

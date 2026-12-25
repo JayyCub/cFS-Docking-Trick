@@ -304,6 +304,12 @@ void NAV_UT_QueueSimState(uint32 Seq, double SimTime, float CycleDt_s)
     M->RecvStatus = CFE_SUCCESS;
 }
 
+void NAV_UT_QueueSimStateWithMech(uint32 Seq, uint32 MechFlags)
+{
+    NAV_UT_QueueSimState(Seq, 0.2 * Seq, 0.2f);
+    SimStateStore[QueueCount - 1].State.MechFlags = MechFlags;
+}
+
 void NAV_UT_QueueSimStateWithSize(uint32 Seq, size_t Size)
 {
     NAV_UT_QueueSimState(Seq, 0.0, 0.2f);
