@@ -493,7 +493,8 @@ timing and the hooks' tolerances are unchanged.
 
 ### F-8 Propellant use while holding with dead thrusters
 
-**Status:** open, medium.
+**Status:** alert and remedy added on 24 December 2026; the ground must act on
+them. Low.
 
 Flight software is not told which thrusters have failed, and keeps commanding
 them. Flown on 24 December 2026 with the console's thruster failures panel, one
@@ -515,14 +516,21 @@ At that rate the 1000 kg of propellant lasts about an hour, and nothing in
 fault protection watches propellant use. The `thruster_out` scenario (T04 off)
 shows the same to a lesser degree: 79.6 kg by its end.
 
-Two things would address it: taking a failed thruster out of the allocation (the
-thruster table already has an `Enabled` field), and an alert on propellant use or
-on turning thrust that is commanded but not delivered.
+**Fix.** RCS estimates the propellant it commands and alerts the ground when 60 s
+take more than 9 kg (FSW-RCS-006). In two new flights with T08 and T12 dead the
+estimate rose until the alert came, at about 25 kg used. The ground can then take
+a failed thruster out of use (`SET_THRUSTER_USE`, FSW-RCS-007), and the others
+share its work. With T04 dead and taken out of use, Dragon docked. The same with
+T08 and T12 has not had a valid flight yet: two attempts were discarded because
+the test tool mistook the automatic hold for the 3 m hold point.
+
+Nothing acts by itself. Without the ground, the hold still burns 0.26 kg/s: 226
+and 229 kg in those two flights.
 
 ### F-9 Loss of attitude control is not detected
 
-**Status:** detection fixed on 24 December 2026; GO while turning still open,
-medium.
+**Status:** detection and GO while turning fixed on 24 December 2026; the abort
+from about 10 m needs a real-time flight, medium.
 
 `tools/thruster_failures.py` flew 36 valid flights with failed thrusters on
 24 December 2026. In 16 of them Dragon lost attitude control and turned through
@@ -563,10 +571,26 @@ time. Flown once in real time with T04 and T05 dead, the retreat began 1.0 s
 after the error passed 12°, at 16°. The Monte Carlo on seeds 1-20 matches the
 baseline and the check never fired in it.
 
-**Still open.** The check arms only after the attitude settles, so a GO sent
-while Dragon is turning may not be protected by it. GNC should refuse that GO.
-All these failures were set at the 20 m hold; the new ABORT has not been flown
-with them closer in.
+**GO while turning.** The check arms only after the attitude settles, so a GO
+sent to a turning Dragon was not protected. GNC now refuses GO above 0.3°/s on any
+axis (FSW-GNC-017), and a turn rate above 2.5°/s counts as loss of control even
+before the attitude settles. Flown once with T04 and T05 dead: the GO sent after
+the abort was refused, and Dragon ended 220 m clear.
+
+**Closer in.** The same failures set at the 3 m hold (6 flights) and at 10 m while
+moving (3 flights), at about 25 times real time. All nine aborted, none touched the
+ISS, and they ended 62 to 195 m clear:
+
+| Failure set at | Largest attitude error | Kept closing after the ABORT |
+|---|---|---|
+| 3 m hold | 16 to 23° | less than 2 m |
+| 10 m, T08+T13 or T09+T12 | 52°, 48° | less than 2 m |
+| 10 m, T04+T05 | 179° | to 9.2 m from the hull |
+
+**Still open.** In the last flight the under-delivery HOLD came at 392 s and the
+error passed 12° by 398 s, but the ABORT began only at 416 s. That is about one
+SC wake-up at this speed, so the delay is probably the test's, not the flight
+software's. It has to be flown in real time to know.
 
 ### F-10 Weak and single failed thrusters go unnoticed
 

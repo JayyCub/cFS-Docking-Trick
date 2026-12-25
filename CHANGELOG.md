@@ -15,7 +15,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 ### Verification
 
 - **200-case Monte Carlo** (before the change above): 200 of 200 dock and meet every mission requirement, which shows at least 98.5 % at 95 % confidence.
-- **Thruster failure flights:** `tools/thruster_failures.py` flies 25 kinds of thruster failure unattended and judges each flight from the truth recording: contact conditions, control of attitude and position, distance between the hulls, propellant use, and whether flight software noticed.
+- **Thruster failure flights:** `tools/thruster_failures.py` flies 32 kinds of thruster failure unattended and judges each flight from the truth recording: contact conditions, control of attitude and position, distance between the hulls, propellant use, and whether flight software noticed.
 
 ### Simulation
 

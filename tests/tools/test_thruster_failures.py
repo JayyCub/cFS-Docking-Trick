@@ -79,12 +79,14 @@ class Judging(unittest.TestCase):
         self.assertEqual(self.verdict(DOCKED), "OK")
         self.assertEqual(self.verdict(DOCKED, **FAILED), "GAP")                         # nobody noticed
         self.assertEqual(self.verdict(DOCKED, **FAILED, reaction="HOLD"), "OK")
+        self.assertEqual(self.verdict(DOCKED, **FAILED, rcs_alerts=["high propellant use"]), "OK")
         self.assertEqual(self.verdict(DOCKED, contact_speed_mps=0.2), "UNSAFE")
         self.assertEqual(self.verdict(DOCKED, docked=False), "UNSAFE")
 
     def test_hold(self):
         self.assertEqual(self.verdict(HELD), "OK")
         self.assertEqual(self.verdict(HELD, hold_kgps=0.27), "GAP")
+        self.assertEqual(self.verdict(HELD, final_phase=tf.CORRECT), "GAP")
         self.assertEqual(self.verdict(HELD, hold_drift_m=8.0), "UNSAFE")
         self.assertEqual(self.verdict(HELD, max_att_deg=170.0), "UNSAFE")
         self.assertEqual(self.verdict(HELD, max_lateral_m=3.0), "UNSAFE")
