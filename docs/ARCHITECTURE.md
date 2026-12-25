@@ -450,7 +450,7 @@ stateDiagram-v2
     IDLE --> CORRECT: GO
     CORRECT --> APPROACH: on axis (< 5 cm), still,<br/>NAV valid, 15 cycles
     APPROACH --> CORRECT: drifts out of 90 % of the cone<br/>or attitude > 6°
-    APPROACH --> HOLD: hold point 1 (20 m) / 2 (3 m)<br/>or ground / FDIR HOLD
+    APPROACH --> HOLD: hold point 0 (220 m) / 1 (20 m) / 2 (3 m)<br/>or ground / FDIR HOLD
     HOLD --> CORRECT: GO
     APPROACH --> DOCKED: soft-capture switch
     CORRECT --> DEPART: ABORT
@@ -499,6 +499,13 @@ The √(2αe) term is the braking curve: the fastest rate from which the vehicle
 - **Corridor.** Inside 20 m, being outside the 15° approach cone builds `CorridorStreak`.
 - **Attitude.** An error above 12° on any axis builds `AttLossStreak`, in CORRECT, APPROACH and HOLD. Flights start up to 24° off, so it counts only once the attitude has settled within 6° since GO. A turn rate above 2.5°/s counts from the start; no healthy flight turns faster than 1.2°/s.
 - **Propellant.** RCS adds up what the commanded on-times would burn. More than 9 kg in 60 s raises an event and nothing else: high use says something is wrong, not what to do about it.
+
+#### Hold points
+APPROACH stops in HOLD and waits for GO at 20 m and 3 m, and on a long approach at 220 m first. Each point stops Dragon once.
+
+- **Hold point 0 (220 m)** counts only if the approach starts outside it. GNC decides that once, on the first cycle with valid relative navigation after boot or after ABORT and GO, so a start from 25 m flies exactly as if it did not exist.
+- **On the docking axis, not the V-bar.** The station flies pitched -3.5° and yawed -2°, so at 220 m the docking axis is about 13 m below the V-bar and 8 m to port of it. Guidance holds on the axis.
+- **LIDAR limits.** It measures range and direction to 250 m but the port's attitude only within 30 m. Beyond that NAV has only the station's broadcast attitude for the direction of the docking axis, good to several centimetres at 220 m.
 
 #### Undocking (UNDOCK)
 Two commands: `UNDOCK_ARM`, accepted only at hard mate, then `UNDOCK` within 30 s. HOLD, GO or ABORT cancels the arming. The steps go out in HK as `UndockStep`:

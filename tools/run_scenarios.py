@@ -44,7 +44,7 @@ RUN_DIR = ROOT / "sim" / "SIM_rpod" / "RUN_nominal"
 FDIR_HOLD = re.compile(r"LC \d+: [^\n]*: HOLD : AP = \d+")
 
 
-def verdict(expect, row):
+def verdict(expect, row, max_prop_kg=None):
     """None if the run ended as expected, else what was wrong."""
     if row.get("error"):
         return row["error"]
@@ -55,7 +55,11 @@ def verdict(expect, row):
     if expect == "dock":
         if row.get("aborted"):
             return "aborted"
-        return None if row.get("docked") else "did not reach hard mate"
+        if not row.get("docked"):
+            return "did not reach hard mate"
+        if max_prop_kg is not None and row["prop_used_kg"] > max_prop_kg:
+            return "used more than %.0f kg of propellant" % max_prop_kg
+        return None
     if expect == "hold":
         if "contact_t" in row or row.get("aborted"):
             return "touched the ISS" if "contact_t" in row else "aborted"
@@ -103,7 +107,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", nargs="*", help="scenarios to fly (default: all)")
     ap.add_argument("--list", action="store_true", help="list the scenarios and stop")
-    ap.add_argument("--stop", type=float, default=1300.0, help="sim stop time, s (default %(default)s)")
+    ap.add_argument("--stop", type=float, help="sim stop time, s (default: the scenario's own, else 1300)")
     a = ap.parse_args()
     known = scenarios.load()
     if a.list:
@@ -119,8 +123,8 @@ def main():
     failed = []
     for name in a.names or known:
         print(f"{name:<20} ", end="", flush=True)
-        row = fly(name, out, a.stop)
-        why = verdict(known[name]["expect"], row)
+        row = fly(name, out, a.stop or known[name].get("stop_s", 1300.0))
+        why = verdict(known[name]["expect"], row, known[name].get("max_prop_kg"))
         row.update(scenario=name, expect=known[name]["expect"], failure=why)
         with open(out / "results.jsonl", "a") as f:
             f.write(json.dumps(row) + "\n")

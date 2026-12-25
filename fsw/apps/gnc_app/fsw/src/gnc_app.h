@@ -173,6 +173,14 @@ typedef enum
     GNC_PHASE_UNDOCK   = GNC_APP_PHASE_UNDOCK    /* undocking and departure in progress     */
 } GNC_Phase_t;
 
+/* Hold point 0 is for approaches that start outside it */
+typedef enum
+{
+    GNC_HOLDPT0_UNDECIDED = 0, /* no valid relative navigation since the approach started */
+    GNC_HOLDPT0_ARMED     = 1, /* started outside: will stop there, once                   */
+    GNC_HOLDPT0_SKIPPED   = 2  /* started inside, disabled, or already used                */
+} GNC_HoldPt0_t;
+
 /*
 ** Per-cycle GNC input, assembled in GNC_APP_ProcessNavSolution from the NAV
 ** solution (vehicle state) and the latest SIM_STATE (crew and mechanism
@@ -231,6 +239,7 @@ typedef struct
     /* GNC phase state — persists across wakeup cycles to support hysteresis */
     GNC_Phase_t        Phase;
     bool               AbortLatch;   /* set by ABORT cmd; inhibits IDLE→CORRECT until GO */
+    GNC_HoldPt0_t      HoldPt0;      /* undecided until guidance first runs after boot or ABORT+GO */
     bool               HoldPt1Armed; /* true until hold point 1 fires; re-armed by ABORT+GO */
     bool               HoldPt2Armed; /* true until hold point 2 fires; re-armed by ABORT+GO */
     float              HoldRange_m;  /* Range_m captured at HOLD entry; axial position target */

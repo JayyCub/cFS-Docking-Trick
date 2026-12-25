@@ -17,6 +17,11 @@
 # printed at the end. Watch a run from a browser or phone with
 # tools/mc_dashboard.py.
 #
+# Another scenario, dispersed the same way: RPOD_SCENARIO=<name>, with MC_STOP=<s>
+# if it needs longer than 1100 s. For the long approach:
+#   RPOD_SCENARIO=long_approach MC_STOP=1900 \
+#   MC_BASELINE=tests/mc_baseline/long_approach_seeds_1_20.jsonl tools/monte_carlo.sh 1 20
+#
 # RPOD_FAILURES=1 gives each seed one random hardware failure as well, and ends
 # the run with tools/failure_report.py: how often Dragon stayed safe. No GO is
 # sent after an automatic stop, and there is no baseline to compare with.
@@ -32,6 +37,7 @@ if [ "${RPOD_FAILURES:-0}" = 1 ]; then
 fi
 FIRST="${1:-1}"
 LAST="${2:-20}"
+STOP="${MC_STOP:-1100}"
 OUT="$ROOT/run_logs/mc_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$OUT"
 RESULTS="$OUT/results.jsonl"
@@ -64,7 +70,7 @@ for seed in $(seq "$FIRST" "$LAST"); do
     mkdir -p "$CASE"
     rm -f "$RUN_DIR"/log_rpod.*   # never summarize a stale recording
     CLOSED_LOOP_DIR="$CASE" CLOSED_LOOP_STAMP="seed_$seed" CLOSED_LOOP_SKIP_BUILD=1 RPOD_SEED="$seed" \
-        "$ROOT/tools/closed_loop.sh" RUN_nominal 1100 >"$OUT/closed_loop_$seed.out" 2>&1
+        "$ROOT/tools/closed_loop.sh" RUN_nominal "$STOP" >"$OUT/closed_loop_$seed.out" 2>&1
     rc=$?
     cp "$RUN_DIR/log_rpod.trk" "$RUN_DIR/log_rpod.header" "$CASE/" 2>/dev/null
     # One row per seed, whatever happened to the case.

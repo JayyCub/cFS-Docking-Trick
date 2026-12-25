@@ -343,6 +343,78 @@ static void Test_HoldPoint1_NegativeClosingSpeedAddsNoLookahead(void)
     UtAssert_UINT32_EQ(StatePhase(), GNC_APP_PHASE_APPROACH);
 }
 
+/* An approach from outside hold point 0 stops there once, then at hold point 1 as usual */
+/* Verifies: FSW-GNC-006, FSW-GNC-018 */
+static void Test_HoldPoint0_StopsALongApproachOnce(void)
+{
+    uint32 n;
+
+    GNC_T_SetupInit();
+    n = GNC_T_Tbl.EntrySettleCycles;
+    GNC_T_SetRange(235.0f);
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_StepN(n + 1);
+    UtAssert_UINT32_EQ(StatePhase(), GNC_APP_PHASE_APPROACH);
+    GNC_T_Nav.ClosingSpeed_ms = 0.3f;
+    GNC_T_SetRange(220.5f);
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(StatePhase(), GNC_APP_PHASE_APPROACH);
+    GNC_T_SetRange(220.3f);
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(StatePhase(), GNC_APP_PHASE_HOLD);
+    UtAssert_UINT32_EQ(GNC_T_EventCount(GNC_APP_HOLDPT0_INF_EID), 1);
+    UtAssert_True(strstr(GNC_T_LastText(GNC_APP_HOLDPT0_INF_EID), "awaiting GO") != NULL, "auto_go.py can answer it");
+
+    /* Drifting out and back in while GO settles does not arm it again */
+    GNC_T_Nav.ClosingSpeed_ms = 0.0f;
+    GNC_T_SetRange(222.0f);
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_StepN(n + 1);
+    UtAssert_UINT32_EQ(StatePhase(), GNC_APP_PHASE_APPROACH);
+    GNC_T_SetRange(219.0f);
+    GNC_T_StepN(5);
+    UtAssert_UINT32_EQ(StatePhase(), GNC_APP_PHASE_APPROACH);
+    UtAssert_UINT32_EQ(GNC_T_EventCount(GNC_APP_HOLDPT0_INF_EID), 1);
+    /* still the outer speed cap */
+    UtAssert_DoubleCmpAbs(GNC_T_LastAct()->LinImpulse_Ns[2], 12000.0 * GNC_T_Tbl.MaxCloseSpeed, 0.5, "outer cap");
+
+    GNC_T_SetRange(19.9f);
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(StatePhase(), GNC_APP_PHASE_HOLD);
+    UtAssert_UINT32_EQ(GNC_T_EventCount(GNC_APP_HOLDPT1_INF_EID), 1);
+}
+
+/* An approach that starts inside it never stops there, and waits for navigation before deciding */
+/* Verifies: FSW-GNC-018 */
+static void Test_HoldPoint0_SkippedWhenStartedInside(void)
+{
+    GNC_T_SetupInit();
+    GNC_T_GoToApproach();
+    UtAssert_UINT32_EQ(GNC_APP_Data.HoldPt0, GNC_HOLDPT0_SKIPPED);
+    GNC_T_StepN(20);
+    UtAssert_UINT32_EQ(StatePhase(), GNC_APP_PHASE_APPROACH);
+    UtAssert_UINT32_EQ(GNC_T_EventCount(GNC_APP_HOLDPT0_INF_EID), 0);
+
+    GNC_T_SetupInit();
+    GNC_T_SetRange(235.0f);
+    GNC_T_Nav.Status &= ~NAV_STATUS_RELNAV_VALID;
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_StepN(5);
+    UtAssert_UINT32_EQ(GNC_APP_Data.HoldPt0, GNC_HOLDPT0_UNDECIDED);
+    GNC_T_Nav.Status |= NAV_STATUS_RELNAV_VALID;
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(GNC_APP_Data.HoldPt0, GNC_HOLDPT0_ARMED);
+
+    /* ABORT then GO starts a new approach, decided where Dragon is then */
+    GNC_T_Command(GNC_APP_ABORT_CC);
+    GNC_APP_Data.Phase = GNC_PHASE_IDLE; /* the retreat is over */
+    GNC_T_SetRange(100.0f);
+    GNC_T_Command(GNC_APP_GO_CC);
+    UtAssert_UINT32_EQ(GNC_APP_Data.HoldPt0, GNC_HOLDPT0_UNDECIDED);
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(GNC_APP_Data.HoldPt0, GNC_HOLDPT0_SKIPPED);
+}
+
 /* GO releases the hold; hold point 1 does not fire again in the same approach */
 /* Verifies: FSW-GNC-006, FSW-GNC-002, FSW-GNC-005 */
 static void Test_HoldPoint1_FiresAtMostOncePerApproach(void)
@@ -1124,6 +1196,8 @@ void GNC_T_AddPhaseTests(void)
     UtTest_Add(Test_Approach_RevertsOnYawError, NULL, NULL, "Phase: APPROACH reverts on yaw error above 6 deg");
     UtTest_Add(Test_Approach_RevertsOnRollError, NULL, NULL, "Phase: APPROACH reverts on roll error above 6 deg");
     UtTest_Add(Test_Approach_RevertThenResettleReturnsToApproach, NULL, NULL, "Phase: after a revert APPROACH needs the settle gate again");
+    UtTest_Add(Test_HoldPoint0_StopsALongApproachOnce, NULL, NULL, "Hold point 0: stops a long approach, once");
+    UtTest_Add(Test_HoldPoint0_SkippedWhenStartedInside, NULL, NULL, "Hold point 0: skipped by a start inside it");
     UtTest_Add(Test_HoldPoint1_StopsApproachWithBrakingLookahead, NULL, NULL, "Hold point 1: stops in HOLD with braking lookahead");
     UtTest_Add(Test_HoldPoint1_LookaheadGrowsWithClosingSpeed, NULL, NULL, "Hold point 1: lookahead grows with closing speed");
     UtTest_Add(Test_HoldPoint1_NegativeClosingSpeedAddsNoLookahead, NULL, NULL, "Hold point 1: no lookahead for a receding vehicle");

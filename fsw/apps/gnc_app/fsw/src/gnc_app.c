@@ -147,8 +147,12 @@ const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
         return "GoMaxRate_rads must be finite and > 0";
 
     /* Hold points: 0 disables one; when both are in use the outer one comes first */
+    if (!GNC_NonNeg(p->HoldPoint0_m))
+        return "HoldPoint0_m must be finite and >= 0";
     if (!GNC_NonNeg(p->HoldPoint1_m) || !GNC_NonNeg(p->HoldPoint2_m))
         return "HoldPoint1_m and HoldPoint2_m must be finite and >= 0";
+    if (p->HoldPoint0_m > 0.0f && !(p->HoldPoint0_m > p->HoldPoint1_m && p->HoldPoint0_m > p->HoldPoint2_m))
+        return "HoldPoint0_m must be greater than HoldPoint1_m and HoldPoint2_m";
     if (p->HoldPoint1_m > 0.0f && p->HoldPoint2_m > 0.0f && !(p->HoldPoint1_m > p->HoldPoint2_m))
         return "HoldPoint1_m must be greater than HoldPoint2_m";
     if (!GNC_Pos(p->AxialHoldKp) || !GNC_Pos(p->MaxHoldSpeed))
@@ -263,6 +267,7 @@ CFE_Status_t GNC_APP_Init(void)
     memset(&GNC_APP_Data, 0, sizeof(GNC_APP_Data));
     GNC_APP_Data.RunStatus    = CFE_ES_RunStatus_APP_RUN;
     GNC_APP_Data.AbortLatch   = true;  /* inhibit guidance until operator sends GO */
+    GNC_APP_Data.HoldPt0      = GNC_HOLDPT0_UNDECIDED;
     GNC_APP_Data.HoldPt1Armed = true;  /* arm outer hold-point waypoint            */
     GNC_APP_Data.HoldPt2Armed = true;  /* arm inner hold-point waypoint            */
 
@@ -429,6 +434,20 @@ static void GNC_APP_SetUndockStep(uint16 Step)
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* Distance needed to brake to a stop from the current closing speed:        */
+/* v²/(2a) at AxialBrakeAccel_mss — a guidance-planning estimate of the      */
+/* axial deceleration the RCS can sustain (it sizes no burns; the RCS app    */
+/* does that from its thruster table) — plus two cycles of travel for the    */
+/* decision and the first pulse.                                             */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static float GNC_APP_BrakeDist(const GNC_APP_Input_t *tlm, const GNC_ParamTbl_t *p, float dt)
+{
+    float v = (tlm->ClosingSpeed_ms > 0.0f) ? tlm->ClosingSpeed_ms : 0.0f;
+
+    return (v * v) / (2.0f * p->AxialBrakeAccel_mss) + 2.0f * v * dt;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
 /* GNC_APP_SelectPhase — discrete GNC phase state machine                   */
 /*                                                                           */
@@ -536,6 +555,17 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
         return next;
     }
 
+    /* Hold point 0 belongs to this approach only if it starts outside it. Decided
+    ** once: station-keeping around the point must not arm it again. */
+    if (GNC_APP_Data.HoldPt0 == GNC_HOLDPT0_UNDECIDED)
+    {
+        const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
+
+        GNC_APP_Data.HoldPt0 = (p->HoldPoint0_m > 0.0f && tlm->Range_m > p->HoldPoint0_m + GNC_APP_BrakeDist(tlm, p, dt))
+                                   ? GNC_HOLDPT0_ARMED
+                                   : GNC_HOLDPT0_SKIPPED;
+    }
+
     /*
     ** Lateral offset gate with hysteresis.
     **
@@ -600,20 +630,25 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     /*
     ** Autonomous hold-point check — fires once per approach sequence when range
     ** drops to or below each configured waypoint threshold during APPROACH.
-    ** Hold points are consumed in outer→inner order; each fires at most once
+    ** Hold points are consumed in outer→inner order (hold point 0 only if the
+    ** approach started outside it); each fires at most once
     ** before being disarmed (re-armed only by ABORT+GO, which implies a reset).
     ** A threshold of 0.0 disables that hold point.
     */
     if (next == GNC_PHASE_APPROACH)
     {
-        const GNC_ParamTbl_t *p     = GNC_APP_Data.ParamTblPtr;
-        float                 v     = (tlm->ClosingSpeed_ms > 0.0f) ? tlm->ClosingSpeed_ms : 0.0f;
-        /* Distance needed to brake to a stop from the current closing speed:
-        ** v²/(2a) at AxialBrakeAccel_mss — a guidance-planning estimate of the
-        ** axial deceleration the RCS can sustain (it sizes no burns; the RCS app
-        ** does that from its thruster table) — plus two cycles of travel for the
-        ** decision and the first pulse. */
-        float brake_dist = (v * v) / (2.0f * p->AxialBrakeAccel_mss) + 2.0f * v * dt;
+        const GNC_ParamTbl_t *p          = GNC_APP_Data.ParamTblPtr;
+        float                 brake_dist = GNC_APP_BrakeDist(tlm, p, dt);
+
+        if (GNC_APP_Data.HoldPt0 == GNC_HOLDPT0_ARMED && tlm->Range_m <= p->HoldPoint0_m + brake_dist)
+        {
+            GNC_APP_Data.HoldPt0     = GNC_HOLDPT0_SKIPPED;
+            GNC_APP_Data.HoldRange_m = tlm->Range_m;
+            CFE_EVS_SendEvent(GNC_APP_HOLDPT0_INF_EID, CFE_EVS_EventType_INFORMATION,
+                              "GNC_APP: HOLD POINT 0 — braking to %.2f m (range now %.2f m) — awaiting GO",
+                              (double)p->HoldPoint0_m, (double)tlm->Range_m);
+            return GNC_PHASE_HOLD;
+        }
 
         if (GNC_APP_Data.HoldPt1Armed && p->HoldPoint1_m > 0.0f &&
             tlm->Range_m <= p->HoldPoint1_m + brake_dist)
@@ -2044,6 +2079,7 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             if (was_abort)
             {
                 /* ABORT+GO implies a scenario reset — re-arm all autonomous hold points */
+                GNC_APP_Data.HoldPt0      = GNC_HOLDPT0_UNDECIDED;
                 GNC_APP_Data.HoldPt1Armed = true;
                 GNC_APP_Data.HoldPt2Armed = true;
             }

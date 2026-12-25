@@ -18,6 +18,8 @@
 #                    added to Dragon's CoM position in ISS LVLH (x is away from
 #                    the port along +V-bar, y to starboard, z down), and
 #                    velocity_mps relative to LVLH
+#   stop_s           how long an unattended run flies, s (default: the tool's)
+#   max_prop_kg      propellant allowed for a docking (default: MSN-010's 30)
 #   faults           [(variable, start s, duration s or None for good), ...]:
 #                    the variable is a fault switch of the hardware models. The
 #                    failed value is 1, except for a thruster's "enabled" (0)
@@ -43,6 +45,15 @@ SCENARIOS = {
                    "where the LIDAR can measure the port's attitude.",
         "expect": "dock",
         "start": {"offset_m": [30.0, 4.0, -2.0]},
+    },
+    "long_approach": {
+        "title": "Long approach",
+        "summary": "Starts 235 m out on the docking axis, near the LIDAR's limit, and stops at 220 m "
+                   "as well as 20 m and 3 m. About 25 minutes in real time.",
+        "expect": "dock",
+        "start": {"offset_m": [210.0, -7.7, 14.6]},
+        "stop_s": 1900.0,
+        "max_prop_kg": 75.0,
     },
     "thruster_out": {
         "title": "Stuck-closed thruster",

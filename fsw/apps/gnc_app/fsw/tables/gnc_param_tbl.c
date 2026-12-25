@@ -74,6 +74,7 @@ GNC_ParamTbl_t GNC_ParamTbl =
     .AttRevertThreshold_deg = 6.0f, /* deg */
 
     /* Autonomous hold-point waypoints — set to 0.0 to disable */
+    .HoldPoint0_m    = 220.0f,  /* m — long approaches only; GNC pauses here for GO */
     .HoldPoint1_m    = 20.0f,   /* m — outer waypoint; GNC pauses here for GO    */
     .HoldPoint2_m    =  3.0f,   /* m — inner waypoint; GNC pauses here for GO    */
 

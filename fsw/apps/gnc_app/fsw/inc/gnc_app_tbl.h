@@ -96,6 +96,8 @@ typedef struct
     ** point; each fires once per approach and is re-armed by ABORT + GO.
     ** 0 disables a hold point.
     */
+    float HoldPoint0_m; /* far hold point (m); only for an approach that starts     */
+                        /* outside it, so a start closer in is not affected         */
     float HoldPoint1_m; /* outer hold point (m)                                     */
     float HoldPoint2_m; /* inner hold point (m)                                     */
 

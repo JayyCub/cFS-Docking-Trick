@@ -116,6 +116,7 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 |---|---|---|
 | `nominal` | 25 m, everything working (the default) | Docks |
 | `far_start` | Starts 55 m out and about 7 m off the docking axis | Docks |
+| `long_approach` | Starts 235 m out on the docking axis; one more stop, at 220 m, needs GO. About 25 minutes | Docks |
 | `thruster_out` | One of the four forward-pushing Dracos stops firing at 300 s, on the approach | Fault protection holds and waits for you |
 | `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | RCS names it (event 12); Dragon hovers off the port, burning about 0.7 kg/s, until you send `abort` |
 | `thruster_slow` | One of the forward-pushing Dracos opens and closes 0.1 s late, from 60 s | Docks |
@@ -177,7 +178,7 @@ GNC mode: CORRECT → APPROACH (lat=0.05m rng=24.31m ...)
 
 GNC will:
 1. Enter **CORRECT**: drive the docking port onto the approach axis, holding range.
-2. Go to **APPROACH** once on the axis and steady; close at up to 0.3 m/s (0.1 m/s after the 20 m hold point).
+2. Go to **APPROACH** once on the axis and steady; close at up to 0.3 m/s (0.1 m/s after the 20 m hold point). A start beyond 220 m also stops there and waits for GO.
 3. **HOLD** automatically at 20 m and 3 m and wait for `go`.
 4. Close to contact at about 0.08 m/s. The capture ring takes the load, the three latches catch (**soft capture**), and GNC goes **DOCKED** and stops firing.
 5. The mechanism then settles, retracts the ring and closes the hooks (**hard mate**) on its own, about 80 s later. Watch it in the viewer: the `dock` badge goes CONTACT → SOFT CAPTURE → RETRACTING → HARD MATED.
@@ -372,6 +373,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `GNC_APP: *** ABORT *** collision-avoidance manoeuvre …` | 16 | ABORT accepted: DEPART phase, retreating. Severity = CRITICAL. |
 | `GNC_APP: abort manoeuvre complete — X m/s …, free drift passively safe` | 31 | The retreat is done and the predicted free drift stays at least 10 m from the port for an orbit. GNC is now IDLE; send `go` to start over. |
 | `GNC_APP: undocking ARMED`, `UNDOCK — opening the hooks`, `released`, `backing away`, `departure burn`, `undocking complete` | 32 | The steps of an undocking, in order. |
+| `GNC_APP: HOLD POINT 0 — braking to ...` | 34 | Far hold point (220 m), only on an approach that started outside it. |
 | `GNC_APP: UNDOCK rejected — …`, `hooks not open after 60 s`, `released after the undocking was given up` | 33 | The undocking was refused, timed out, or ended in a retreat. |
 | `GNC_APP: cmd len err` | 17 | Command packet had wrong byte count. |
 | `GNC_APP: invalid command code` | 18 | Unknown function code received. |

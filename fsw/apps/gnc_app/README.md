@@ -30,6 +30,7 @@ request to open the hooks goes out as `MechCmd` in ACT_REQ. No phase can fire a
 thruster while the capture or hard-mate switch is set. After UNDOCK, GO is
 refused: the ring is retracted.
 
+An approach that starts outside `HoldPoint0_m` (220 m) stops there once for a GO.
 Two autonomous hold points (`HoldPoint1_m`, `HoldPoint2_m`) stop the approach
 for a GO. A braking lookahead starts the stop early enough to halt at the point.
 

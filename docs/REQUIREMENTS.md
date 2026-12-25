@@ -43,8 +43,9 @@ moment the guide petals first touch.
 | MSN-007 | The pitch/yaw misalignment at first contact (vector sum) shall not exceed 4.0°. | IDSS | T |
 | MSN-008 | The roll misalignment at first contact shall not exceed 4.0°. | IDSS | T |
 | MSN-009 | Soft capture (all three latches) shall follow first contact without a second approach. | Design | T |
-| MSN-010 | The approach from the start pose to first contact shall use no more than 30 kg of propellant. | Design: final-approach allocation; the vehicle carries 1000 kg of propellant (11 000 kg dry) | T |
+| MSN-010 | The approach from the start pose to first contact shall use no more than 30 kg of propellant. | Design: allocation from 25 m; the vehicle carries 1000 kg of propellant (11 000 kg dry) | T |
 | MSN-011 | From hard mate, on ground command, the vehicle shall undock, back away inside the 15° approach corridor, and end on a free drift that stays at least 10 m from the ISS port for one orbit. | Design: undocking | T |
+| MSN-012 | From a dispersed start about 235 m out on the docking axis, the system shall meet MSN-001 to MSN-009, using no more than 75 kg of propellant to first contact. | Design: long approach | T |
 
 ## Safety (SAF)
 
@@ -98,7 +99,7 @@ moment the guide petals first touch.
 | FSW-GNC-003 | GNC shall move from CORRECT to APPROACH only after the port is within 5 cm of the docking axis, lateral velocity below 0.01 m/s, body rates below 0.01 rad/s and relative navigation valid, all for 15 consecutive cycles. | Design | T |
 | FSW-GNC-004 | GNC shall return from APPROACH to CORRECT when the port leaves 90 % of the approach cone or an attitude error exceeds 6°. | Design | T |
 | FSW-GNC-005 | In APPROACH, GNC shall command a closing speed of `AxialKp` × range, bounded below by `MinCloseSpeed` and above by 0.30 m/s before hold point 1 and 0.10 m/s after it, and never above 90 % of the approach envelope. | Design | T |
-| FSW-GNC-006 | GNC shall stop in HOLD at hold point 1 (20 m) and hold point 2 (3 m), each at most once per approach, beginning to brake early enough to stop at the point. | Design | T |
+| FSW-GNC-006 | GNC shall stop in HOLD at hold point 0 (220 m, long approaches only), hold point 1 (20 m) and hold point 2 (3 m), each at most once per approach, beginning to brake early enough to stop at the point. | Design | T |
 | FSW-GNC-007 | In HOLD, GNC shall station-keep at the range captured on entry; if relative navigation is invalid on entry, it shall capture the range once navigation becomes valid. | Design | T |
 | FSW-GNC-008 | While relative navigation is invalid, GNC shall command no translation and continue attitude control. | Design | T |
 | FSW-GNC-009 | GNC shall send exactly one impulse request per `NAV_SOLUTION`, echoing its sequence number, including a zero request when the cycle length is out of range or the parameter table cannot be read. | Design: lock-step | T |
@@ -110,6 +111,7 @@ moment the guide petals first touch.
 | FSW-GNC-015 | GNC shall reject a parameter table with any field non-finite, out of range or out of order. | Design | T |
 | FSW-GNC-016 | In CORRECT, APPROACH and HOLD, GNC shall count, as a consecutive-cycle streak, the cycles with a valid attitude whose error exceeds 12° on any axis, once every axis has been within 6° since guidance last started, and the cycles, settled or not, with a measured body rate above 2.5°/s on any axis. | Design: F-9; flights start up to 24° off attitude, healthy ones turn at 1.2°/s at most | T |
 | FSW-GNC-017 | GNC shall refuse GO while the measured body rate exceeds 0.3°/s on any axis, leaving its phase and the abort latch as they were. | Design: F-9 | T |
+| FSW-GNC-018 | Hold point 0 shall apply only to an approach that starts outside it. GNC shall decide that once, on the first cycle with valid relative navigation after boot or after a GO that follows an ABORT. | Design: long approach; closer starts must not change | T |
 | FSW-GNC-019 | In UNDOCK, GNC shall command the hooks open until both mechanism switches clear (60 s at most), back away along the docking axis to 20 m with its opening speed rising from 0.05 to 0.15 m/s, burn at least 0.10 m/s until the free drift is passively safe, and end in IDLE. It shall start DEPART after 30 s without relative navigation, and refuse HOLD during an undocking and GO after one. | Design: undocking | T |
 
 ## Flight software: actuator management, `rcs` (FSW-RCS)

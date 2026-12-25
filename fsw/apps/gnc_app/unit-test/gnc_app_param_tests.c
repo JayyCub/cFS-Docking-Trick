@@ -68,6 +68,9 @@ MUT(m_attLossRateInf, p->AttLossRate_rads = INF_F)
 MUT(m_goRate0, p->GoMaxRate_rads = 0.0f)
 MUT(m_goRateNan, p->GoMaxRate_rads = NAN_F)
 /* ---- hold points */
+MUT(m_hp0Neg, p->HoldPoint0_m = -1.0f)
+MUT(m_hp0Inside, p->HoldPoint0_m = 20.0f)
+MUT(m_hp0Inside2, p->HoldPoint1_m = 0.0f; p->HoldPoint0_m = 3.0f)
 MUT(m_hp1Neg, p->HoldPoint1_m = -1.0f)
 MUT(m_hp2Nan, p->HoldPoint2_m = NAN_F)
 MUT(m_hpMisordered, p->HoldPoint1_m = 3.0f; p->HoldPoint2_m = 20.0f)
@@ -173,6 +176,9 @@ static const Reject_t Rejects[] = {
     R(m_attLossRateInf, "AttLossRate_rads must be finite and > MaxAttRate"),
     R(m_goRate0, "GoMaxRate_rads must be finite and > 0"),
     R(m_goRateNan, "GoMaxRate_rads must be finite and > 0"),
+    R(m_hp0Neg, "HoldPoint0_m must be finite and >= 0"),
+    R(m_hp0Inside, "HoldPoint0_m must be greater than HoldPoint1_m and HoldPoint2_m"),
+    R(m_hp0Inside2, "HoldPoint0_m must be greater than HoldPoint1_m and HoldPoint2_m"),
     R(m_hp1Neg, "HoldPoint1_m and HoldPoint2_m must be finite and >= 0"),
     R(m_hp2Nan, "HoldPoint1_m and HoldPoint2_m must be finite and >= 0"),
     R(m_hpMisordered, "HoldPoint1_m must be greater than HoldPoint2_m"),
@@ -305,7 +311,7 @@ static void Test_CheckParams_RejectsNanInEveryFloatField(void)
             UtAssert_Failed("+Inf in table word %u accepted", (unsigned int)w);
         tested++;
     }
-    UtAssert_True(tested == 68, "non-finite value rejected in %u float fields", (unsigned int)tested);
+    UtAssert_True(tested == 69, "non-finite value rejected in %u float fields", (unsigned int)tested);
 }
 
 /* Boundary values inside the allowed range are accepted */

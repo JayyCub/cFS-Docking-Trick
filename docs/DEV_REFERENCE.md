@@ -140,6 +140,7 @@ Defined in `gnc_app.h` as `GNC_Phase_t`. Transitions are computed in `GNC_APP_Se
 |----------|---------|------|
 | `LatApproachGate` | 1.00 m | CORRECT→APPROACH trigger |
 | `LatCorrectGate` | 1.50 m | APPROACH→CORRECT trigger (hysteresis) |
+| `HoldPoint0_m` | 220.0 m | Far autonomous HOLD range, only for approaches that start outside it (0 = disabled) |
 | `HoldPoint1_m` | 20.0 m | Outer autonomous HOLD range (0 = disabled) |
 | `HoldPoint2_m` | 3.0 m | Inner autonomous HOLD range (0 = disabled) |
 
@@ -268,7 +269,7 @@ The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SI
 | `LatVelDeadband_ms` / `_Approach_ms` | 0.00035 / 0.001 | m/s | Lateral velocity deadbands |
 | `AttKp` / `MaxAttRate` | 0.25 / 0.02 | (rad/s)/rad, rad/s | Attitude gain and slew-rate cap (0.20 before phase 5) |
 | `AttDeadband_deg` / `SpinThreshold_rads` | 1.0 / 0.003 | deg, rad/s | Attitude deadband and spin override |
-| `HoldPoint1_m` / `HoldPoint2_m` | 20 / 3 | m | Autonomous hold points (0 = off) |
+| `HoldPoint0_m` / `HoldPoint1_m` / `HoldPoint2_m` | 220 / 20 / 3 | m | Autonomous hold points (0 = off; the first only on long approaches) |
 | `AxialBrakeAccel_mss` | 0.189 | m/s² | Planning estimate for the hold-point braking lookahead only |
 | `ManualAccel_mss` / `ManualRate_rads` / `ManualRateDeadband_rads` | 0.02 / 0.0175 / 0.0008 | m/s², rad/s | Crew hand-controller authority |
 | `EntrySettleCycles` | 15 | cycles | CORRECT → APPROACH settle gate (integer since phase 3) |
@@ -473,6 +474,7 @@ Sent to CI_LAB on port 1234. Every command is acknowledged by an EVS event in th
 | 31 | CAM_INF | Abort manoeuvre complete (Δv delivered, free-drift closest approach) |
 | 32 | UNDOCK_INF | Undocking armed, disarmed, started, or a step reached; complete (ERROR severity if the drift is not safe) |
 | 33 | UNDOCK_ERR | UNDOCK_ARM or UNDOCK refused (with the reason), hooks not open in time, or given up and retreating |
+| 34 | HOLDPT0_INF | Hold point 0 (220 m) reached on a long approach |
 
 ---
 

@@ -9,12 +9,17 @@ report gives the worst case and its margin.
 
     tools/mc_verify.py run_logs/mc_<stamp>/results.jsonl
     tools/mc_verify.py tests/mc_baseline/seeds_1_20.jsonl     # the committed baseline
+    tools/mc_verify.py --scenario long_approach <results.jsonl>   # with its own propellant limit
 
 Exit status 1 if any requirement fails or a case lacks the fields it needs.
 """
 import argparse
 import json
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ground"))
+import scenarios  # noqa: E402
 
 # (requirement, what, field, low, high, unit). A case passes if low <= value <= high.
 # The first-contact limits are IDSS IDD Rev F, Table 3.3.1.1-2.
@@ -38,6 +43,16 @@ LIMITS = [
 ]
 
 
+def limits(scenario="nominal"):
+    """LIMITS, with the propellant a longer scenario is allowed instead of the nominal approach's."""
+    allowed = scenarios.load()[scenario].get("max_prop_kg")
+    if allowed is None:
+        return LIMITS
+    # Verifies: MSN-012
+    return [("MSN-012", what, field, lo, allowed, unit) if field == "prop_used_kg" else (req, what, field, lo, hi, unit)
+            for req, what, field, lo, hi, unit in LIMITS]
+
+
 def flag_checks(row):
     """Boolean requirements: (requirement, what, passed or None if unknown)."""
     soft = row.get("soft_capture_t")
@@ -56,10 +71,10 @@ def flag_checks(row):
     ]
 
 
-def verify(rows):
+def verify(rows, checks=LIMITS):
     """[(requirement, what, verdict, detail)]; verdict is PASS, FAIL or MISSING."""
     out = []
-    for req, what, field, lo, hi, unit in LIMITS:
+    for req, what, field, lo, hi, unit in checks:
         vals = [(r.get(field), r.get("seed")) for r in rows]
         missing = [s for v, s in vals if not isinstance(v, (int, float))]
         if missing:
@@ -94,12 +109,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split("\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("results", help="results.jsonl from tools/monte_carlo.sh")
+    ap.add_argument("--scenario", default="nominal", choices=sorted(scenarios.load()), metavar="NAME",
+                    help="the scenario flown (default %(default)s)")
     a = ap.parse_args()
     with open(a.results) as f:
         rows = [json.loads(line) for line in f if line.strip()]
     if not rows:
         ap.error(f"{a.results}: no cases")
-    report = verify(rows)
+    report = verify(rows, limits(a.scenario))
     for req, what, verdict, detail in report:
         print(f"{verdict:<8} {req:<8} {what:<44} {detail}")
     bad = sum(v != "PASS" for _, _, v, _ in report)

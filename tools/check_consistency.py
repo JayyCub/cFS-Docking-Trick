@@ -276,6 +276,8 @@ def main():
                  "%g N, exact" % c_field(rcs_c, "Thrust_N"), "%g N nominal" % (rec["hw.rcs.thrust_N"] -
                                                                               c_field(rcs_c, "Thrust_N"))))
     fsw_mass = c_field(gnc_c, "VehicleMass")
+    if c_field(gnc_c, "HoldPoint0_m") >= rec["hw.sensors.rps_range_max"]:
+        fails.append("HoldPoint0_m is beyond the LIDAR's range: Dragon would have to stop there without it")
     rows.append(("Dragon mass", "%g kg (dry %g + prop %g)" % (wet_mass, ns["DRAGON_DRY_MASS"], ns["DRAGON_PROP_MASS"]),
                  "%g kg" % fsw_mass, "%+.1f %%" % (100 * (fsw_mass - wet_mass) / wet_mass)))
     fsw_I = c_field(gnc_c, "Inertia_kgm2")
