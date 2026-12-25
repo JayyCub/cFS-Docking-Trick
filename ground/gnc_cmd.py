@@ -15,6 +15,7 @@ Usage:
     python3 ground/gnc_cmd.py trace-on    # show the per-cycle "GNC #" line in the cFS console
     python3 ground/gnc_cmd.py trace-off
     python3 ground/gnc_cmd.py nav-reset   # NAV: drop the filter, re-initialise on the next LIDAR fix
+    python3 ground/gnc_cmd.py thruster-out 8   # RCS: stop using T08 (thruster-in 8: use it again)
     python3 ground/gnc_cmd.py tlm-enable [--dest HOST]   # TO_LAB: downlink to HOST
     python3 ground/gnc_cmd.py --list      # every command in the dictionary
 
@@ -43,6 +44,7 @@ CI_LAB_HOST = "127.0.0.1"
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Send one command from the RPOD command dictionary to CI_LAB.")
     ap.add_argument("command", nargs="?", help="mnemonic or alias, e.g. go, GNC_GO, rearm")
+    ap.add_argument("arg", nargs="?", help="thruster-out, thruster-in: the thruster number, 4-15")
     ap.add_argument("--host", default=CI_LAB_HOST, help=f"CI_LAB address (default {CI_LAB_HOST})")
     ap.add_argument("--port", type=int, default=db.CI_LAB_PORT, help=f"CI_LAB UDP port (default {db.CI_LAB_PORT})")
     ap.add_argument("--dest", help="tlm-enable: where TO_LAB sends telemetry (default "
@@ -61,18 +63,25 @@ def main(argv=None):
         print(f"Unknown command '{a.command}'. Valid: {names} (or --list)")
         return 1
 
-    arg = None
+    if bool(c.arg) != (a.arg is not None):
+        print(f"{a.command}: " + (f"needs a {c.arg}" if c.arg else "takes no argument"))
+        return 1
+    arg = a.arg
     if c.payload_fn is db.to_enable_payload:
         try:
             arg, _ = db.resolve_tlm_dest(a.dest)
         except ValueError as e:
             print(f"tlm-enable: {e}")
             return 1
-    pkt = c.build(arg)
+    try:
+        pkt = c.build(arg)
+    except ValueError as e:
+        print(f"{a.command}: {e}")
+        return 1
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.sendto(pkt, (a.host, a.port))
 
-    extra = f" dest {arg}" if arg else ""
+    extra = f" {arg}" if arg else ""
     print(f"Sent {c.mnemonic}{extra} (MID=0x{c.mid:04X} FC={c.cc}) -> {a.host}:{a.port} ({len(pkt)} bytes)")
     return 0
 

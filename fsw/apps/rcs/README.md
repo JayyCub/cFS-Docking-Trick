@@ -42,22 +42,36 @@ valve closed, so the lock-step keeps running.
 | `0x0899` | `RCS_HK_TLM_MID` | HK telemetry out (`RCS_HkTlm_t`) |
 
 Commands (`fsw/inc/rcs_msg.h`): `NOOP` (0, reports the version) and
-`RESET_COUNTERS` (1, also re-arms the EVS filters).
+`RESET_COUNTERS` (1, also re-arms the EVS filters) and `SET_THRUSTER_USE` (2: a
+thruster number, and 0 to stop using it or 1 to use it again).
+
+`SET_THRUSTER_USE` works on top of the table's `Enabled` flags and leaves the
+table alone. It is refused if any of the 12 pure pushes and turns would keep less
+than `RCS_MIN_AUTHORITY` (10 %) of its strength. HK lists the thrusters out of use
+in `OutOfUseMask`. A simulation restart (`Seq` going backwards) puts them all back.
 
 HK reports requests processed, saturated solves, minimum-impulse drops and
 round-ups, plus the last solve's residual, longest pulse and fired-thruster mask.
+
+HK also carries a propellant estimate, from the commanded on-times at rated
+thrust and `Isp_s`: the total since the link (re)started and the last
+`RCS_PROP_WINDOW_CYCLES` (60 s). Above the table's `PropWindowLimit_kg` RCS sends
+event `RCS_PROP_EID` once and sets `PropAlert`, until use falls below 80 % of the
+limit. Dead thrusters count, because RCS cannot tell; nothing is commanded.
 
 ## Table
 
 `RCS.ThrTbl` (`fsw/tables/rcs_thr_tbl.c`, `fsw/inc/rcs_tbl.h`) holds each
 thruster's position relative to the CoM, its push direction and an enable flag,
-plus rated thrust and the minimum and maximum on-times. It is flight software's
+plus rated thrust, the minimum and maximum on-times, the specific impulse and
+the propellant alert limit. It is flight software's
 own copy of the geometry, deliberately separate from the simulation's as-built
 thrusters (`sim/SIM_rpod/Modified_data/geometry.py`). Mismatches are realistic
 misalignment and CoM error. A load is rejected unless the thruster count fits,
-the timing is positive and ordered, every enabled direction is a unit vector,
+the timing is positive and ordered, the propellant fields are positive, every enabled direction is a unit vector,
 and at least 6 thrusters are enabled (6-DOF). A thruster can be removed from
-allocation by clearing `Enabled` with a table load. RCS holds the table address
+allocation for good by clearing `Enabled` with a table load, or in flight with
+`SET_THRUSTER_USE`. RCS holds the table address
 only for one solve, and calls `CFE_TBL_Manage` from the HK wakeup.
 
 Thruster numbering and groups: `docs/RCS_THRUSTER_REFERENCE.md`.

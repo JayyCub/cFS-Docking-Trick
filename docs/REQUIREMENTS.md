@@ -116,6 +116,8 @@ moment the guide petals first touch.
 | FSW-RCS-003 | RCS shall round a pulse shorter than the 20 ms minimum impulse bit up to it when at least half of it, and drop it otherwise. | Design | T |
 | FSW-RCS-004 | RCS shall publish one `THRUSTER_CMD` per impulse request, with the valve on-times, the achieved impulse and the request's sequence number. | Design | T |
 | FSW-RCS-005 | RCS shall reject a thruster table with any invalid field. | Design | T |
+| FSW-RCS-006 | RCS shall estimate the propellant used from the commanded on-times, and shall alert the ground once when the last 300 control cycles (60 s) took more than 9 kg. | Design: F-8 | T |
+| FSW-RCS-007 | On command, RCS shall stop or resume allocating to one thruster, and shall refuse to stop if the remaining thrusters would keep less than 10 % of the strength in any pure push or turn. | Design: F-8 | T |
 
 ## Flight software: fault protection (FSW-FDP)
 

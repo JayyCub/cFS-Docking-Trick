@@ -364,6 +364,11 @@ class Limits(unittest.TestCase):
             with self.subTest(field):
                 self.assertEqual(c_number(t[field]), L[key])
 
+    def test_rcs_table(self):
+        t = table_values(APPS / "rcs" / "fsw" / "tables" / "rcs_thr_tbl.c")
+        self.assertEqual(c_number(t["PropWindowLimit_kg"]), db.LIMITS["prop_window_limit_kg"])
+        self.assertEqual(defines(RCS_INC / "rcs_tbl.h")["RCS_PROP_WINDOW_CYCLES"], db.LIMITS["prop_window_cycles"])
+
     def test_nav_table(self):
         t = table_values(APPS / "nav" / "fsw" / "tables" / "nav_cfg_tbl.c")
         for field, key in (("GateSigma", "nav_gate_sigma"), ("MaxPosSigma_m", "nav_max_pos_sigma_m"),

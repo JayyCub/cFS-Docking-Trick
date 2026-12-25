@@ -50,6 +50,7 @@ Command authority:
      2 deg/s roll the thrusters don't stop    -> attitude lost -> LC AP 7 -> RTS 2 ABORT
  16. GO while still rolling                   -> refused; once the roll stops, accepted;
      rolling again at 3 deg/s, not settled    -> LC AP 7 -> ABORT on the turn rate alone
+ 17. T08 taken out of use mid-retreat         -> the others brake; T13 as well: refused
 
 Usage (cFS running, SIM_IO DestHost resolving to this machine, CI_LAB on --ci-port):
     python3 tools/simlink_smoke.py [--host 127.0.0.1]
@@ -662,6 +663,17 @@ def main():
             show("16c rolling at 3 deg/s, not settled", c)
         if not c or c["phase"] != 6:
             L.fail("expected ABORT on the turn rate before the attitude settled")
+
+        # Verifies: FSW-RCS-007 (smoke step 17: thruster out of use by command, unsafe second one refused)
+        # 17. RCS leaves T08 out; without T13 too it could not control Dragon, so that is refused
+        L.truth.roll_rate = 0.0
+        L.ground(db.RCS_SET_THRUSTER_USE_CC, mid=db.RCS_CMD_MID, payload=db.thruster_use_payload(8, 0))
+        c = L.ground(db.RCS_SET_THRUSTER_USE_CC, mid=db.RCS_CMD_MID, payload=db.thruster_use_payload(13, 0))
+        if c:
+            show("17 retreat without T08", c)
+        if not c or c["phase"] != 6 or 8 in fired(c) or 13 not in fired(c):
+            L.fail("expected the retreat to go on with T13 and without T08")
+
     if L.rtts:
         r = sorted(L.rtts)
         print(f"round trip ms: median {r[len(r) // 2]:.2f}, max {r[-1]:.2f} over {len(r)} cycles")

@@ -119,6 +119,7 @@ def packet_mid(data: bytes) -> int:
 CFE_EVS_CMD_MID = 0x1801        # cfe_evs_topicids.h (topic 0x01)
 TO_LAB_CMD_MID = 0x1880         # to_lab_topicids.h (topic 0x80)
 GNC_APP_CMD_MID = 0x1893        # gnc_app_msgids.h
+RCS_CMD_MID = 0x1899            # rcs_msgids.h
 SC_CMD_MID = 0x18A9             # sc_topicids.h (topic 0xA9)
 NAV_CMD_MID = 0x18D0            # nav_msgids.h
 
@@ -154,6 +155,9 @@ NAV_NOOP_CC = 0
 NAV_RESET_COUNTERS_CC = 1
 NAV_RESET_FILTER_CC = 2
 
+# rcs_msg.h
+RCS_SET_THRUSTER_USE_CC = 2
+
 # sc_fcncodes.h; the RTS numbers are fsw/rpod_defs/cpu1/tables/sc_rts00N.c
 SC_START_RTS_CC = 4
 RTS_POWER_ON = 1        # boot: LC ACTIVE, fault-response RTSs enabled
@@ -173,6 +177,15 @@ TO_LAB_OUTPUT_ENABLE_CC = 6
 def sc_rts_payload(rts: int) -> bytes:
     # SC_RtsCmd_Payload_t: RtsNum, Padding
     return struct.pack("<HH", rts, 0)
+
+
+def thruster_use_payload(thruster, in_use: int) -> bytes:
+    """RCS_SetThrusterUseCmd_t: Thruster, InUse, Spare. RCS decides whether it
+    can do without the thruster; only the number's range is checked here."""
+    n = int(thruster)
+    if not 0 <= n < N_THRUSTERS:
+        raise ValueError(f"no thruster {n}")
+    return struct.pack("<BBH", n, in_use, 0)
 
 
 def evs_app_type_payload(app: str, bitmask: int) -> bytes:
@@ -210,6 +223,7 @@ class Command:
     # for commands whose payload depends on an argument (TO_LAB's destination
     # address): a function of that argument returning the payload bytes
     payload_fn: object = field(default=None, compare=False)
+    arg: str = ""               # what that argument is, if the sender has to give one
     # console presentation: command-rail group, button text, single-key
     # shortcut, button tone ("go", "danger" or "")
     group: str = ""
@@ -259,6 +273,13 @@ COMMANDS = (
             "Drop NAV's translation filter; it re-initialises on the next LIDAR fix", CAUTION, "NAV",
             aliases=("nav-reset", "nav_reset"),
             group="Diagnostics", label="NAV RESET"),
+    Command("RCS_THRUSTER_OUT", RCS_CMD_MID, RCS_SET_THRUSTER_USE_CC,
+            "Stop using one thruster (its number, 4-15); refused if the rest could not control the vehicle",
+            CAUTION, "RCS", aliases=("thruster-out",), payload_fn=lambda n: thruster_use_payload(n, 0),
+            arg="thruster number"),
+    Command("RCS_THRUSTER_IN", RCS_CMD_MID, RCS_SET_THRUSTER_USE_CC,
+            "Use a thruster again (its number, 4-15)", CAUTION, "RCS", aliases=("thruster-in",),
+            payload_fn=lambda n: thruster_use_payload(n, 1), arg="thruster number"),
     Command("EVS_GNC_DEBUG_ON", CFE_EVS_CMD_MID, CFE_EVS_ENABLE_APP_EVENT_TYPE_CC,
             "EVS: enable GNC_APP DEBUG events (the per-cycle GNC # trace line)", ROUTINE, "CFE_EVS",
             aliases=("trace-on", "trace_on"), payload=evs_app_type_payload("GNC_APP", CFE_EVS_DEBUG_BIT),
@@ -412,12 +433,13 @@ SIM_IO_HK = TlmPacket(
      "rx_seq_restarts", "tx_count", "tx_errors", "tx_stale_seq", "last_rx_seq", "last_sim_time_s"],
     total_size=64)
 
-# RCS_HkTlm_t (rcs_msg.h), 1 Hz: thruster allocation
+# RCS_HkTlm_t (rcs_msg.h), 1 Hz: thruster allocation and the propellant estimate
 RCS_HK = TlmPacket(
-    "RCS_HK", RCS_HK_TLM_MID, "<6I2f2H",
+    "RCS_HK", RCS_HK_TLM_MID, "<6I2f2H2f2H",
     ["cmd_count", "cmd_err_count", "request_count", "saturated_count", "min_impulse_drops",
-     "min_impulse_rounds", "last_residual_norm", "last_max_on_time_s", "last_fired_mask", "spare"],
-    total_size=52)
+     "min_impulse_rounds", "last_residual_norm", "last_max_on_time_s", "last_fired_mask", "prop_alert",
+     "prop_used_kg", "prop_window_kg", "out_of_use_mask", "spare"],
+    total_size=64)
 
 # SC_HkTlm_Payload_t (default_sc_msgdefs.h) with SC_NUMBER_OF_RTS = 4 and
 # SC_NUMBER_OF_ATS = 2 (sc_interface_cfg.h): the status bit arrays are one byte each
@@ -597,6 +619,10 @@ LIMITS = {
     "overspeed_cycles": 5,              # WP 7 OverspeedStreak >= 5 -> AP 4 -> HOLD
     "corridor_cycles": 5,               # WP 8 CorridorStreak >= 5 -> AP 5 -> ABORT
     "att_loss_cycles": 5,               # WP 10 AttLossStreak >= 5 -> AP 7 -> ABORT
+    # rcs_thr_tbl.c: propellant commanded over the last RCS_PROP_WINDOW_CYCLES
+    # cycles (rcs_tbl.h) that raises the alert (RCS event 9, no response)
+    "prop_window_limit_kg": 9.0,                            # PropWindowLimit_kg
+    "prop_window_cycles": 300,
     # nav_cfg_tbl.c: LIDAR innovation gate and the relative-nav validity limits
     "nav_gate_sigma": 6.0,                                  # GateSigma
     "nav_max_pos_sigma_m": 0.5,                             # MaxPosSigma_m

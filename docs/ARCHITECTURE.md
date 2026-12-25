@@ -493,6 +493,7 @@ The √(2αe) term is the braking curve: the fastest rate from which the vehicle
 - **Approach envelope.** A table of maximum closing speed against range: 0.36 m/s beyond 20 m, tapering to 0.15 m/s inside 10 m. Exceeding it in APPROACH or HOLD builds `OverspeedStreak`.
 - **Corridor.** Inside 20 m, being outside the 15° approach cone builds `CorridorStreak`.
 - **Attitude.** An error above 12° on any axis builds `AttLossStreak`, in CORRECT, APPROACH and HOLD. Flights start up to 24° off, so it counts only once the attitude has settled within 6° since GO. A turn rate above 2.5°/s counts from the start; no healthy flight turns faster than 1.2°/s.
+- **Propellant.** RCS adds up what the commanded on-times would burn. More than 9 kg in 60 s raises an event and nothing else: high use says something is wrong, not what to do about it.
 
 #### The abort manoeuvre (DEPART) and passive safety
 Real proximity operations never "just stop" near a station. A chaser coasting at 0.1 m/s, or merely drifting under orbital mechanics, can still hit it. Before phase 5, ABORT did exactly that: it cut thrust. The Monte Carlo showed **32 % of aborts hit the station**.
@@ -744,6 +745,7 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 14 | HOLD after the abort, drifting in | HOLD recorded, valves closed until GO |
 | 15 | Rolling at 2°/s, thrusters dead | LC AP7 → ABORT |
 | 16 | GO while rolling; roll stopped; rolling at 3°/s | Refused; accepted; ABORT on the turn rate alone |
+| 17 | T08 out of use during the retreat, then T13 | T08 stays closed; T13 refused |
 
 ```bash
 scripts/cfs-dev.sh bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1'   # in one terminal

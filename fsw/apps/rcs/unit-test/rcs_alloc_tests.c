@@ -107,6 +107,24 @@ static float  Rand1(void)
 
 /* ================================================== RCS_ValidateThrTbl */
 
+/* README Table: the propellant estimate needs a real Isp and alert limit */
+/* Verifies: FSW-RCS-005 */
+void Test_Validate_BadPropellantFieldsRejected(void)
+{
+    const float Bad[4] = {0.0f, -1.0f, NAN, INFINITY};
+    uint32      i;
+
+    for (i = 0; i < 4; i++)
+    {
+        RCS_UT_Tbl       = RCS_UT_FlightTbl;
+        RCS_UT_Tbl.Isp_s = Bad[i];
+        UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
+        RCS_UT_Tbl                    = RCS_UT_FlightTbl;
+        RCS_UT_Tbl.PropWindowLimit_kg = Bad[i];
+        UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
+    }
+}
+
 /* README Table: the flight table is accepted */
 /* Verifies: FSW-RCS-005, FSW-GEN-004 */
 void Test_Validate_FlightTableAccepted(void)
@@ -583,6 +601,8 @@ void Test_Allocate_NonFiniteRequestCoasts(void)
 void UtTest_Setup(void)
 {
     UtTest_Add(Test_Validate_FlightTableAccepted, RCS_UT_Setup, RCS_UT_Teardown, "Validate_FlightTableAccepted");
+    UtTest_Add(Test_Validate_BadPropellantFieldsRejected, RCS_UT_Setup, RCS_UT_Teardown,
+               "Validate_BadPropellantFieldsRejected");
     UtTest_Add(Test_Validate_ZeroThrustersRejected, RCS_UT_Setup, RCS_UT_Teardown, "Validate_ZeroThrustersRejected");
     UtTest_Add(Test_Validate_TooManyThrustersRejected, RCS_UT_Setup, RCS_UT_Teardown,
                "Validate_TooManyThrustersRejected");
