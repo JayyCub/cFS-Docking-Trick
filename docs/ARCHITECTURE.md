@@ -944,6 +944,7 @@ cFS-Docking-Trick/
 │   ├── mc_verify.py, nav_accuracy.py   mission requirements over a Monte Carlo; NAV against truth
 │   ├── trace_matrix.py           requirements → evidence matrix (docs/VERIFICATION_MATRIX.md)
 │   ├── check_world.py            world-model checks (dynamics, momentum, sensor statistics)
+│   ├── check_undocking.py        undocking without flight software: detach, springs, drift
 │   ├── check_consistency.py      flight tables vs the sim's as-built values
 │   ├── check_docs_links.py       Markdown link check
 │   ├── lint_sim.sh               sim C++ lint

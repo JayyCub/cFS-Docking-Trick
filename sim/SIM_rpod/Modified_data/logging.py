@@ -41,7 +41,8 @@ def log_rpod(cycle=0.2, name="rpod"):
               "docking.mech.first_contact_t", "docking.mech.contact_speed_mps",
               "docking.mech.contact_lateral_m", "docking.mech.contact_angle_rad",
               "docking.mech.soft_capture_t", "docking.mech.hard_mate_t",
-              "docking.mech.mate_axial_m", "docking.mech.mate_lateral_m", "docking.mech.mate_angle_rad"]
+              "docking.mech.mate_axial_m", "docking.mech.mate_lateral_m", "docking.mech.mate_angle_rad",
+              "docking.mech.release_t", "docking.mech.separation_speed_mps", "docking.mech.min_clearance_m"]
     # Link and actuator health counters (cumulative).
     chans += ["hw.simlink.tx_frames", "hw.simlink.rx_frames", "hw.simlink.rx_bad", "hw.simlink.rx_stale",
               "hw.rcs.commands_received", "hw.rcs.commands_rejected"]

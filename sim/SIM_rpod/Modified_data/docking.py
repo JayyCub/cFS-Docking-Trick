@@ -57,7 +57,8 @@ dynamics.dyn_manager.add_body_action(ring.mass_init)
 # Start at the extended rest pose on Dragon, moving with it.
 _dragon_cm = [(DRAGON_DRY_MASS * DRAGON_DRY_CM[i] + DRAGON_PROP_MASS * DRAGON_PROP_CM[i]) /
               (DRAGON_DRY_MASS + DRAGON_PROP_MASS) for i in range(3)]
-_ring_rest = port_to_struct(DRAGON_PORT_POS, DRAGON_PORT_T, [0.0, 0.0, RING_EXTEND])
+_ring_out = 0.0 if DOCKED_START else RING_EXTEND
+_ring_rest = port_to_struct(DRAGON_PORT_POS, DRAGON_PORT_T, [0.0, 0.0, _ring_out])
 ring.trans_init.set_subject_body(ring.dyn_body)
 ring.trans_init.action_name = "ring_trans_init"
 ring.trans_init.reference_ref_frame_name = "dragon.composite_body"
@@ -140,7 +141,7 @@ m.chaser_port_T = DRAGON_PORT_T
 m.target_port_pos = ISS_PORT_POS
 m.target_port_T = ISS_PORT_T
 m.ring_extend_m = RING_EXTEND
-m.extend_now_m = RING_EXTEND
+m.extend_now_m = _ring_out
 for _l in range(3):
     _a = math.radians(CHASER_LATCH_DEG[_l])
     m.latch_pos_ring[_l] = [LATCH_RADIUS * math.cos(_a), LATCH_RADIUS * math.sin(_a), LATCH_HEIGHT]
@@ -215,3 +216,19 @@ docking.mate_attach.action_name = "hard_mate"
 docking.ring_attach.set_subject_body(ring.dyn_body)
 docking.ring_attach.set_parent_body(dragon.dyn_body)
 docking.ring_attach.action_name = "ring_captive"
+docking.mate_detach.set_subject_body(dragon.dyn_body)
+docking.mate_detach.action_name = "hooks_open"
+docking.mate_detach.terminate_on_error = True
+
+# Undocking. The springs are sized for 0.05 m/s: k = m v^2 / stroke^2 with the two
+# vehicles' reduced mass, about 11.7 t. Assumed, like the hook drive time; the
+# docking standard leaves separation to each vehicle.
+m.unlatch_time_s = 10.0
+m.sep_k = 1.17e4
+m.sep_stroke_m = 0.05
+m.sep_clear_m = 0.40        # both sides' petals, 0.20 m each
+
+if DOCKED_START:
+    # Ring in, vehicles lined up: the first update closes the hooks the usual way
+    m.mode = 3              # DOCK_RETRACTING
+    m.gain_blend = 1.0

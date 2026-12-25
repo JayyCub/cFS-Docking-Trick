@@ -295,8 +295,8 @@ Decisions 1, 2 and 5 to 7 shape the code. The others are table or input values t
 
 ### Critical Files for Implementation
 
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/sim/models/rpod/docking/src/docking_mechanism.cc
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/sim/SIM_rpod/S_define
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/fsw/apps/gnc_app/fsw/src/gnc_app.c
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/fsw/apps/sim_io/fsw/inc/simlink_icd.h
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/ground/mission_db.py
+- sim/models/rpod/docking/src/docking_mechanism.cc
+- sim/SIM_rpod/S_define
+- fsw/apps/gnc_app/fsw/src/gnc_app.c
+- fsw/apps/sim_io/fsw/inc/simlink_icd.h
+- ground/mission_db.py

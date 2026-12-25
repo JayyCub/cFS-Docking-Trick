@@ -52,6 +52,7 @@ LIBRARY DEPENDENCY:
 #define RPOD_DOCKING_MECHANISM_HH
 
 #include "dynamics/body_action/include/body_attach_matrix.hh"
+#include "dynamics/body_action/include/body_detach.hh"
 #include "dynamics/dyn_body/include/dyn_body.hh"
 #include "dynamics/dyn_manager/include/dyn_manager.hh"
 #include "interactions/contact/include/contact.hh"
@@ -72,7 +73,10 @@ enum DockMode
     DOCK_COMPLIANT = 1,  ///< contact sensed, load attenuation active
     DOCK_SOFT_CAPTURE = 2, ///< all three latches engaged
     DOCK_RETRACTING = 3, ///< ring stiffening and retracting
-    DOCK_HARD_MATED = 4  ///< hooks closed: one rigid stack
+    DOCK_HARD_MATED = 4, ///< hooks closed: one rigid stack
+    DOCK_UNLATCHING = 5, ///< hooks driving open, still one stack
+    DOCK_SEPARATING = 6, ///< apart; springs pushing, petals still beside each other
+    DOCK_SEPARATED = 7   ///< clear of the petals; the ring stays retracted
 };
 
 class DockingMechanism
@@ -144,6 +148,14 @@ public:
     double hard_angle_tol_rad;        //!< trick_units(rad)
     int auto_retract;                 //!< trick_units(--) 1 = retract and hard-mate automatically
 
+    /* ---- undocking ---- */
+    int release_cmd;                  //!< trick_units(--) 1 = open the hooks (only from hard mate); back to 0
+                                      //!<   before they are open closes them again
+    double unlatch_time_s;            //!< trick_units(s) hook drive time
+    double sep_k;                     //!< trick_units(N/m) separation springs, all together
+    double sep_stroke_m;              //!< trick_units(m) port gap at which they let go
+    double sep_clear_m;               //!< trick_units(m) port gap at which the petals are clear of each other
+
     /* ---- hull contact broad phase ---- */
     int hull_gate;                    //!< trick_units(--) 1 = evaluate an ISS hull facet only while Dragon's
                                       //!<   hull could reach it (see update()); 0 = always
@@ -171,6 +183,13 @@ public:
     double mate_axial_m;              //!< trick_units(m) port axial gap at hard mate
     double mate_lateral_m;            //!< trick_units(m) port lateral offset at hard mate
     double mate_angle_rad;            //!< trick_units(rad) misalignment at hard mate
+    double release_t;                 //!< trick_units(s) -1 until the vehicles come apart
+    double separation_speed_mps;      //!< trick_units(m/s) port opening speed when the springs let go
+    double separation_rate_rads;      //!< trick_units(rad/s) relative turn rate then (tip-off)
+    double release_clearance_m;       //!< trick_units(m) smallest ring / station capsule gap at release
+                                      //!<   (negative: overlap; not resisted while separating)
+    double min_clearance_m;           //!< trick_units(m) ...and the smallest while separating
+    int detach_errors;                //!< trick_units(--) the hooks opened but the vehicles stayed joined
     unsigned int mech_flags;          //!< trick_units(--) SIMLINK_MECH_* bits: CAPTURE from soft capture on,
                                       //!<   RING_CONTACT while the ring is loaded or deflected off its rest
                                       //!<   pose (before hard mate), HARD_MATE once the hooks close
@@ -200,7 +219,8 @@ public:
                 const jeod::ContactSurface & dragon_surface,
                 jeod::DynManager & dyn_manager,
                 jeod::BodyAttachMatrix & mate_attach,
-                jeod::BodyAttachMatrix & ring_attach);
+                jeod::BodyAttachMatrix & ring_attach,
+                jeod::BodyDetach & mate_detach);
 
     /* Every derivative evaluation: mechanism forces. */
     void compute_forces(const jeod::DynBody & dragon, const jeod::DynBody & ring, const jeod::DynBody & iss);
@@ -210,6 +230,7 @@ public:
 
 private:
     bool retract_requested; //!< trick_units(--)
+    bool detach_queued;     //!< trick_units(--)
     bool hull_gate_ready;   //!< trick_units(--) hull_ref_struct / hull_reach_m computed
     double hull_ref_struct[3]; //!< trick_units(m) Dragon structural point the reach is measured from
     void gate_hull(const jeod::DynBody & dragon,
@@ -217,6 +238,8 @@ private:
                    jeod::ContactSurface & iss_surface,
                    const jeod::ContactSurface & dragon_surface);
     void ring_contact(const jeod::DynBody & ring, const jeod::DynBody & iss);
+    void separation_springs(const jeod::DynBody & dragon, const jeod::DynBody & iss);
+    double ring_clearance(const jeod::DynBody & ring, const jeod::DynBody & iss) const;
     void current_gains(double k[3], double c[3], double kr[3], double cr[3]) const;
     void port_alignment(const jeod::DynBody & dragon,
                         const jeod::DynBody & iss,

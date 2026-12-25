@@ -457,6 +457,7 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | Markdown link check | `python3 tools/check_docs_links.py` | seconds |
 | Flight vs sim table consistency | `python3 tools/check_consistency.py` | seconds |
 | World-model checks (no cFS): free drift vs closed-form CW, angular momentum vs predicted tidal torque, every sensor's bias and noise vs spec | `tools/check_world.py` | ~1 min |
+| Undocking model checks (no cFS): nothing jumps at release, momentum kept, separation speed, petal clearance, drift vs CW | `tools/check_undocking.py` | under a minute |
 | SimLink smoke test (cFS + Python world stand-in, 14 FDIR / mode steps) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
 | Table integrity (CS → LC AP 6, with an MM poke into a live table) | start cFS, then `python3 tools/table_integrity_check.py` | ~1 min |
 | File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |

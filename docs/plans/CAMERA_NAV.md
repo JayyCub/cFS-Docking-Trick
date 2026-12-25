@@ -244,8 +244,8 @@ IDs were free on 24 December, counting the uncommitted work. Check again.
 
 ### Critical Files for Implementation
 
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/fsw/apps/nav/fsw/src/nav_filter.c
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/fsw/apps/gnc_app/fsw/src/gnc_app.c
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/fsw/apps/sim_io/fsw/inc/simlink_icd.h
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/sim/models/rpod/sensors/src/chaser_sensors.cc
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/sim/SIM_rpod/Modified_data/scenarios.py
+- fsw/apps/nav/fsw/src/nav_filter.c
+- fsw/apps/gnc_app/fsw/src/gnc_app.c
+- fsw/apps/sim_io/fsw/inc/simlink_icd.h
+- sim/models/rpod/sensors/src/chaser_sensors.cc
+- sim/SIM_rpod/Modified_data/scenarios.py

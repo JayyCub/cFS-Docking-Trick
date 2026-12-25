@@ -21,7 +21,8 @@ PURPOSE:
 namespace rpod
 {
 
-static const char * const MODE_NAMES[] = {"STOWED", "COMPLIANT", "SOFT_CAPTURE", "RETRACTING", "HARD_MATED"};
+static const char * const MODE_NAMES[] = {"STOWED", "COMPLIANT", "SOFT_CAPTURE", "RETRACTING", "HARD_MATED",
+                                          "UNLATCHING", "SEPARATING", "SEPARATED"};
 
 DockingMechanism::DockingMechanism()
     : ring_extend_m(0.30),
@@ -52,6 +53,11 @@ DockingMechanism::DockingMechanism()
       hard_axial_tol_m(0.006),
       hard_angle_tol_rad(0.0105),
       auto_retract(1),
+      release_cmd(0),
+      unlatch_time_s(10.0),
+      sep_k(1.17e4),
+      sep_stroke_m(0.05),
+      sep_clear_m(0.40),
       hull_gate(0),
       hull_gate_material("hull_iss"),
       hull_gate_on_m(1.0),
@@ -71,11 +77,18 @@ DockingMechanism::DockingMechanism()
       mate_axial_m(0.0),
       mate_lateral_m(0.0),
       mate_angle_rad(0.0),
+      release_t(-1.0),
+      separation_speed_mps(0.0),
+      separation_rate_rads(0.0),
+      release_clearance_m(0.0),
+      min_clearance_m(0.0),
+      detach_errors(0),
       mech_flags(0),
       ring_contact_on(0),
       hull_facets_active(-1),
       hull_reach_m(0.0),
       retract_requested(false),
+      detach_queued(false),
       hull_gate_ready(false)
 {
     for(int i = 0; i < 3; ++i)
@@ -266,7 +279,8 @@ void DockingMechanism::update(double t,
                               const jeod::ContactSurface & dragon_surface,
                               jeod::DynManager & dyn_manager,
                               jeod::BodyAttachMatrix & mate_attach,
-                              jeod::BodyAttachMatrix & ring_attach)
+                              jeod::BodyAttachMatrix & ring_attach,
+                              jeod::BodyDetach & mate_detach)
 {
     const int prev_mode = mode;
 
@@ -393,6 +407,69 @@ void DockingMechanism::update(double t,
             break;
 
         case DOCK_HARD_MATED:
+            if(release_cmd)
+            {
+                mode = DOCK_UNLATCHING;
+                detach_queued = false;
+            }
+            break;
+
+        case DOCK_UNLATCHING:
+            /* Still joined until JEOD has carried out the detach, at the start of
+            ** the next step: the switches must not report a release before it. */
+            if(detach_queued)
+            {
+                if(dragon.get_root_body() == &dragon)
+                {
+                    mode = DOCK_SEPARATING;
+                    release_t = t;
+                    release_clearance_m = min_clearance_m = ring_clearance(ring, iss);
+                }
+                else if(t - mode_time > unlatch_time_s + 1.0 && detach_errors == 0)
+                {
+                    ++detach_errors;
+                    std::printf("DockingMechanism: ERROR t=%.2f hooks open but the vehicles are still joined\n", t);
+                }
+            }
+            else if(!release_cmd)
+            {
+                mode = DOCK_HARD_MATED; /* withdrawn in time: the hooks close again */
+            }
+            else if(t - mode_time >= unlatch_time_s)
+            {
+                /* The ring stays captive on Dragon. A detach is not performed
+                ** unless marked active. */
+                mate_detach.active = true;
+                dyn_manager.add_body_action(mate_detach);
+                detach_queued = true;
+            }
+            break;
+
+        case DOCK_SEPARATING:
+            min_clearance_m = std::min(min_clearance_m, ring_clearance(ring, iss));
+            if(separation_speed_mps <= 0.0 && axial >= sep_stroke_m)
+            {
+                double wD_I[3], wT_I[3], w[3];
+                mt_xv(dragon.structure.state.rot.T_parent_this, dragon.structure.state.rot.ang_vel_this, wD_I);
+                mt_xv(iss.structure.state.rot.T_parent_this, iss.structure.state.rot.ang_vel_this, wT_I);
+                v_sub(wD_I, wT_I, w);
+                separation_speed_mps = rel_speed;
+                separation_rate_rads = v_mag(w);
+            }
+            if(axial >= sep_clear_m)
+            {
+                mode = DOCK_SEPARATED;
+                std::printf("DockingMechanism: t=%.2f SEPARATED (%.4f m/s, %.4f deg/s, clearance %.4f m at release, "
+                            "%.4f m at least)\n",
+                            t,
+                            separation_speed_mps,
+                            separation_rate_rads * 57.29578,
+                            release_clearance_m,
+                            min_clearance_m);
+            }
+            break;
+
+        case DOCK_SEPARATED:
         default:
             break;
     }
@@ -427,16 +504,17 @@ void DockingMechanism::update(double t,
     ** contact: the ring is loaded or deflected off its rest pose, between first
     ** contact and hard mate. */
     mech_flags = 0;
-    if(mode == DOCK_SOFT_CAPTURE || mode == DOCK_RETRACTING || mode == DOCK_HARD_MATED)
+    const bool hooked = mode == DOCK_HARD_MATED || mode == DOCK_UNLATCHING;
+    if(mode == DOCK_SOFT_CAPTURE || mode == DOCK_RETRACTING || hooked)
     {
         mech_flags |= SIMLINK_MECH_CAPTURE;
     }
-    if(mode != DOCK_STOWED && mode != DOCK_HARD_MATED &&
+    if(mode != DOCK_STOWED && mode < DOCK_HARD_MATED &&
        (ring_load_N > contact_detect_N || v_mag(ring_disp) > 0.005 || v_mag(ring_tilt) > 0.005))
     {
         mech_flags |= SIMLINK_MECH_RING_CONTACT;
     }
-    if(mode == DOCK_HARD_MATED)
+    if(hooked)
     {
         mech_flags |= SIMLINK_MECH_HARD_MATE;
     }
@@ -452,8 +530,13 @@ void DockingMechanism::compute_forces(const jeod::DynBody & dragon, const jeod::
         ring_force[i] = ring_torque[i] = dragon_force[i] = dragon_torque[i] = iss_force[i] = iss_torque[i] = 0.0;
     }
     v_scale(ring_contact_force, 0.0, ring_contact_force);
-    if(mode == DOCK_HARD_MATED)
+    if(mode >= DOCK_HARD_MATED)
     {
+        /* The ring is part of Dragon from here on */
+        if(mode == DOCK_SEPARATING)
+        {
+            separation_springs(dragon, iss);
+        }
         return;
     }
     if(ring_contact_on)
@@ -620,6 +703,63 @@ void DockingMechanism::compute_forces(const jeod::DynBody & dragon, const jeod::
         v_add(iss_force, F_T, iss_force);
         v_add(iss_torque, tq, iss_torque);
     }
+}
+
+/* ---------------------------------------------------------------------------
+** Separation springs: a push along the station's port axis, at Dragon's port
+** centre, on both vehicles. Equal and opposite at one point, so momentum is
+** conserved.
+** ------------------------------------------------------------------------- */
+void DockingMechanism::separation_springs(const jeod::DynBody & dragon, const jeod::DynBody & iss)
+{
+    const double(*T_D_I)[3] = dragon.structure.state.rot.T_parent_this;
+    const double(*T_T_I)[3] = iss.structure.state.rot.T_parent_this;
+
+    double p_I[3], r_I[3], p_T[3], from_port[3], p_tp[3];
+    point_position(dragon, chaser_port_pos, p_I);
+    v_sub(p_I, iss.structure.state.trans.position, r_I);
+    m_xv(T_T_I, r_I, p_T);
+    v_sub(p_T, target_port_pos, from_port);
+    mt_xv(target_port_T, from_port, p_tp);
+    const double left = sep_stroke_m - p_tp[2];
+    if(left <= 0.0)
+    {
+        return;
+    }
+
+    double push[3] = {0.0, 0.0, sep_k * left}, F_T[3], F_I[3];
+    m_xv(target_port_T, push, F_T);
+    mt_xv(T_T_I, F_T, F_I);
+    m_xv(T_D_I, F_I, dragon_force);
+    moment_about_cm(dragon, chaser_port_pos, dragon_force, dragon_torque);
+    v_scale(F_T, -1.0, iss_force);
+    moment_about_cm(iss, p_T, iss_force, iss_torque);
+}
+
+/* Smallest gap between the ring's capsules and the station's (< 0: overlap) */
+double DockingMechanism::ring_clearance(const jeod::DynBody & ring, const jeod::DynBody & iss) const
+{
+    const double(*T_T_I)[3] = iss.structure.state.rot.T_parent_this;
+    const int nr = std::min(std::max(scs_ring_n, 0), RPOD_SCS_MAX);
+    const int ni = std::min(std::max(scs_iss_n, 0), RPOD_SCS_MAX);
+    double best = 1.0e9;
+    for(int i = 0; i < nr; ++i)
+    {
+        double a[2][3], n[3], x[3];
+        for(int e = 0; e < 2; ++e)
+        {
+            double p_I[3], d_I[3];
+            point_position(ring, &scs_ring[i][3 * e], p_I);
+            v_sub(p_I, iss.structure.state.trans.position, d_I);
+            m_xv(T_T_I, d_I, a[e]);
+        }
+        for(int j = 0; j < ni; ++j)
+        {
+            const double * b = scs_iss[j];
+            best = std::min(best, -capsule_overlap(a[0], a[1], scs_ring[i][6], b, b + 3, b[6], n, x));
+        }
+    }
+    return best;
 }
 
 /* ---------------------------------------------------------------------------
