@@ -7,6 +7,10 @@ hold point), the way a flight controller would after a quick look.
 
     tools/auto_go.py run_logs/run_..._cfs.log [--timeout 3600] [--max-go 10] [--ci-addr HOST[:PORT]]
 
+NAV losing and regaining its solution also asks for a GO. With --strict (or
+RPOD_STRICT_GO=1) that counts only until guidance first starts: after that GO
+is sent at hold points alone, never out of an automatic HOLD or after an abort.
+
 Exits 0 when GNC reports DOCKED, 2 on an ABORT, 1 on timeout.
 """
 
@@ -24,8 +28,15 @@ import mission_db as db  # noqa: E402
 CI_ADDR = os.environ.get("RPOD_CI_ADDR", f"127.0.0.1:{db.CI_LAB_PORT}")   # as console_server.py
 
 READY = re.compile(r"relative nav VALID|INHIBITED — send GO|awaiting GO")
+AT_HOLD_POINT = re.compile(r"awaiting GO")
+STARTED = re.compile(r"GO — guidance ENABLED")
 DOCKED = re.compile(r"→ DOCKED|-> DOCKED|DOCKED \(")
 ABORT = re.compile(r"\*\*\* ABORT \*\*\*")
+
+
+def asks_for_go(line, started, strict):
+    """Whether this log line is guidance waiting for the operator."""
+    return bool((AT_HOLD_POINT if strict and started else READY).search(line))
 
 
 def ci_addr(text):
@@ -46,6 +57,8 @@ def main():
     ap.add_argument("--delay", type=float, default=1.0, help="seconds to 'look' before each GO")
     ap.add_argument("--ci-addr", type=ci_addr, default=ci_addr(CI_ADDR),
                     help=f"CI_LAB uplink host[:port] (RPOD_CI_ADDR; default {CI_ADDR})")
+    ap.add_argument("--strict", action="store_true", default=os.environ.get("RPOD_STRICT_GO") == "1",
+                    help="once guidance has started, GO at hold points only")
     a = ap.parse_args()
 
     t0 = time.time()
@@ -55,7 +68,7 @@ def main():
         time.sleep(0.5)
 
     gos = 0
-    pending = False
+    pending = started = False
     with open(a.log, "r", errors="replace") as f:
         while time.time() - t0 < a.timeout:
             line = f.readline()
@@ -74,7 +87,10 @@ def main():
             if ABORT.search(line):
                 print("auto_go: ABORT: " + line.strip(), flush=True)
                 return 2
-            if READY.search(line):
+            if STARTED.search(line):
+                started = True
+                pending = pending and not a.strict      # a request that this GO answered
+            if asks_for_go(line, started, a.strict):
                 pending = True
     return 1
 

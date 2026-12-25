@@ -42,6 +42,7 @@ three.js viewer draws the scene.
 | World-model checks | `python3 tools/check_world.py` | a few minutes |
 | Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20` | ~45 min |
 | Watch a Monte Carlo (read-only; `--lan` for a phone) | `python3 tools/mc_dashboard.py` | - |
+| Thruster failures, flown and judged | `python3 tools/thruster_failures.py` (`--list`, or names) | ~1 min a flight |
 | Mission requirements over a Monte Carlo | `python3 tools/mc_verify.py run_logs/mc_<stamp>/results.jsonl` | seconds |
 | NAV against truth over a Monte Carlo | `python3 tools/nav_accuracy.py run_logs/mc_<stamp>` | ~1 min |
 | Verification matrix (write / CI check) | `python3 tools/trace_matrix.py` / `--check` | seconds |

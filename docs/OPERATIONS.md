@@ -196,6 +196,8 @@ Each row shows what the simulation reports, not what was asked for. Locking or c
 
 Flight software judges only thrust along the docking axis, and acts on it only in APPROACH: three judged cycles in a row with less than half the expected change in speed cause a HOLD. A thruster that is only weak may never be noticed.
 
+**Many failures, unattended.** `tools/thruster_failures.py` flies a list of thruster failures one after another (about a minute each, 34 flights by default) and judges each one from the truth recording: UNSAFE, GAP (safe, but not noticed or wasting propellant), OK, or ERROR (the flight did not test the failure). `--list` shows them, names pick some of them, and `--runs 1` flies each once. The table goes to `run_logs/thruster_failures_<stamp>/report.md`, next to every flight's recording. `--report DIR` judges a finished set again without flying. To add a failure, add an entry to `CASES` in the script. Nothing else may be flying at the same time.
+
 **Keys and the 3D view.** The console's shortcuts (`G` GO, `H` HOLD, `A` ABORT, …) work wherever the focus is, including after a click on the 3D view. The same letters fly the vehicle, so in the box the hand controllers have to be taken first:
 
 | Focus | Letter keys | `1`–`5` | Arrows | `Esc` |
