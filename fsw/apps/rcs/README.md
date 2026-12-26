@@ -44,12 +44,19 @@ valve closed, so the lock-step keeps running.
 
 Commands (`fsw/inc/rcs_msg.h`): `NOOP` (0, reports the version) and
 `RESET_COUNTERS` (1, also re-arms the EVS filters) and `SET_THRUSTER_USE` (2: a
-thruster number, and 0 to stop using it or 1 to use it again).
+thruster number, and 0 to stop using it or 1 to use it again) and
+`SET_ISOLATION` (3: a thruster number, and 1 to close its isolation valve or 0 to
+open it).
 
 `SET_THRUSTER_USE` works on top of the table's `Enabled` flags and leaves the
 table alone. It is refused if any of the 12 pure pushes and turns would keep less
 than `RCS_MIN_AUTHORITY` (10 %) of its strength. HK lists the thrusters out of use
 in `OutOfUseMask`. A simulation restart (`Seq` going backwards) puts them all back.
+
+`SET_ISOLATION` is refused in the same way when closing, counting thrusters out of use
+as gone too, unless the thruster is stuck open at that moment; opening is always
+accepted. HK shows the closed valves in `IsolMask`, and a simulation restart opens
+them.
 
 HK reports requests processed, saturated solves, minimum-impulse drops and
 round-ups, plus the last solve's residual, longest pulse and fired-thruster mask.
@@ -81,7 +88,16 @@ each cycle's unexplained motion is first compared with every thruster firing
 through the time it was told to be shut. When the same one, at 70 to 130 % of
 full thrust, explains 90 % of it for 5 cycles, RCS sends `RCS_THR_OPEN_EID` and
 sets its bit in HK's `OpenMask`; from then on the filter counts it as always
-firing. One thruster at a time; RCS cannot shut it.
+firing. One thruster at a time.
+
+**Isolation valves.** With the table's `AutoIsolate` set (the default), RCS closes
+the stuck thruster's isolation valve in the same cycle: its bit goes up in
+THRUSTER_CMD's `IsolMask`, `RCS_THR_ISOL_EID` is sent, and the allocator stops using
+it. RCS does this whatever the remaining authority, since a thruster firing all the
+time is worse than a missing one. The filter waits until the unexplained thrust stops, which clears
+`OpenMask` and shows that the valve worked. If it stays set, the valve failed. Like
+the rest of the monitor, the search rests above 2 deg/s and during contact, so a
+thruster that sticks open then is not isolated until Dragon is steady again.
 
 ## Table
 

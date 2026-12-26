@@ -53,7 +53,7 @@ for independent review.
 |---|---|---|
 | Flight software | NASA cFS with four mission apps (`sim_io`, `nav`, `gnc_app`, `rcs`) and ten NASA apps configured for this mission (LC, SC, DS, HS, CS, HK, MD, MM, CF, FM) | `fsw/` |
 | World model | NASA Trick with JEOD: ISS and Dragon rigid bodies, GGM05C gravity, Sun and Moon, ISS drag and attitude control, Draco thrusters, sensors, a docking mechanism with contact, latches and retraction | `sim/` |
-| Interface | SimLink v8, lock-step UDP between the two | [SIMLINK_ICD.md](SIMLINK_ICD.md) |
+| Interface | SimLink v9, lock-step UDP between the two | [SIMLINK_ICD.md](SIMLINK_ICD.md) |
 | Ground system | Mission database, console, command and file tools | `ground/`, `tools/` |
 
 The world model and the flight software hold separate copies of the vehicle
@@ -646,7 +646,7 @@ ring drew Dragon in; guidance has ended by then.
 
 ### F-12 A stuck-open thruster blamed on healthy ones
 
-**Status:** detection fixed on 24 December 2026 and flown again on the 25th; the response is open.
+**Status:** detection fixed on 24 December 2026, response on the 26th. [flights to follow]
 
 First flight with a thruster jammed open (`thruster_stuck_open`, T08 from 300 s).
 Guidance held Dragon off the port against it, 3 to 7 m out and up to 24° off in
@@ -661,14 +661,16 @@ over 126 other recordings (failure campaigns, scenarios and dispersed healthy
 flights) it names none open, and its weak-thruster findings are unchanged. Flown again, RCS
 named T08 and blamed no other thruster; Dragon still hovers and burns 728 kg.
 
-**Open: ABORT is not enough.** Flown on 25 December 2026 with T08 and with T04 stuck
+**ABORT was not enough.** Flown on 25 December 2026 with T08 and with T04 stuck
 open, ABORT 16 s later: Dragon never came closer to the station and left it for good.
 But the retreat ends by closing the valves and coasting, while the stuck thruster
 fires on. Dragon turned at 14 deg/s (T08) and 11 deg/s (T04) within 25 s of the
 command, and at 750 and 140 deg/s by the end of the runs, 13 minutes later, while the
 event called the drift "passively safe". An automatic ABORT would therefore protect
-the station and not the crew. What is missing is a way to stop the thruster: an
-isolation valve that flight software can close.
+the station and not the crew.
+
+**Response.** Each thruster now has an isolation valve, and RCS closes the one of a
+thruster it finds stuck open, in the same cycle (FSW-RCS-010, SIM-013). [flights to follow]
 
 ## 8. Credibility assessment
 

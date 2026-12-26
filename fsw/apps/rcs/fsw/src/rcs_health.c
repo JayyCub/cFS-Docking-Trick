@@ -25,6 +25,9 @@
 ** while one looks open, and afterwards counts it as firing all the time. One
 ** open thruster is looked for, not two.
 **
+** Once its isolation valve is told to close, the filter waits until the thruster
+** has stopped, which is also how RCS knows that closing the valve worked.
+**
 ** The constants were chosen by replaying recorded flights through this file: in
 ** 43 failure campaign flights it named every thruster at 50 % or less and no
 ** other (one at 70 % was missed), and none in 220 dispersed Monte Carlo flights,
@@ -191,10 +194,12 @@ static bool RCS_HealthLeak(RCS_Health_t *H, const RCS_ThrTbl_t *Tbl, const float
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /* One cycle. Before and After are the body rates at its two ends, DeltaV   */
-/* the IMU's over it. Updates H->Suspect and H->Open.                       */
+/* the IMU's over it; Isolated, the thrusters whose isolation valve is told */
+/* to be closed. Updates H->Suspect and H->Open.                            */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void RCS_HealthUpdate(RCS_Health_t *H, const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUSTERS],
-                      float CycleDt_s, const float DeltaV[3], const float Before[3], const float After[3])
+                      uint16 Isolated, float CycleDt_s, const float DeltaV[3], const float Before[3],
+                      const float After[3])
 {
     double Hm[RCS_MAX_THRUSTERS][RCS_HEALTH_AXES];
     double PHt[RCS_MAX_THRUSTERS];
@@ -219,6 +224,8 @@ void RCS_HealthUpdate(RCS_Health_t *H, const RCS_ThrTbl_t *Tbl, const float OnTi
 
     if (RCS_HealthLeak(H, Tbl, OnTime_s, CycleDt_s, Felt, Hm))
         return;
+    if (H->Open & Isolated)
+        return; /* stopping: neither firing all the time nor shut */
     if (H->Open != 0)
     {
         i = H->LeakBest;

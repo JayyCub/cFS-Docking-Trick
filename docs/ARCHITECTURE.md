@@ -246,13 +246,13 @@ A small binary protocol with real-avionics framing. The full layout is in [SIMLI
 | Direction | Frame | Port | Payload |
 |---|---|---|---|
 | sim → cFS | `SIM_STATE` (type 1) | 5005 | 304 B: raw sensor readings and valid bits, docking-camera feature directions, mechanism switches, hand controllers, GPS state, ISS broadcast |
-| cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 76 B: GNC phase, 16 valve on-times (s), docking-mechanism command |
+| cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 80 B: GNC phase, 16 valve on-times (s), docking-mechanism command, isolation valves |
 
 **Integrity.** The receiver drops any frame with a bad sync word, version, type, length or CRC-16/CCITT. It counts the drop and never applies the frame.
 
 **Lock-step engagement.** The sim holds at t = 0 until cFS answers its first frame. Afterwards, if an answer takes more than 500 ms of real time, the bridge closes all valves, logs it, drops to free-running, and re-engages by itself when cFS catches up. Each `THRUSTER_CMD` echoes the `Seq` and `SimTime` it answers, so stale answers are detected and counted.
 
-**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches. **v7** the docking-mechanism command (hook release). **v8** the docking camera's feature directions.
+**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches. **v7** the docking-mechanism command (hook release). **v8** the docking camera's feature directions. **v9** the thrusters' isolation valves.
 
 ---
 
@@ -287,6 +287,8 @@ The ISS is placed with orbital elements (418 km, 51.64°, e = 0.0004). Dragon st
 `health[i]` (0 dead to 1, the default) is for failures injected in flight: it scales a thruster's force, torque and propellant flow from the next 5 ms step, even in the middle of a pulse, and the model limits whatever is written to it. It is separate from `enabled` (configuration, and what scenarios switch off) and from the unit-to-unit thrust error. A weak thruster keeps its nominal specific impulse, a simplification. Flight software is not told.
 
 Two more failures can be injected the same way. `stuck_open[i]` jams a valve open: the thruster fires at full thrust (times its health) whatever is commanded, and burns propellant all the while. `open_delay_s[i]` and `close_delay_s[i]` (0 to 0.1 s, limited by the model) make a valve open or close late; a pulse that runs past the end of its cycle is finished in the next one. With neither set, the thrust is bit for bit what it was without them.
+
+Upstream of each thruster is an isolation valve that flight software commands through `IsolMask`. It takes 0.05 s to move (`isol_travel_s`), then stops the thrust and the propellant flow completely, and stays put until told otherwise. `isol_stuck[i]` jams it. Real Dracos are isolated in groups with their own propellant lines; one valve per thruster is an assumption.
 
 ### 7.4 ISS attitude control (`IssAttitudeControl`)
 The ISS isn't locked in place. A control-moment-gyro style controller holds it at the **gravity-gradient equilibrium of the current stack**: its principal axes on the LVLH axes, re-computed every 10 s from the root body's composite inertia. When Dragon hard-mates, the stack inertia changes and the station slowly re-trims, as the real one does. Output torque is limited to 500 N·m per axis and stored momentum to 19,000 N·m·s (four CMGs). Above 80 % of capacity, thrusters desaturate it. Contact loads during docking really move the station, and it really pushes back.
@@ -757,7 +759,7 @@ The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the 
 Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 391 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
-Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v8: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
+Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v9: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
 
 | # | Scenario | Expected |
 |---|---|---|
@@ -778,6 +780,7 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 15 | Rolling at 2°/s, thrusters dead | LC AP7 → ABORT |
 | 16 | GO while rolling; roll stopped; rolling at 3°/s | Refused; accepted; ABORT on the turn rate alone |
 | 17 | T08 out of use during the retreat, then T13 | T08 stays closed; T13 refused |
+| 17b | T09's isolation valve closed by command, then opened | `IsolMask` follows; T09 gets no on-time while closed |
 | 18 | LIDAR dies in APPROACH; 38 s later the camera too | Approach goes on with the camera; then LC AP2 → ABORT |
 | 19 | Docked: UNDOCK alone, then ARM and UNDOCK; hooks open | Refused; hooks asked for; no thrust for 10 s, backs away, burns, IDLE; GO refused |
 

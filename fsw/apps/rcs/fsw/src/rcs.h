@@ -104,6 +104,7 @@ int32 RCS_ValidateThrTbl(void *TblPtr);
 /* rcs_health.c */
 void RCS_HealthReset(RCS_Health_t *H);
 void RCS_HealthUpdate(RCS_Health_t *H, const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUSTERS],
-                      float CycleDt_s, const float DeltaV[3], const float Before[3], const float After[3]);
+                      uint16 Isolated, float CycleDt_s, const float DeltaV[3], const float Before[3],
+                      const float After[3]);
 
 #endif /* RCS_H */

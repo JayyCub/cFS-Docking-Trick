@@ -293,6 +293,7 @@ bool SimLinkBridge::await_command(double t, double wait_ms, DracoRcs & rcs)
             gnc_phase = c.GncPhase;
             release_frames = (c.MechCmd & SIMLINK_MECH_CMD_RELEASE) ? release_frames + 1 : 0;
             release_cmd = (release_frames >= SIMLINK_RELEASE_FRAMES) ? 1 : 0;
+            rcs.isolate(c.IsolMask, t);
             rcs.command(on, t);
             ++rx_frames;
             last_rtt_ms = ms_since(t0);

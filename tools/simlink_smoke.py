@@ -50,7 +50,8 @@ Command authority:
      2 deg/s roll the thrusters don't stop    -> attitude lost -> LC AP 7 -> RTS 2 ABORT
  16. GO while still rolling                   -> refused; once the roll stops, accepted;
      rolling again at 3 deg/s, not settled    -> LC AP 7 -> ABORT on the turn rate alone
- 17. T08 taken out of use mid-retreat         -> the others brake; T13 as well: refused
+ 17. T08 taken out of use mid-retreat         -> the others brake; T13 as well: refused;
+     T09's isolation valve closed, then opened -> THRUSTER_CMD says so, T09 not fired
 
 Camera navigation:
  18. re-arm, GO, reach APPROACH, LIDAR dies   -> approach goes on for 35 s on the camera;
@@ -79,16 +80,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ground"))
 import mission_db as db  # noqa: E402
 
 SYNC = 0x324B4C53
-VERSION = 8
+VERSION = 9
 TYPE_SIM_STATE = 1
 TYPE_THRUSTER_CMD = 3
 N_THR = 16
 
 HDR = struct.Struct("<IHHIId")                                   # 24 B
 STATE = struct.Struct("<fI3f3f4f3f4fI3f3f" "d3d3d" "d3d3d4f" "16f2I")    # 304 B (v8)
-THR = struct.Struct(f"<Ii{N_THR}fI")                             # 76 B (v7)
+THR = struct.Struct(f"<Ii{N_THR}f2I")                            # 80 B (v9)
 TRL = struct.Struct("<HH")                                       # 4 B
-assert HDR.size == 24 and STATE.size == 304 and THR.size == 76
+assert HDR.size == 24 and STATE.size == 304 and THR.size == 80
 
 SENSOR_IMU, SENSOR_ST, SENSOR_RPS, SENSOR_RPS_POSE = 0x1, 0x2, 0x4, 0x8
 SENSOR_GPS, SENSOR_ISS_LINK, SENSOR_CAM = 0x10, 0x20, 0x40
@@ -334,8 +335,8 @@ def parse_thruster_cmd(data):
     crc, _ = TRL.unpack_from(data, len(data) - TRL.size)
     if crc16(data[: len(data) - TRL.size]) != crc:
         return None, "CRC"
-    n, phase, *on, mech_cmd = THR.unpack_from(data, HDR.size)
-    return {"seq": seq, "sim_time": sim_time, "phase": phase, "on": on, "n": n, "mech_cmd": mech_cmd}, None
+    n, phase, *on, mech_cmd, isolated = THR.unpack_from(data, HDR.size)
+    return {"seq": seq, "sim_time": sim_time, "phase": phase, "on": on, "n": n, "mech_cmd": mech_cmd, "isolated": isolated}, None
 
 
 ccsds_cmd = db.build_cmd
@@ -712,6 +713,16 @@ def main():
             show("17 retreat without T08", c)
         if not c or c["phase"] != 6 or 8 in fired(c) or 13 not in fired(c):
             L.fail("expected the retreat to go on with T13 and without T08")
+
+        # Verifies: FSW-RCS-010, IF-001 (smoke step 17b: isolation valves closed and opened by command)
+        c = L.ground(db.RCS_SET_ISOLATION_CC, mid=db.RCS_CMD_MID, payload=db.isolation_payload(9, 1))
+        if c:
+            show("17b T09 isolated by command", c)
+        if not c or c["isolated"] != 1 << 9 or 9 in fired(c):
+            L.fail("expected T09's isolation valve told to close, and T09 not fired")
+        c = L.ground(db.RCS_SET_ISOLATION_CC, mid=db.RCS_CMD_MID, payload=db.isolation_payload(9, 0))
+        if not c or c["isolated"]:
+            L.fail("expected T09's isolation valve told to open again")
 
     # Verifies: FSW-NAV-014, FSW-NAV-013, IF-001 (smoke step 18: camera replaces a dead LIDAR; both dead -> ABORT)
     # 18. NAV calls relative navigation invalid 30 s after the last precise fix, so an

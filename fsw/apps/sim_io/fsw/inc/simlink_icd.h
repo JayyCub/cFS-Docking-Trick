@@ -47,6 +47,9 @@
 **
 ** v8: SIM_STATE carries the docking camera's readings (CamXY, CamMask), at the
 ** end, so nothing else moved.
+**
+** v9: THRUSTER_CMD carries IsolMask, the isolation valves flight software wants
+** closed, at the end of the payload.
 */
 
 #include <stddef.h> /* offsetof */
@@ -54,7 +57,7 @@
 #include "common_types.h"
 
 #define SIMLINK_SYNC_WORD 0x324B4C53u /* bytes 'S','L','K','2' on the wire (LE) */
-#define SIMLINK_VERSION   8u
+#define SIMLINK_VERSION   9u
 
 #define SIMLINK_TYPE_SIM_STATE    1u /* sim -> cFS, once per GNC cycle              */
 #define SIMLINK_TYPE_THRUSTER_CMD 3u /* cFS -> sim, echoes the SIM_STATE Seq        */
@@ -174,6 +177,8 @@ typedef struct
     int32  GncPhase;                         /* GNC_Phase_t, for HUD display      */
     float  OnTime_s[SIMLINK_NUM_THRUSTERS];  /* 0 = closed this cycle             */
     uint32 MechCmd;                          /* SIMLINK_MECH_CMD_* (v7)           */
+    uint32 IsolMask;                         /* bit i = thruster i's isolation
+                                             ** valve closed (v9)                 */
 } SIMLINK_ThrusterCmd_t;
 
 #define SIMLINK_SIM_STATE_FRAME_BYTES \
@@ -187,7 +192,7 @@ CompileTimeAssert(sizeof(SIMLINK_SimState_t) == 304, SimLink_SimStateLayoutChang
 CompileTimeAssert(offsetof(SIMLINK_SimState_t, GpsTime_s) == 104, SimLink_GpsBlockMoved);
 CompileTimeAssert(offsetof(SIMLINK_SimState_t, IssQuat) == 216, SimLink_IssBlockMoved);
 CompileTimeAssert(offsetof(SIMLINK_SimState_t, CamXY) == 232, SimLink_CamBlockMoved);
-CompileTimeAssert(sizeof(SIMLINK_ThrusterCmd_t) == 76, SimLink_ThrusterCmdLayoutChanged);
+CompileTimeAssert(sizeof(SIMLINK_ThrusterCmd_t) == 80, SimLink_ThrusterCmdLayoutChanged);
 
 /* CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, no final XOR. */
 static inline uint16 SIMLINK_Crc16(const uint8 *Data, uint32 Len)

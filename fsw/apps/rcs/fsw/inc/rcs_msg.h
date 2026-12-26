@@ -28,6 +28,7 @@ typedef struct
 #define RCS_NOOP_CC           0
 #define RCS_RESET_COUNTERS_CC 1
 #define RCS_SET_THRUSTER_USE_CC 2 /* stop (or resume) allocating to one thruster */
+#define RCS_SET_ISOLATION_CC    3 /* close (or open) one thruster's isolation valve */
 
 typedef struct
 {
@@ -47,6 +48,21 @@ typedef struct
     uint8                   InUse;    /* 0 = out of use, 1 = in use    */
     uint16                  Spare;
 } RCS_SetThrusterUseCmd_t;
+
+/*
+** SET_ISOLATION — the valve upstream of one thruster, which stops it whatever
+** its own valve does. RCS closes it by itself for a thruster it finds stuck
+** open; this is for the ground to close one early or open it again. An isolated
+** thruster is never allocated to. Closing is refused if the rest could not
+** control the vehicle, unless the thruster is stuck open: that is worse.
+*/
+typedef struct
+{
+    CFE_MSG_CommandHeader_t CmdHeader;
+    uint8                   Thruster; /* table index       */
+    uint8                   Closed;   /* 1 = close, 0 = open */
+    uint16                  Spare;
+} RCS_SetIsolationCmd_t;
 
 typedef struct
 {
@@ -71,7 +87,7 @@ typedef struct
                                                 /* estimated to deliver, % (0-255; 100 until it has */
                                                 /* fired)                                           */
     uint16                    OpenMask;         /* bit i = thruster i fires without being commanded */
-    uint16                    Spare;
+    uint16                    IsolMask;         /* bit i = thruster i's isolation valve told to close */
 } RCS_HkTlm_t;
 
 /* Layout checks: GNC and RCS exchange ACT_REQ on the Software Bus, and the
@@ -79,6 +95,7 @@ typedef struct
 CompileTimeAssert(sizeof(RCS_ActReqMsg_t) == 52, RCS_ActReqLayoutChanged);
 CompileTimeAssert(sizeof(RCS_NoArgsCmd_t) == 8, RCS_NoArgsCmdLayoutChanged);
 CompileTimeAssert(sizeof(RCS_SetThrusterUseCmd_t) == 12, RCS_SetThrusterUseCmdLayoutChanged);
+CompileTimeAssert(sizeof(RCS_SetIsolationCmd_t) == 12, RCS_SetIsolationCmdLayoutChanged);
 CompileTimeAssert(sizeof(RCS_HkTlm_t) == 84, RCS_HkLayoutChanged);
 
 #endif /* RCS_MSG_H */

@@ -19,6 +19,7 @@ RCS_UT_Pub_t         RCS_UT_Pubs[RCS_UT_MAX_PUBS];
 uint32               RCS_UT_NumPubs;
 RCS_UT_InitCapture_t RCS_UT_Init;
 uint32               RCS_UT_ExitStatus;
+void (*RCS_UT_Plant)(SIM_IO_SimStateMsg_t *Msg);
 
 typedef struct
 {
@@ -71,6 +72,8 @@ static int32 RCS_UT_Hook_ReceiveBuffer(void *UserObj, int32 StubRetcode, uint32 
     if (RCS_UT_Current->Status == CFE_SUCCESS)
     {
         *BufPtr = (CFE_SB_Buffer_t *)(void *)RCS_UT_Current->Storage;
+        if (RCS_UT_Current->MsgId == SIM_IO_SIM_STATE_MID && RCS_UT_Plant != NULL)
+            RCS_UT_Plant((SIM_IO_SimStateMsg_t *)(void *)RCS_UT_Current->Storage);
     }
     return RCS_UT_Current->Status;
 }
@@ -216,6 +219,7 @@ void RCS_UT_Setup(void)
     RCS_UT_QueueHead = 0;
     RCS_UT_QueueTail = 0;
     RCS_UT_Current   = NULL;
+    RCS_UT_Plant     = NULL;
     RCS_UT_ExitStatus = 0xFFFFFFFFu;
 
     RCS_UT_FlightTbl = RCS_ThrTbl;
@@ -331,6 +335,16 @@ void RCS_UT_QueueThrusterUse(uint8 Thruster, uint8 InUse)
     Cmd           = (RCS_SetThrusterUseCmd_t *)(void *)RCS_UT_Queue[RCS_UT_QueueTail - 1].Storage;
     Cmd->Thruster = Thruster;
     Cmd->InUse    = InUse;
+}
+
+void RCS_UT_QueueIsolation(uint8 Thruster, uint8 Closed)
+{
+    RCS_SetIsolationCmd_t *Cmd;
+
+    RCS_UT_QueueCmd(RCS_SET_ISOLATION_CC, sizeof(RCS_SetIsolationCmd_t));
+    Cmd           = (RCS_SetIsolationCmd_t *)(void *)RCS_UT_Queue[RCS_UT_QueueTail - 1].Storage;
+    Cmd->Thruster = Thruster;
+    Cmd->Closed   = Closed;
 }
 
 void RCS_UT_QueueSimState(uint32 Seq, uint32 SensorValid, uint32 MechFlags, const float DeltaV[3], const float Rate[3])

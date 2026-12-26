@@ -159,6 +159,7 @@ NAV_RESET_FILTER_CC = 2
 
 # rcs_msg.h
 RCS_SET_THRUSTER_USE_CC = 2
+RCS_SET_ISOLATION_CC = 3
 
 # sc_fcncodes.h; the RTS numbers are fsw/rpod_defs/cpu1/tables/sc_rts00N.c
 SC_START_RTS_CC = 4
@@ -188,6 +189,11 @@ def thruster_use_payload(thruster, in_use: int) -> bytes:
     if not 0 <= n < N_THRUSTERS:
         raise ValueError(f"no thruster {n}")
     return struct.pack("<BBH", n, in_use, 0)
+
+
+def isolation_payload(thruster, closed: int) -> bytes:
+    """RCS_SetIsolationCmd_t: Thruster, Closed, Spare. Same layout as the one above."""
+    return thruster_use_payload(thruster, closed)
 
 
 def evs_app_type_payload(app: str, bitmask: int) -> bytes:
@@ -290,6 +296,12 @@ COMMANDS = (
     Command("RCS_THRUSTER_IN", RCS_CMD_MID, RCS_SET_THRUSTER_USE_CC,
             "Use a thruster again (its number, 4-15)", CAUTION, "RCS", aliases=("thruster-in",),
             payload_fn=lambda n: thruster_use_payload(n, 1), arg="thruster number"),
+    Command("RCS_ISOLATE", RCS_CMD_MID, RCS_SET_ISOLATION_CC,
+            "Close one thruster's isolation valve (its number); refused if the rest could not control the vehicle",
+            CAUTION, "RCS", aliases=("isolate",), payload_fn=lambda n: isolation_payload(n, 1), arg="thruster number"),
+    Command("RCS_DEISOLATE", RCS_CMD_MID, RCS_SET_ISOLATION_CC,
+            "Open one thruster's isolation valve again (its number)", CAUTION, "RCS", aliases=("deisolate",),
+            payload_fn=lambda n: isolation_payload(n, 0), arg="thruster number"),
     Command("EVS_GNC_DEBUG_ON", CFE_EVS_CMD_MID, CFE_EVS_ENABLE_APP_EVENT_TYPE_CC,
             "EVS: enable GNC_APP DEBUG events (the per-cycle GNC # trace line)", ROUTINE, "CFE_EVS",
             aliases=("trace-on", "trace_on"), payload=evs_app_type_payload("GNC_APP", CFE_EVS_DEBUG_BIT),
@@ -400,11 +412,11 @@ NAV_SOLUTION = TlmPacket(
 # SIM_IO_ThrusterCmdMsg_t (sim_io_msg.h): Seq, Spare, SIMLINK_ThrusterCmd_t, achieved impulse
 N_THRUSTERS = 16    # SIMLINK_NUM_THRUSTERS (simlink_icd.h)
 THRUSTER_CMD = TlmPacket(
-    "THRUSTER_CMD", SIM_IO_THRUSTER_CMD_MID, f"<IIIi{N_THRUSTERS}fI3f3f",
+    "THRUSTER_CMD", SIM_IO_THRUSTER_CMD_MID, f"<IIIi{N_THRUSTERS}f2I3f3f",
     ["seq", "spare", "num_thrusters", "gnc_phase"]
     + [f"on_T{i:02d}" for i in range(N_THRUSTERS)]
-    + ["mech_cmd", "ach_px_ns", "ach_py_ns", "ach_pz_ns", "ach_lx_nms", "ach_ly_nms", "ach_lz_nms"],
-    total_size=124)
+    + ["mech_cmd", "isol_mask", "ach_px_ns", "ach_py_ns", "ach_pz_ns", "ach_lx_nms", "ach_ly_nms", "ach_lz_nms"],
+    total_size=128)
 
 # CFE_EVS_LongEventTlm_t: AppName[20] EventID EventType SpacecraftID ProcessorID Message[122]
 EVS_LONG = TlmPacket(
@@ -450,7 +462,7 @@ RCS_HK = TlmPacket(
      "min_impulse_rounds", "last_residual_norm", "last_max_on_time_s", "last_fired_mask", "prop_alert",
      "prop_used_kg", "prop_window_kg", "out_of_use_mask", "weak_mask"]
     + [f"thrust_pct_T{i:02d}" for i in range(N_THRUSTERS)]
-    + ["open_mask", "spare"],
+    + ["open_mask", "isol_mask"],
     total_size=84)
 
 # SC_HkTlm_Payload_t (default_sc_msgdefs.h) with SC_NUMBER_OF_RTS = 4 and

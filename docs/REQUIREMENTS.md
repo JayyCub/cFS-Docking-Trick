@@ -128,6 +128,7 @@ moment the guide petals first touch.
 | FSW-RCS-007 | On command, RCS shall stop or resume allocating to one thruster, and shall refuse to stop if the remaining thrusters would keep less than 10 % of the strength in any pure push or turn. | Design: F-8 | T |
 | FSW-RCS-008 | From the IMU and the commanded on-times, RCS shall estimate the share of its commanded thrust each thruster delivers, shall alert the ground to one delivering 50 % or less within 60 control cycles (12 s) in which it fires, shall not blame a healthy one, and shall not act on it. | Design: F-10 | T |
 | FSW-RCS-009 | RCS shall alert the ground to a single thruster firing at full thrust without being commanded, within 15 control cycles (3 s), and shall not call healthy thrusters weak because of it. | Design: F-12 | T |
+| FSW-RCS-010 | RCS shall command the isolation valve of a thruster it finds stuck open closed in the cycle it names it, and stop allocating to it. On command it shall close or open any thruster's isolation valve, and shall refuse to close one if the remaining thrusters would keep less than 10 % of the strength in any pure push or turn, unless that thruster is stuck open. | Design: F-12 | T |
 
 ## Flight software: fault protection (FSW-FDP)
 
@@ -173,7 +174,7 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 
 | ID | Requirement | Source | Method |
 |---|---|---|---|
-| IF-001 | The simulation and flight software shall exchange SimLink v8 frames as defined in [SIMLINK_ICD.md](SIMLINK_ICD.md), built from one shared C header. | ICD | T |
+| IF-001 | The simulation and flight software shall exchange SimLink v9 frames as defined in [SIMLINK_ICD.md](SIMLINK_ICD.md), built from one shared C header. | ICD | T |
 | IF-002 | The simulation shall hold its integration at each cycle until flight software answers; an answer later than 500 ms of real time shall close all valves, and the link shall re-engage by itself. | ICD | I |
 | IF-003 | Under dispersed conditions, the closed loop shall complete with no lock-step timeouts, corrupt frames or rejected commands. | Design | T |
 | IF-004 | The ground's message IDs, packet layouts, command codes, events and limits shall match the flight software's headers and tables. | Design | T |
@@ -208,3 +209,4 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 | SIM-010 | Each Monte Carlo seed shall build the docking ports, the LIDAR and its reflectors with position and alignment errors of their own, and with `RPOD_FAILURES=1` shall add one random hardware failure; flight software shall not be told of either. | Design: dispersions | T |
 | SIM-011 | On command, a hard-mated docking mechanism shall drive its hooks open, release Dragon and push it off with springs at 0.05 m/s ± 10 %, conserving momentum; a command withdrawn before the hooks are open shall close them again. | Design: undocking | T |
 | SIM-012 | The docking camera model shall report the direction to each port feature inside its 25° half field of view and 50 m range, with 0.2 mrad (1σ) noise plus fixed mounting and focal-length errors, and shall report none with the Sun within 30° of its axis unless eclipsed. | Design | T |
+| SIM-013 | Each Draco thruster shall have an isolation valve that, 0.05 s after flight software commands it closed, stops the thruster's thrust and propellant flow whatever its own valve does, until it is commanded open; a jammed one shall not move. | Design | T |

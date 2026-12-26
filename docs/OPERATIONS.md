@@ -118,7 +118,8 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 | `far_start` | Starts 55 m out and about 7 m off the docking axis | Docks |
 | `long_approach` | Starts 235 m out on the docking axis; one more stop, at 220 m, needs GO. About 25 minutes | Docks |
 | `thruster_out` | One of the four forward-pushing Dracos stops firing at 300 s, on the approach | Fault protection holds and waits for you |
-| `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | RCS names it (event 12); Dragon hovers off the port, burning about 0.7 kg/s, until you send `abort` |
+| `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | RCS names it (event 12), closes its isolation valve (event 13) and docks without it |
+| `thruster_no_shutoff` | The same, with the isolation valve jammed too | Dragon hovers off the port, burning about 0.7 kg/s, until you send `abort` |
 | `thruster_slow` | One of the forward-pushing Dracos opens and closes 0.1 s late, from 60 s | Docks |
 | `lidar_dropout` | LIDAR blind for 15 s from 300 s, on the approach | Docks |
 | `lidar_loss` | The LIDAR dies for good at 300 s, on the approach | Docks on the camera |
@@ -200,6 +201,8 @@ http://localhost:8080 is the one page to fly from. The links at the top of every
 3. **Restore all** returns every thruster to 100 %. After an automatic HOLD, press GO to continue.
 
 **Stop using** is the other half: a command to flight software to do without that thruster, which it cannot work out for itself. It spreads the work over the others and stops wasting propellant. It needs no unlocking, because it fails nothing, and **Use again** undoes it. Flight software refuses it if the other thrusters could not push and turn Dragon every way (12 pairs, such as T04 with T05); then the answer is ABORT. A restarted simulation starts with every thruster in use. From a terminal: `gnc_cmd.py thruster-out 8`, `thruster-in 8`.
+
+**Close valve** shuts the thruster's isolation valve, which stops it even if its own valve is stuck open. Flight software does this by itself for a thruster it finds stuck open; **Open valve** undoes it.
 
 Each row shows what the simulation reports, not what was asked for. Locking or closing the panel, or leaving the page, changes nothing in flight: degraded thrusters stay listed beside the button until they are restored or a new flight starts. A thruster turned off by a scenario reads "failed by scenario", and **Restore all** does not bring it back. Never use the panel while a Monte Carlo is running.
 
@@ -299,7 +302,8 @@ tools/sim_set.py hw.sensors.st_fail 1      # star trackers off    -> attitude on
 tools/sim_set.py hw.sensors.iss_link_fail 1  # no ISS broadcast   -> LVLH lost after 30 s
 tools/sim_set.py "hw.rcs.health[5]" 0.7    # Draco T05 at 70 % (0 = dead, 1 = healthy), as the console's panel does
 tools/sim_set.py "hw.rcs.enabled[5]" 0     # Draco T05 fails closed (flight software doesn't know)
-tools/sim_set.py "hw.rcs.stuck_open[8]" 1  # Draco T08 jams open: full thrust until its propellant is gone
+tools/sim_set.py "hw.rcs.stuck_open[8]" 1  # Draco T08 jams open; RCS closes its isolation valve
+tools/sim_set.py "hw.rcs.isol_stuck[8]" 1  # ... unless that is jammed as well (set it first)
 tools/sim_set.py "hw.rcs.open_delay_s[4]" 0.05   # Draco T04 opens 50 ms late (0 to 0.1; close_delay_s likewise)
 tools/sim_set.py docking.mech.mode         # read a value
 ```
@@ -329,6 +333,7 @@ python3 ground/gnc_cmd.py <command>
 | `trace-on` / `trace-off` | Show / hide the per-cycle `GNC #` line in the cFS console (EVS DEBUG events for GNC_APP). |
 | `nav-reset` | Drop NAV's translation filter; it re-initialises from the next LIDAR fix (or relative GPS). NAV also does this by itself after 2 s of LIDAR fixes it disagrees with. |
 | `thruster-out N` / `thruster-in N` | Stop using thruster N (4 to 15), or use it again. Refused if the rest could not control Dragon. |
+| `isolate N` / `deisolate N` | Close thruster N's isolation valve, or open it again. RCS closes the one of a stuck-open thruster by itself. Closing is refused as above, unless the thruster is stuck open. |
 | `tlm-enable` | Tell TO_LAB where to send telemetry (the console does this at start). |
 
 The console verifies each command it sends: it watches for the matching event or counter change and marks the command accepted, rejected or unverified.
@@ -427,7 +432,8 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `RCS: high propellant use — X kg in the last 300 cycles …` | RCS 9 | More than 9 kg commanded in 60 s; healthy flights stay under 6.4 kg. An alert only: nothing is commanded. Usually the thrusters are fighting a failed one. A second event 9 says when use is back to normal. If you know which one failed, take it out of use. |
 | `RCS: T08 out of use (out of use: 0x0100)` | RCS 10 | `thruster-out` accepted. `RCS: T05 not changed — the rest could not control the vehicle` is a refusal. |
 | `RCS: T08 looks weak — delivers about 3 % of its commanded thrust` | RCS 11 | Flight software's own finding, from the IMU. An alert only. Take the thruster out of use with `thruster-out 8`, then GO if Dragon is holding. It cannot judge a thruster that does not fire, while Dragon turns faster than 2°/s, or during contact, and may miss one at 70 % or more. `RCS: T08 delivers its thrust again` clears it. |
-| `RCS: T08 looks stuck open — it fires without being commanded` | RCS 12 | Found from the IMU, usually within 3 s. An alert only, and `thruster-out` cannot shut the valve. Guidance fights it and may hold off the station until the tank is empty: decide on `abort` early. |
+| `RCS: T08 looks stuck open — it fires without being commanded` | RCS 12 | Found from the IMU, usually within 3 s. RCS closes the thruster's isolation valve in the same cycle (event 13). `RCS: T08 no longer fires by itself` follows about a second later: the valve worked. If it does not follow, guidance is fighting the thruster and may hold off the station until the tank is empty: decide on `abort` early, and expect Dragon to spin up after the retreat. |
+| `RCS: T08 isolation valve CLOSED — flying on without it (isolated: 0x0100)` | RCS 13 | Closed by RCS after event 12, or by you (`isolate 8`). The others share its work. It stays closed until `deisolate 8`; if the thruster is still stuck open, RCS closes it again. `isolation valve not moved — the rest could not control the vehicle` is a refusal. |
 | `LC 60: AP failed while passive` | LC 60 | The fault is still present but the response already ran. Run `rearm` once recovered. For AP = 6 this is the table-checksum alert, which is always passive. |
 | `CS 29: Checksum Failure: Table T, Expected …, Calculated …` | CS 29 | Table T changed in memory without a table load (corruption). LC AP6 reports it. If you loaded T on purpose, send CS "Recompute Table" for it: CS keeps the old reference until then. |
 | `HS …: App Monitor Failure: APP:(NAME): Action: Event Only` | HS | A flight app stopped running (hung), not just a paused sim. |

@@ -1,4 +1,4 @@
-# SimLink ICD: simulation ⇄ cFS interface (v8)
+# SimLink ICD: simulation ⇄ cFS interface (v9)
 
 SimLink is the interface between the simulated world (NASA Trick + JEOD: orbital dynamics and the vehicle hardware) and cFS (the flight software). On the cFS side, only the **SIM_IO** app talks to it. Every other app sees ordinary Software Bus messages, the same way flight apps see device data that a hardware I/O app publishes.
 
@@ -112,7 +112,7 @@ The constant biases and the shared GPS error are unknown to flight software: NAV
 
 Noise comes from seeded generators, one per device, so lock-stepped runs repeat. `hw.sensors.imu_fail`, `st_fail`, `rps_fail`, `cam_fail`, `gps_fail` and `iss_link_fail` drop a device's valid bit for fault testing.
 
-## THRUSTER_CMD payload (76 B, frame 104 B)
+## THRUSTER_CMD payload (80 B, frame 108 B)
 
 Valve on-times computed by the cFS **RCS** app. RCS turns GNC's impulse request into on-times: it solves a non-negative least-squares allocation over its thruster table, then applies pulse-width modulation with a minimum impulse bit.
 
@@ -122,8 +122,11 @@ Valve on-times computed by the cFS **RCS** app. RCS turns GNC's impulse request 
 | 4 | i32 | GncPhase (0 IDLE, 1 CORRECT, 2 APPROACH, 3 DOCKED, 4 HOLD, 5 MANUAL, 6 DEPART) |
 | 8 | f32×16 | OnTime_s[i]: how long valve i stays open from the start of this cycle (0 = closed) |
 | 72 | u32 | MechCmd (v7): bit 0 = open the docking hooks |
+| 76 | u32 | IsolMask (v9): bit i = hold thruster i's isolation valve closed |
 
 The sim opens every commanded valve when the frame is applied and closes each one after its own on-time. Thrust rises over 4 ms and tails off over 8 ms; each Draco has its own thrust-scale and pointing error (2 %, 0.3°). The force handed to JEOD is the exact average over each 5 ms integration step, so a valve edge inside a step still delivers the right impulse. Every newton-second burned drains a propellant mass body at 300 s specific impulse. A negative or non-finite on-time is rejected.
+
+An isolation valve sits upstream of each thruster's own valve and shuts off its propellant. It follows its bit 0.05 s late and stays where it is if frames stop.
 
 The sim opens the hooks only from hard mate, and only after 5 answers in a row with bit 0 set (`SIMLINK_RELEASE_FRAMES`). The hooks then take 10 s to drive open. One answer with the bit clear, or a lost link, before they are open closes them again.
 
@@ -164,7 +167,7 @@ integrate 0.2 s of dynamics (40 steps), repeat
 | 0x0898 | SIM_IO_THRUSTER_CMD | RCS → SIM_IO (valve on-times) and → GNC (achieved impulse, for the actuator-health check) |
 | 0x1899 | RCS_CMD | ground → RCS (NOOP=0, RESET_COUNTERS=1) |
 | 0x18A2 | RCS_SEND_HK | SCH_LAB (1 Hz) → RCS (also where the RCS table is managed) |
-| 0x0899 | RCS_HK_TLM | RCS → TO_LAB (requests, saturations, minimum-impulse drops/rounds, residual, fired mask, propellant estimate, thrusters out of use, weak thrusters and their estimated thrust, stuck-open thrusters) |
+| 0x0899 | RCS_HK_TLM | RCS → TO_LAB (requests, saturations, minimum-impulse drops/rounds, residual, fired mask, propellant estimate, thrusters out of use, weak thrusters and their estimated thrust, stuck-open thrusters, isolation valves closed) |
 
 NAV status bits (in `NAV_SOLUTION` and `NAV_HK`) gained `LVLH_VALID` (0x400: an ISS broadcast is held and fresh enough) and `GPS_USED` (0x800: a relative-GPS fix was accepted) in v6.
 
@@ -179,3 +182,4 @@ NAV status bits (in `NAV_SOLUTION` and `NAV_HK`) gained `LVLH_VALID` (0x400: an 
 | v6 | Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS block, ISS proximity-link block, ring-contact and hard-mate mechanism flags |
 | v7 | `MechCmd` in THRUSTER_CMD: flight software can open the docking hooks |
 | v8 | Docking camera (`CamXY`, `CamMask`, sensor bit 6) at the end of SIM_STATE |
+| v9 | `IsolMask` at the end of THRUSTER_CMD: thruster isolation valves |

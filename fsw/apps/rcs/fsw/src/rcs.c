@@ -37,7 +37,7 @@ static void RCS_ResetHealth(void)
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /* A Seq that goes backwards means the simulation restarted: a new flight,  */
-/* with full tanks and every thruster in use.                               */
+/* with full tanks, every thruster in use and no isolation valve closed.    */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void RCS_CheckNewFlight(uint32 Seq)
 {
@@ -49,9 +49,10 @@ static void RCS_CheckNewFlight(uint32 Seq)
         RCS_Data.HkTlm.PropWindow_kg = 0.0f;
         RCS_Data.HkTlm.PropAlert     = 0;
         RCS_ResetHealth();
-        if (RCS_Data.HkTlm.OutOfUseMask != 0)
+        if (RCS_Data.HkTlm.OutOfUseMask != 0 || RCS_Data.HkTlm.IsolMask != 0)
         {
             RCS_Data.HkTlm.OutOfUseMask = 0;
+            RCS_Data.HkTlm.IsolMask     = 0;
             CFE_EVS_SendEvent(RCS_THR_USE_EID, CFE_EVS_EventType_INFORMATION,
                               "RCS: simulation restarted — every thruster back in use");
         }
@@ -103,16 +104,18 @@ static void RCS_TrackPropellant(const RCS_ThrTbl_t *Tbl, const RCS_AllocResult_t
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /* What the IMU felt over the last cycle, against what the valves were told */
-/* to do in it. Reports weak and stuck-open thrusters and stops there: the  */
-/* operator decides. Contact and capture push the vehicle too, so the        */
-/* monitor rests from the first touch of the docking ring.                  */
+/* to do in it. Weak thrusters are only reported: the operator decides. One */
+/* stuck open is isolated at once if the table says so, because nothing     */
+/* else stops it. Contact and capture push the vehicle too, so the monitor   */
+/* rests from the first touch of the docking ring.                          */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void RCS_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
 {
     const SIMLINK_SimState_t *S    = &Msg->State;
     RCS_ThrTbl_t             *Tbl  = NULL;
     bool                      Imu  = (S->SensorValid & SIMLINK_SENSOR_IMU) != 0;
-    uint16                    Was, WasOpen;
+    uint16                    Was, WasOpen, Found;
+    bool                      Auto;
     uint32                    i;
     CFE_Status_t              Status;
 
@@ -126,8 +129,9 @@ static void RCS_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
         {
             Was     = RCS_Data.Health.Suspect;
             WasOpen = RCS_Data.Health.Open;
-            RCS_HealthUpdate(&RCS_Data.Health, Tbl, RCS_Data.ThrCmdMsg.Cmd.OnTime_s, S->CycleDt_s, S->DeltaV_B,
-                             RCS_Data.Rate_B, S->GyroRate_B);
+            RCS_HealthUpdate(&RCS_Data.Health, Tbl, RCS_Data.ThrCmdMsg.Cmd.OnTime_s, RCS_Data.HkTlm.IsolMask,
+                             S->CycleDt_s, S->DeltaV_B, RCS_Data.Rate_B, S->GyroRate_B);
+            Auto = (Tbl->AutoIsolate != 0);
             CFE_TBL_ReleaseAddress(RCS_Data.ThrTblHandle);
             RCS_HealthToHk();
 
@@ -139,6 +143,16 @@ static void RCS_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
                 else if ((WasOpen & ~RCS_Data.Health.Open) & (1u << i))
                     CFE_EVS_SendEvent(RCS_THR_OPEN_EID, CFE_EVS_EventType_INFORMATION,
                                       "RCS: T%02u no longer fires by itself", (unsigned int)i);
+
+                /* Every cycle it still fires, so that a valve the ground opened too early closes again */
+                Found = (uint16)(RCS_Data.Health.Open & ~RCS_Data.HkTlm.IsolMask & (1u << i));
+                if (Auto && Found)
+                {
+                    RCS_Data.HkTlm.IsolMask = (uint16)(RCS_Data.HkTlm.IsolMask | Found);
+                    CFE_EVS_SendEvent(RCS_THR_ISOL_EID, CFE_EVS_EventType_ERROR,
+                                      "RCS: T%02u isolation valve CLOSED — flying on without it (isolated: 0x%04X)",
+                                      (unsigned int)i, (unsigned int)RCS_Data.HkTlm.IsolMask);
+                }
 
                 if (!((Was ^ RCS_Data.Health.Suspect) & (1u << i)))
                     continue;
@@ -199,7 +213,7 @@ static void RCS_ProcessActReq(const RCS_ActReqMsg_t *Req)
     else
     {
         CFE_ES_PerfLogEntry(RCS_ALLOC_PERF_ID);
-        RCS_WithoutThrusters(Tbl, RCS_Data.HkTlm.OutOfUseMask, &InUse);
+        RCS_WithoutThrusters(Tbl, RCS_Data.HkTlm.OutOfUseMask | RCS_Data.HkTlm.IsolMask, &InUse);
         RCS_Allocate(&InUse, Req->LinImpulse_Ns, Req->AngImpulse_Nms, &Res);
         CFE_ES_PerfLogExit(RCS_ALLOC_PERF_ID);
         RCS_TrackPropellant(Tbl, &Res);
@@ -219,6 +233,7 @@ static void RCS_ProcessActReq(const RCS_ActReqMsg_t *Req)
     Out->Cmd.NumThrusters = SIMLINK_NUM_THRUSTERS;
     Out->Cmd.GncPhase     = Req->GncPhase;
     Out->Cmd.MechCmd      = Req->MechCmd;
+    Out->Cmd.IsolMask     = RCS_Data.HkTlm.IsolMask;
     for (i = 0; i < SIMLINK_NUM_THRUSTERS; i++)
         Out->Cmd.OnTime_s[i] = (i < RCS_MAX_THRUSTERS) ? Res.OnTime_s[i] : 0.0f;
     for (i = 0; i < 3; i++)
@@ -260,7 +275,7 @@ static const char *RCS_SetThrusterUse(uint8 Thruster, uint8 InUse)
         Why = "the table does not use it";
     else
     {
-        RCS_WithoutThrusters(Tbl, Mask, &Left);
+        RCS_WithoutThrusters(Tbl, Mask | RCS_Data.HkTlm.IsolMask, &Left);
         if (!RCS_KeepsControl(Tbl, &Left))
             Why = "the rest could not control the vehicle";
     }
@@ -272,12 +287,49 @@ static const char *RCS_SetThrusterUse(uint8 Thruster, uint8 InUse)
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* SET_ISOLATION. NULL if done, otherwise why not                           */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static const char *RCS_SetIsolation(uint8 Thruster, uint8 Closed)
+{
+    RCS_ThrTbl_t *Tbl = NULL;
+    RCS_ThrTbl_t  Left;
+    CFE_Status_t  Status;
+    uint16        Mask = RCS_Data.HkTlm.IsolMask;
+    bool          Ok;
+
+    if (Thruster >= RCS_MAX_THRUSTERS || Closed > 1)
+        return "no such thruster or setting";
+
+    if (!Closed)
+    {
+        RCS_Data.HkTlm.IsolMask = (uint16)(Mask & ~(1u << Thruster));
+        return NULL;
+    }
+
+    Mask = (uint16)(Mask | (1u << Thruster));
+    if (!(RCS_Data.Health.Open & (1u << Thruster)))
+    {
+        Status = CFE_TBL_GetAddress((void **)&Tbl, RCS_Data.ThrTblHandle);
+        if (Status != CFE_SUCCESS && Status != CFE_TBL_INFO_UPDATED)
+            return "no thruster table";
+        RCS_WithoutThrusters(Tbl, Mask | RCS_Data.HkTlm.OutOfUseMask, &Left);
+        Ok = RCS_KeepsControl(Tbl, &Left);
+        CFE_TBL_ReleaseAddress(RCS_Data.ThrTblHandle);
+        if (!Ok)
+            return "the rest could not control the vehicle";
+    }
+    RCS_Data.HkTlm.IsolMask = Mask;
+    return NULL;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void RCS_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
 {
     CFE_MSG_FcnCode_t Fc = 0;
     CFE_MSG_GetFcnCode(&BufPtr->Msg, &Fc);
 
     if (!RCS_VerifyLength(&BufPtr->Msg, Fc == RCS_SET_THRUSTER_USE_CC ? sizeof(RCS_SetThrusterUseCmd_t)
+                                        : Fc == RCS_SET_ISOLATION_CC  ? sizeof(RCS_SetIsolationCmd_t)
                                                                       : sizeof(RCS_NoArgsCmd_t)))
     {
         RCS_Data.HkTlm.CmdErrCount++;
@@ -322,6 +374,28 @@ static void RCS_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
                 RCS_Data.HkTlm.CmdErrCount++;
                 CFE_EVS_SendEvent(RCS_THR_USE_EID, CFE_EVS_EventType_ERROR, "RCS: T%02u not changed — %s",
                                   (unsigned int)Cmd->Thruster, Why);
+            }
+            break;
+        }
+
+        case RCS_SET_ISOLATION_CC:
+        {
+            const RCS_SetIsolationCmd_t *Cmd = (const RCS_SetIsolationCmd_t *)BufPtr;
+            const char                  *Why = RCS_SetIsolation(Cmd->Thruster, Cmd->Closed);
+
+            if (Why == NULL)
+            {
+                RCS_Data.HkTlm.CmdCount++;
+                CFE_EVS_SendEvent(RCS_THR_ISOL_EID, CFE_EVS_EventType_INFORMATION,
+                                  "RCS: T%02u isolation valve %s by command (isolated: 0x%04X)",
+                                  (unsigned int)Cmd->Thruster, Cmd->Closed ? "closed" : "opened",
+                                  (unsigned int)RCS_Data.HkTlm.IsolMask);
+            }
+            else
+            {
+                RCS_Data.HkTlm.CmdErrCount++;
+                CFE_EVS_SendEvent(RCS_THR_ISOL_EID, CFE_EVS_EventType_ERROR,
+                                  "RCS: T%02u isolation valve not moved — %s", (unsigned int)Cmd->Thruster, Why);
             }
             break;
         }

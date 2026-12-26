@@ -378,13 +378,14 @@ int32 RCS_ValidateThrTbl(void *TblPtr)
         return RCS_TBL_VALIDATE_ERR;
     }
     if (!(isfinite(t->Mass_kg) && t->Mass_kg > 0.0f) || !(t->WeakLimit > 0.0f && t->WeakLimit < 1.0f) ||
+        t->AutoIsolate > 1 ||
         !(isfinite(t->Inertia_kgm2[0]) && t->Inertia_kgm2[0] > 0.0f) ||
         !(isfinite(t->Inertia_kgm2[1]) && t->Inertia_kgm2[1] > 0.0f) ||
         !(isfinite(t->Inertia_kgm2[2]) && t->Inertia_kgm2[2] > 0.0f) ||
         !(isfinite(t->ImuPos_m[0]) && isfinite(t->ImuPos_m[1]) && isfinite(t->ImuPos_m[2])))
     {
         CFE_EVS_SendEvent(RCS_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
-                          "RCS: table rejected — Mass, Inertia, ImuPos or WeakLimit out of range");
+                          "RCS: table rejected — Mass, Inertia, ImuPos, WeakLimit or AutoIsolate out of range");
         return RCS_TBL_VALIDATE_ERR;
     }
     for (i = 0; i < t->NumThrusters; i++)
