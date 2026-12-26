@@ -661,8 +661,14 @@ over 126 other recordings (failure campaigns, scenarios and dispersed healthy
 flights) it names none open, and its weak-thruster findings are unchanged. Flown again, RCS
 named T08 and blamed no other thruster; Dragon still hovers and burns 728 kg.
 
-**Open.** Whether flight software should ABORT by itself when a thruster is stuck
-open. Today the operator has to. `ABORT` with a thruster stuck open has not been flown.
+**Open: ABORT is not enough.** Flown on 25 December 2026 with T08 and with T04 stuck
+open, ABORT 16 s later: Dragon never came closer to the station and left it for good.
+But the retreat ends by closing the valves and coasting, while the stuck thruster
+fires on. Dragon turned at 14 deg/s (T08) and 11 deg/s (T04) within 25 s of the
+command, and at 750 and 140 deg/s by the end of the runs, 13 minutes later, while the
+event called the drift "passively safe". An automatic ABORT would therefore protect
+the station and not the crew. What is missing is a way to stop the thruster: an
+isolation valve that flight software can close.
 
 ## 8. Credibility assessment
 

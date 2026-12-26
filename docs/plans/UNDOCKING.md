@@ -221,6 +221,17 @@ The first `update()` then takes the **existing** hard-mate path (`cc:356`), so t
 
 Also fly by hand, not automated at first: ABORT while the hooks drive, ABORT 2 s after release, LIDAR failed at release, link cut in step 1 and in step 3, a stick deflection in step 3.
 
+**Flown on 25 December 2026**, one flight each, critical seconds in real time. Dragon never came closer to the station than when the fault struck.
+
+| Case | Result |
+|---|---|
+| ABORT while the hooks drive | Release withdrawn; stays docked, no propellant used |
+| ABORT 2 s after release | Retreats, drift passively safe |
+| LIDAR dead at release | Goes on with the docking camera and completes the undocking |
+| LIDAR and camera dead at release | Retreats after 30 s without relative navigation (event 33) |
+| Link cut while backing away | LC ABORT; retreat completed when the link is back |
+| Stick deflected while backing away | MANUAL at once |
+
 ### The Monte Carlo gate
 
 Every flight-software and simulator commit needs the 20-seed run against `tests/mc_baseline/seeds_1_20.jsonl`. **The baseline must not be replaced.** No nominal flight enters the new code, so expect:
