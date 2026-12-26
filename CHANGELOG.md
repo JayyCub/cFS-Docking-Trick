@@ -29,6 +29,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 
 - **Thruster failures panel** on the console page: set any of T04–T15 to 0–100 % while flying, or restore them all. It is locked on every page load, and shows what the simulation reports. The 3D view marks weak and dead thrusters at their nozzles, live and in replays, and a replay's plumes shrink with the recorded health.
 - **Viewer:** Dragon's petals, ring and latches are redrawn to match, and the ISS model moves 0.20 m forward so that its docking face, not the tips of its petals, is at the simulated port. The two vehicles used to be drawn 0.20 m apart when docked.
+- **Dragon model reference images** in `docs/DRAGON_MODEL.md`: orthographic views to one scale, close-ups, and scenes from a recorded docking.
 
 ## [1.0.0] — 2026-12-23
 
