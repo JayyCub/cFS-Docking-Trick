@@ -231,6 +231,7 @@ Also fly by hand, not automated at first: ABORT while the hooks drive, ABORT 2 s
 | LIDAR and camera dead at release | Retreats after 30 s without relative navigation (event 33) |
 | Link cut while backing away | LC ABORT; retreat completed when the link is back |
 | Stick deflected while backing away | MANUAL at once |
+| Link cut while the hooks open | Hooks close again; undocking given up after 60 s, still docked |
 
 ### The Monte Carlo gate
 
