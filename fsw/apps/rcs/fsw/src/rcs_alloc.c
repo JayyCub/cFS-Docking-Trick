@@ -298,6 +298,56 @@ void RCS_Allocate(const RCS_ThrTbl_t *Tbl, const float Lin[3], const float Ang[3
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* How hard the enabled thrusters can push or turn along one of the 12 pure */
+/* directions (+/- 3 forces, +/- 3 torques), per unit of thrust; 0 if they  */
+/* cannot do it without also pushing or turning some other way.             */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static double RCS_Authority(const RCS_ThrTbl_t *Tbl, uint32 Axis, double Sign)
+{
+    double C[RCS_MAX_THRUSTERS][6];
+    bool   Usable[RCS_MAX_THRUSTERS];
+    double J[RCS_MAX_THRUSTERS];
+    double res[6] = {0};
+    double miss   = 0.0;
+    double most   = 0.0;
+    double y[6]   = {0};
+    uint32 i, k;
+
+    y[Axis] = Sign;
+    for (i = 0; i < Tbl->NumThrusters; i++)
+    {
+        RCS_Column(&Tbl->Thruster[i], C[i]);
+        Usable[i] = Tbl->Thruster[i].Enabled != 0;
+    }
+    RCS_Nnls(C, Usable, Tbl->NumThrusters, y, J);
+
+    for (k = 0; k < 6; k++)
+    {
+        for (i = 0; i < Tbl->NumThrusters; i++)
+            res[k] += C[i][k] * J[i];
+        miss += (res[k] - y[k]) * (res[k] - y[k]);
+    }
+    for (i = 0; i < Tbl->NumThrusters; i++)
+        if (J[i] > most)
+            most = J[i];
+    return (miss < 0.05 * 0.05 && most > 0.0) ? 1.0 / most : 0.0;
+}
+
+/* Does Left (All with some thrusters disabled) still control the vehicle? */
+bool RCS_KeepsControl(const RCS_ThrTbl_t *All, const RCS_ThrTbl_t *Left)
+{
+    uint32 k;
+
+    for (k = 0; k < 6; k++)
+    {
+        if (RCS_Authority(Left, k, 1.0) < RCS_MIN_AUTHORITY * RCS_Authority(All, k, 1.0) ||
+            RCS_Authority(Left, k, -1.0) < RCS_MIN_AUTHORITY * RCS_Authority(All, k, -1.0))
+            return false;
+    }
+    return true;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /* Table validation — rejects an image the allocator can't use safely.      */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 int32 RCS_ValidateThrTbl(void *TblPtr)
@@ -318,6 +368,13 @@ int32 RCS_ValidateThrTbl(void *TblPtr)
         CFE_EVS_SendEvent(RCS_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
                           "RCS: table rejected — Thrust %g, MinOnTime %g, MaxOnTime %g", (double)t->Thrust_N,
                           (double)t->MinOnTime_s, (double)t->MaxOnTime_s);
+        return RCS_TBL_VALIDATE_ERR;
+    }
+    if (!(isfinite(t->Isp_s) && t->Isp_s > 0.0f) || !(isfinite(t->PropWindowLimit_kg) && t->PropWindowLimit_kg > 0.0f))
+    {
+        CFE_EVS_SendEvent(RCS_TBL_VAL_ERR_EID, CFE_EVS_EventType_ERROR,
+                          "RCS: table rejected — Isp %g, PropWindowLimit %g", (double)t->Isp_s,
+                          (double)t->PropWindowLimit_kg);
         return RCS_TBL_VALIDATE_ERR;
     }
     for (i = 0; i < t->NumThrusters; i++)

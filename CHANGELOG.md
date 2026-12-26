@@ -7,12 +7,15 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 ### Flight software
 
 - **NAV estimates the error of the station's broadcast attitude.** NAV took the attitude the ISS sends as exact, so its slow drift went straight into Dragon's relative attitude and sideways position: in one flight of 200 (seed 116) the attitude error reached 0.113° against the 0.1° requirement. The attitude filter now tells the broadcast's error from Dragon's own, using the LIDAR pose and the star tracker, and corrects for it by up to 0.15° (new table fields `IssAttErrSigma_rad`, `IssAttErrTau_s`, `IssAttErrMax_rad`; new event NAV 18 at the limit). Seed 116 now peaks at 0.082°, and the typical error over 20 flights falls from 0.037° to 0.020°. The Monte Carlo matches the baseline, which is unchanged.
-- **Automatic ABORT when attitude control is lost.** An attitude error above 12° for 5 cycles, once Dragon has settled after GO, now starts the ABORT retreat (new LC actionpoint 7, table field `AttLossThreshold_deg`, STATE field `AttLossStreak` in place of a spare; the console shows both). With the wrong two thrusters dead Dragon used to turn over and keep firing.
+- **Automatic ABORT when attitude control is lost.** An attitude error above 12° for 5 cycles, once Dragon has settled after GO, now starts the ABORT retreat (new LC actionpoint 7, table field `AttLossThreshold_deg`, STATE field `AttLossStreak` in place of a spare; the console shows both). With the wrong two thrusters dead Dragon used to turn over and keep firing. A turn rate above 2.5°/s counts too, before the attitude has settled (`AttLossRate_rads`).
+- **GO is refused while Dragon is turning** faster than 0.3°/s on any axis (new table field `GoMaxRate_rads`). GO after an abort with failed thrusters used to start guidance on a tumbling vehicle.
+- **Propellant alert.** RCS estimates the propellant it commands, reports it in housekeeping (`PropUsed_kg`, `PropWindow_kg`, `PropAlert`; the packet grows from 52 bytes) and sends event 9 when 60 s take more than 9 kg. The console shows both numbers. New table fields `Isp_s` and `PropWindowLimit_kg`: older `rcs_thr_tbl` and `gnc_param_tbl` images no longer load.
+- **Taking a failed thruster out of use.** New RCS command `SET_THRUSTER_USE` (`gnc_cmd.py thruster-out N` / `thruster-in N`, and a button per thruster on the console): the others share its work. RCS refuses if Dragon could not then be controlled. Housekeeping lists the thrusters out of use (64 bytes).
 
 ### Verification
 
 - **200-case Monte Carlo** (before the change above): 200 of 200 dock and meet every mission requirement, which shows at least 98.5 % at 95 % confidence.
-- **Thruster failure flights:** `tools/thruster_failures.py` flies 25 kinds of thruster failure unattended and judges each flight from the truth recording: contact conditions, control of attitude and position, distance between the hulls, propellant use, and whether flight software noticed.
+- **Thruster failure flights:** `tools/thruster_failures.py` flies 32 kinds of thruster failure unattended and judges each flight from the truth recording: contact conditions, control of attitude and position, distance between the hulls, propellant use, and whether flight software noticed.
 
 ### Simulation
 
@@ -26,6 +29,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 
 - **Thruster failures panel** on the console page: set any of T04–T15 to 0–100 % while flying, or restore them all. It is locked on every page load, and shows what the simulation reports. The 3D view marks weak and dead thrusters at their nozzles, live and in replays, and a replay's plumes shrink with the recorded health.
 - **Viewer:** Dragon's petals, ring and latches are redrawn to match, and the ISS model moves 0.20 m forward so that its docking face, not the tips of its petals, is at the simulated port. The two vehicles used to be drawn 0.20 m apart when docked.
+- **Dragon model reference images** in `docs/DRAGON_MODEL.md`: orthographic views to one scale, close-ups, and scenes from a recorded docking.
 
 ## [1.0.0] — 2026-12-23
 

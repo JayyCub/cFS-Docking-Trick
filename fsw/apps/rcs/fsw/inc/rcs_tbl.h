@@ -9,6 +9,9 @@
 
 #define RCS_MAX_THRUSTERS 16
 
+/* Control cycles the propellant alert looks back over: 60 s of 0.2 s cycles */
+#define RCS_PROP_WINDOW_CYCLES 300
+
 /*
 ** One thruster, chaser body frame B (+Z out the docking port, +Y up,
 ** right-handed), relative to the centre of mass FSW believes in.
@@ -33,6 +36,9 @@ typedef struct
     float             Thrust_N;       /* rated thrust per thruster (all identical, Draco)     */
     float             MinOnTime_s;    /* minimum valve pulse — sets the minimum impulse bit   */
     float             MaxOnTime_s;    /* longest pulse per GNC cycle (must end before the next) */
+    float             Isp_s;          /* specific impulse, for the propellant estimate (s)     */
+    float             PropWindowLimit_kg; /* propellant commanded over the last
+                                      ** RCS_PROP_WINDOW_CYCLES cycles that raises the alert   */
     RCS_ThrusterDef_t Thruster[RCS_MAX_THRUSTERS];
 } RCS_ThrTbl_t;
 

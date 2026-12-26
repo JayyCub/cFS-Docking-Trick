@@ -16,8 +16,8 @@ Each flight is judged from the truth recording:
     UNSAFE  touched the ISS outside the docking standard's contact limits or
             without docking, lost control of attitude or position, or did not
             back away after an ABORT
-    GAP     ended safely, but docked with nothing noticed, or held while burning
-            propellant far faster than a healthy vehicle
+    GAP     ended safely, but docked with nothing noticed, held while burning
+            propellant far faster than a healthy vehicle, or got nowhere
     OK      anything else
     ERROR   the flight did not test what it was meant to
 
@@ -51,8 +51,8 @@ from run_summary import summarize  # noqa: E402
 from trk import read_trk  # noqa: E402
 
 RUN_DIR = ROOT / "sim" / "SIM_rpod" / "RUN_nominal"
-CORRECT, APPROACH, HOLD, DEPART = (next(k for k, v in db.PHASES.items() if v == n)
-                                   for n in ("CORRECT", "APPROACH", "HOLD", "DEPART"))
+IDLE, CORRECT, APPROACH, HOLD, DEPART = (next(k for k, v in db.PHASES.items() if v == n)
+                                   for n in ("IDLE", "CORRECT", "APPROACH", "HOLD", "DEPART"))
 CONTROLLED = (CORRECT, APPROACH, HOLD, DEPART)      # IDLE fires nothing, so it may turn freely
 
 SETTLE_S = 10.0             # wait at a hold before failing anything (GO comes about 30 s after it)
@@ -68,14 +68,20 @@ HEALTHY_HOLD_KGPS = 0.05    # a healthy hold uses at most 0.02
 CONTACT_LIMITS = [lim for lim in LIMITS if lim[2].startswith("contact_")]
 
 
+def out(*thrusters):
+    """Tell flight software to stop using these, then GO."""
+    return {"out": list(thrusters)}
+
+
 def fail(*thrusters, percent=0):
     return {"set": {i: percent for i in thrusters}}
 
 
 # name: (what, runs, [(when, action)]). "when" is "hold1" or "hold2" (settled at
-# that hold point), "fault_hold" (some time into a hold anywhere else), or a
-# range in metres, reached in APPROACH. The steps happen in order.
-RESTORE, ABORT = {"restore": True}, {"abort": True}
+# that hold point), "fault_hold" (some time into a hold anywhere else),
+# "aborted" (coasting after a retreat), or a range in metres, reached in
+# APPROACH. The steps happen in order.
+RESTORE, ABORT, GO = {"restore": True}, {"abort": True}, {"go": True}
 CASES = {
     "healthy": ("No failure", 1, []),
     "t04_70": ("T04 at 70 %", 1, [("hold1", fail(4, percent=70))]),
@@ -98,6 +104,16 @@ CASES = {
     "t11_t14": ("T11 and T14 dead", 1, [("hold1", fail(11, 14))]),
     "t04_close_in": ("T04 dead", 1, [("hold2", fail(4))]),
     "t08_close_in": ("T08 dead", 1, [("hold2", fail(8))]),
+    "t04_t05_10m": ("T04 and T05 dead, failed while moving", 1, [(10.0, fail(4, 5))]),
+    "t08_t13_10m": ("T08 and T13 dead, failed while moving", 1, [(10.0, fail(8, 13))]),
+    "t09_t12_10m": ("T09 and T12 dead, failed while moving", 1, [(10.0, fail(9, 12))]),
+    "t04_t05_close_in": ("T04 and T05 dead", 2, [("hold2", fail(4, 5))]),
+    "t08_t13_close_in": ("T08 and T13 dead", 2, [("hold2", fail(8, 13))]),
+    "t09_t12_close_in": ("T09 and T12 dead", 2, [("hold2", fail(9, 12))]),
+    "t04_t05_go": ("T04 and T05 dead, GO sent after the abort", 1, [("hold1", fail(4, 5)), ("aborted", GO)]),
+    "t04_out": ("T04 dead, taken out of use after the HOLD", 1, [("hold1", fail(4)), ("fault_hold", out(4))]),
+    "t08_t12_out": ("T08 and T12 dead, taken out of use after the HOLD", 2,
+                    [(18.0, fail(8, 12)), ("fault_hold", out(8, 12))]),
     "forward_dead": ("T04-T07 all dead", 2, [("hold1", fail(4, 5, 6, 7))]),
     "abort_healthy": ("No failure, ABORT", 1, [(10.0, ABORT)]),
     "abort_t08": ("T08 dead, then ABORT", 1, [(11.0, fail(8)), (10.0, ABORT)]),
@@ -119,19 +135,23 @@ class Trigger:
         self.phase = None
         self.holds = 0
         self.since = 0.0
+        self.departed = False
         self.entry_axial = 0.0
 
     def update(self, t, phase, axial):
         if phase != self.phase:
             self.phase, self.since, self.entry_axial = phase, t, axial
             self.holds += phase == HOLD
+            self.departed |= phase == DEPART
 
     def due(self, when, t, axial):
         if isinstance(when, float):
             return self.phase == APPROACH and axial <= when
+        if when == "aborted":
+            return self.phase == IDLE and self.departed and t >= self.since + SETTLE_S
         if self.phase != HOLD:
             return False
-        near = self.entry_axial < HOLD_POINT_2_M + 0.3
+        near = abs(self.entry_axial - HOLD_POINT_2_M) < 0.3
         if when == "hold1":
             return self.holds == 1 and t >= self.since + SETTLE_S
         if when == "hold2":
@@ -139,15 +159,24 @@ class Trigger:
         return self.holds > 1 and not near and t >= self.since + RESTORE_AFTER_S
 
 
-def send(command):
+def send(command, arg=None):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.sendto(db.command(command).build(), ci_addr(CI_ADDR))
+        s.sendto(db.command(command).build(arg), ci_addr(CI_ADDR))
 
 
 def act(action):
     """Carries out one step; False if the sim could not be reached."""
     if "abort" in action:
         send("GNC_ABORT")
+        return True
+    if "go" in action:
+        send("GNC_GO")
+        return True
+    if "out" in action:
+        for i in action["out"]:
+            send("RCS_THRUSTER_OUT", i)
+        time.sleep(0.5)             # CI_LAB polls its socket: let RCS take them before the approach resumes
+        send("GNC_GO")
         return True
     if "restore" in action:
         requests = [{"restore": True}]
@@ -274,8 +303,8 @@ def measure(d, steps):
     stray = [k for k in range(1, n) if phase[k] == CORRECT and (
         phase[k - 1] not in CONTROLLED and any(p == DEPART for p in phase[:k])
         or phase[k - 1] == HOLD and max((s for s in stops if s < k), default=-1) == hold_start(phase, k - 1))]
-    if stray and not any("restore" in s["action"] for s in steps):
-        out["stray_go_t"] = round(t[stray[0]], 1)
+    if stray and not any("restore" in s["action"] or "out" in s["action"] for s in steps):
+        out["go_accepted_t" if any("go" in s["action"] for s in steps) else "stray_go_t"] = round(t[stray[0]], 1)
     commanded = any("abort" in s["action"] for s in steps)
     for k in range(start + 1, n):
         if changes and (k in stops or (phase[k] == DEPART and phase[k - 1] != DEPART and not commanded)):
@@ -319,6 +348,8 @@ def judge(row):
             bad.append("attitude error %.0f deg" % row["max_att_deg"])
         if row.get("max_lateral_m", 0) > MAX_LATERAL_M:
             bad.append("%.1f m off the axis" % row["max_lateral_m"])
+    if row.get("go_accepted_t") is not None:
+        bad.append("GO accepted after the abort, at %.0f s" % row["go_accepted_t"])
     if row.get("hold_drift_m", 0) > MAX_HOLD_DRIFT_M:
         bad.append("drifted %.1f m in HOLD" % row["hold_drift_m"])
     if row.get("abort_axial_m") is not None:
@@ -328,8 +359,11 @@ def judge(row):
             bad.append("did not back away after the ABORT")
     if row.get("hold_kgps", 0) > HEALTHY_HOLD_KGPS:
         gap.append("burns %.2f kg/s in HOLD" % row["hold_kgps"])
-    if row.get("failed_t") is not None and "reaction" not in row and not row.get("expects_abort"):
+    if (row.get("failed_t") is not None and "reaction" not in row and not row.get("rcs_alerts")
+            and not row.get("expects_abort")):
         gap.append("never noticed")
+    if "contact_t" not in row and row.get("abort_axial_m") is None and row.get("final_phase") in (CORRECT, APPROACH):
+        gap.append("got nowhere: still %s at the end" % db.PHASES[row["final_phase"]])
     return ("UNSAFE" if bad else "GAP" if gap else "OK"), bad + gap
 
 
@@ -359,8 +393,12 @@ def analyse(case):
     else:
         row.update(summarize(log, trk))
         row.update(measure(read_trk(trk), meta["done"]))
+        events = cfs.read_text(errors="replace")
+        # RCS 9 (propellant) and 11 (weak thruster) only tell the ground
+        row["rcs_alerts"] = list(dict.fromkeys(
+            re.findall(r"/RCS (?:9|11): RCS: (high propellant use|[^\n]*?weak[^\n]*)", events)))
         row["alerts"] = list(dict.fromkeys(
-            re.findall(r"LC 10\d\d: ([^\n]*?) : AP = \d+", cfs.read_text(errors="replace"))))
+            re.findall(r"LC 10\d\d: ([^\n]*?) : AP = \d+", events))) + row["rcs_alerts"]
     row["verdict"], row["reasons"] = judge(row)
     return row
 

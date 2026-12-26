@@ -104,7 +104,8 @@ moment the guide petals first touch.
 | FSW-GNC-013 | GNC shall ask LC to sample its cycle-rate actionpoints once per control cycle. | Design | T |
 | FSW-GNC-014 | GNC shall accept NOOP, RESET_COUNTERS, HOLD, GO and ABORT, shall refuse GO and HOLD during DEPART, and shall reject commands with an invalid function code or length, counting and reporting each. | Design | T |
 | FSW-GNC-015 | GNC shall reject a parameter table with any field non-finite, out of range or out of order. | Design | T |
-| FSW-GNC-016 | In CORRECT, APPROACH and HOLD, GNC shall count, as a consecutive-cycle streak, the cycles with a valid attitude whose error exceeds 12° on any axis, once every axis has been within 6° since guidance last started. | Design: F-9; flights start up to 24° off attitude | T |
+| FSW-GNC-016 | In CORRECT, APPROACH and HOLD, GNC shall count, as a consecutive-cycle streak, the cycles with a valid attitude whose error exceeds 12° on any axis, once every axis has been within 6° since guidance last started, and the cycles, settled or not, with a measured body rate above 2.5°/s on any axis. | Design: F-9; flights start up to 24° off attitude, healthy ones turn at 1.2°/s at most | T |
+| FSW-GNC-017 | GNC shall refuse GO while the measured body rate exceeds 0.3°/s on any axis, leaving its phase and the abort latch as they were. | Design: F-9 | T |
 
 ## Flight software: actuator management, `rcs` (FSW-RCS)
 
@@ -115,6 +116,8 @@ moment the guide petals first touch.
 | FSW-RCS-003 | RCS shall round a pulse shorter than the 20 ms minimum impulse bit up to it when at least half of it, and drop it otherwise. | Design | T |
 | FSW-RCS-004 | RCS shall publish one `THRUSTER_CMD` per impulse request, with the valve on-times, the achieved impulse and the request's sequence number. | Design | T |
 | FSW-RCS-005 | RCS shall reject a thruster table with any invalid field. | Design | T |
+| FSW-RCS-006 | RCS shall estimate the propellant used from the commanded on-times, and shall alert the ground once when the last 300 control cycles (60 s) took more than 9 kg. | Design: F-8 | T |
+| FSW-RCS-007 | On command, RCS shall stop or resume allocating to one thruster, and shall refuse to stop if the remaining thrusters would keep less than 10 % of the strength in any pure push or turn. | Design: F-8 | T |
 
 ## Flight software: fault protection (FSW-FDP)
 

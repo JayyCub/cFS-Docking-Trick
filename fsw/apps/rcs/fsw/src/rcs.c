@@ -13,15 +13,96 @@ static bool RCS_VerifyLength(const CFE_MSG_Message_t *MsgPtr, size_t Expected)
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* A Seq that goes backwards means the simulation restarted: a new flight,  */
+/* with full tanks and every thruster in use.                               */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static void RCS_CheckNewFlight(uint32 Seq)
+{
+    if (RCS_Data.HaveSeq && Seq < RCS_Data.LastSeq)
+    {
+        memset(RCS_Data.PropCycle_kg, 0, sizeof(RCS_Data.PropCycle_kg));
+        RCS_Data.PropIdx             = 0;
+        RCS_Data.HkTlm.PropUsed_kg   = 0.0f;
+        RCS_Data.HkTlm.PropWindow_kg = 0.0f;
+        RCS_Data.HkTlm.PropAlert     = 0;
+        if (RCS_Data.HkTlm.OutOfUseMask != 0)
+        {
+            RCS_Data.HkTlm.OutOfUseMask = 0;
+            CFE_EVS_SendEvent(RCS_THR_USE_EID, CFE_EVS_EventType_INFORMATION,
+                              "RCS: simulation restarted — every thruster back in use");
+        }
+    }
+    RCS_Data.HaveSeq = true;
+    RCS_Data.LastSeq = Seq;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* Propellant bookkeeping. FSW has no tank gauge, so this is the propellant */
+/* the commanded on-times would use at rated thrust. A dead thruster counts */
+/* too, which is the point: control that fights a failure shows up here.    */
+/* The alert has no automatic response; the ground decides.                 */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static void RCS_TrackPropellant(const RCS_ThrTbl_t *Tbl, const RCS_AllocResult_t *Res)
+{
+    RCS_HkTlm_t *Hk     = &RCS_Data.HkTlm;
+    float        OnTime = 0.0f;
+    float        Window = 0.0f;
+    uint32       i;
+
+    for (i = 0; i < RCS_MAX_THRUSTERS; i++)
+        OnTime += Res->OnTime_s[i];
+
+    RCS_Data.PropCycle_kg[RCS_Data.PropIdx] = OnTime * Tbl->Thrust_N / (Tbl->Isp_s * RCS_G0_MSS);
+    Hk->PropUsed_kg += RCS_Data.PropCycle_kg[RCS_Data.PropIdx];
+    RCS_Data.PropIdx = (RCS_Data.PropIdx + 1) % RCS_PROP_WINDOW_CYCLES;
+
+    /* Summed afresh each cycle, so rounding cannot build up */
+    for (i = 0; i < RCS_PROP_WINDOW_CYCLES; i++)
+        Window += RCS_Data.PropCycle_kg[i];
+    Hk->PropWindow_kg = Window;
+
+    if (!Hk->PropAlert && Window > Tbl->PropWindowLimit_kg)
+    {
+        Hk->PropAlert = 1;
+        CFE_EVS_SendEvent(RCS_PROP_EID, CFE_EVS_EventType_ERROR,
+                          "RCS: high propellant use — %.1f kg in the last %u cycles (limit %.1f), %.1f kg used",
+                          (double)Window, (unsigned int)RCS_PROP_WINDOW_CYCLES, (double)Tbl->PropWindowLimit_kg,
+                          (double)Hk->PropUsed_kg);
+    }
+    else if (Hk->PropAlert && Window < RCS_PROP_ALERT_CLEAR * Tbl->PropWindowLimit_kg)
+    {
+        Hk->PropAlert = 0;
+        CFE_EVS_SendEvent(RCS_PROP_EID, CFE_EVS_EventType_INFORMATION,
+                          "RCS: propellant use back to normal — %.1f kg used", (double)Hk->PropUsed_kg);
+    }
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* The table as the allocator should see it: without the thrusters in Mask  */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static void RCS_WithoutThrusters(const RCS_ThrTbl_t *Tbl, uint16 Mask, RCS_ThrTbl_t *Out)
+{
+    uint32 i;
+
+    *Out = *Tbl;
+    for (i = 0; i < RCS_MAX_THRUSTERS; i++)
+        if (Mask & (1u << i))
+            Out->Thruster[i].Enabled = 0;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /* One GNC request -> allocation + PWM -> THRUSTER_CMD                      */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void RCS_ProcessActReq(const RCS_ActReqMsg_t *Req)
 {
     SIM_IO_ThrusterCmdMsg_t *Out = &RCS_Data.ThrCmdMsg;
     RCS_ThrTbl_t            *Tbl = NULL;
+    RCS_ThrTbl_t             InUse;
     RCS_AllocResult_t        Res;
     CFE_Status_t             Status;
     uint32                   i;
+
+    RCS_CheckNewFlight(Req->Seq);
 
     /* Hold the table only for the duration of this solve so a ground table
     ** load can be activated by CFE_TBL_Manage between cycles. */
@@ -36,8 +117,10 @@ static void RCS_ProcessActReq(const RCS_ActReqMsg_t *Req)
     else
     {
         CFE_ES_PerfLogEntry(RCS_ALLOC_PERF_ID);
-        RCS_Allocate(Tbl, Req->LinImpulse_Ns, Req->AngImpulse_Nms, &Res);
+        RCS_WithoutThrusters(Tbl, RCS_Data.HkTlm.OutOfUseMask, &InUse);
+        RCS_Allocate(&InUse, Req->LinImpulse_Ns, Req->AngImpulse_Nms, &Res);
         CFE_ES_PerfLogExit(RCS_ALLOC_PERF_ID);
+        RCS_TrackPropellant(Tbl, &Res);
         CFE_TBL_ReleaseAddress(RCS_Data.ThrTblHandle);
     }
 
@@ -66,12 +149,53 @@ static void RCS_ProcessActReq(const RCS_ActReqMsg_t *Req)
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* SET_THRUSTER_USE. NULL if done, otherwise why not                        */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static const char *RCS_SetThrusterUse(uint8 Thruster, uint8 InUse)
+{
+    RCS_ThrTbl_t *Tbl = NULL;
+    RCS_ThrTbl_t  Left;
+    const char   *Why = NULL;
+    CFE_Status_t  Status;
+    uint16        Mask = RCS_Data.HkTlm.OutOfUseMask;
+
+    if (Thruster >= RCS_MAX_THRUSTERS || InUse > 1)
+        return "no such thruster or setting";
+
+    if (InUse)
+    {
+        RCS_Data.HkTlm.OutOfUseMask = (uint16)(Mask & ~(1u << Thruster));
+        return NULL;
+    }
+
+    Status = CFE_TBL_GetAddress((void **)&Tbl, RCS_Data.ThrTblHandle);
+    if (Status != CFE_SUCCESS && Status != CFE_TBL_INFO_UPDATED)
+        return "no thruster table";
+
+    Mask = (uint16)(Mask | (1u << Thruster));
+    if (Thruster >= Tbl->NumThrusters || !Tbl->Thruster[Thruster].Enabled)
+        Why = "the table does not use it";
+    else
+    {
+        RCS_WithoutThrusters(Tbl, Mask, &Left);
+        if (!RCS_KeepsControl(Tbl, &Left))
+            Why = "the rest could not control the vehicle";
+    }
+    CFE_TBL_ReleaseAddress(RCS_Data.ThrTblHandle);
+
+    if (Why == NULL)
+        RCS_Data.HkTlm.OutOfUseMask = Mask;
+    return Why;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static void RCS_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
 {
     CFE_MSG_FcnCode_t Fc = 0;
     CFE_MSG_GetFcnCode(&BufPtr->Msg, &Fc);
 
-    if (!RCS_VerifyLength(&BufPtr->Msg, sizeof(RCS_NoArgsCmd_t)))
+    if (!RCS_VerifyLength(&BufPtr->Msg, Fc == RCS_SET_THRUSTER_USE_CC ? sizeof(RCS_SetThrusterUseCmd_t)
+                                                                      : sizeof(RCS_NoArgsCmd_t)))
     {
         RCS_Data.HkTlm.CmdErrCount++;
         CFE_EVS_SendEvent(RCS_CMD_ERR_EID, CFE_EVS_EventType_ERROR, "RCS: cmd length error, fc %u",
@@ -97,6 +221,27 @@ static void RCS_ProcessGroundCmd(const CFE_SB_Buffer_t *BufPtr)
             CFE_EVS_ResetAllFilters();
             CFE_EVS_SendEvent(RCS_RESET_INF_EID, CFE_EVS_EventType_INFORMATION, "RCS: counters reset");
             break;
+
+        case RCS_SET_THRUSTER_USE_CC:
+        {
+            const RCS_SetThrusterUseCmd_t *Cmd = (const RCS_SetThrusterUseCmd_t *)BufPtr;
+            const char                    *Why = RCS_SetThrusterUse(Cmd->Thruster, Cmd->InUse);
+
+            if (Why == NULL)
+            {
+                RCS_Data.HkTlm.CmdCount++;
+                CFE_EVS_SendEvent(RCS_THR_USE_EID, CFE_EVS_EventType_INFORMATION, "RCS: T%02u %s use (out of use: 0x%04X)",
+                                  (unsigned int)Cmd->Thruster, Cmd->InUse ? "back in" : "out of",
+                                  (unsigned int)RCS_Data.HkTlm.OutOfUseMask);
+            }
+            else
+            {
+                RCS_Data.HkTlm.CmdErrCount++;
+                CFE_EVS_SendEvent(RCS_THR_USE_EID, CFE_EVS_EventType_ERROR, "RCS: T%02u not changed — %s",
+                                  (unsigned int)Cmd->Thruster, Why);
+            }
+            break;
+        }
 
         default:
             RCS_Data.HkTlm.CmdErrCount++;

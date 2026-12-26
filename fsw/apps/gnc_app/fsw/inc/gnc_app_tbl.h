@@ -228,6 +228,15 @@ typedef struct
     float  AttLossThreshold_deg;                /* deg                              */
 
     /*
+    ** Turn rates (any body axis) no controlled flight reaches. Under guidance,
+    ** a rate above AttLossRate_rads counts AttLossStreak whether or not the
+    ** attitude has settled. GO is refused above GoMaxRate_rads: guidance must
+    ** not start on a vehicle that is tumbling (stop the turn in MANUAL first).
+    */
+    float  AttLossRate_rads;                    /* rad/s, above MaxAttRate          */
+    float  GoMaxRate_rads;                      /* rad/s                            */
+
+    /*
     ** Abort = collision-avoidance manoeuvre (DEPART phase): retreat along the
     ** docking axis (away from the port) for at least CamDeltaV_ms, then keep
     ** burning — up to CamMaxDeltaV_ms — until the predicted free-drift (CW)

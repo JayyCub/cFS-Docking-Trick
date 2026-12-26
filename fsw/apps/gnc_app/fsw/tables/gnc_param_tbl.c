@@ -157,6 +157,11 @@ GNC_ParamTbl_t GNC_ParamTbl =
     /* Twice what healthy flights reach once settled (5.8 deg; VV_REPORT F-9);
        flights that coped with a failed thruster stayed under 7 deg. */
     .AttLossThreshold_deg = 12.0f,
+    /* 2.5 deg/s: 30 healthy flights peaked at 1.2 deg/s, tumbling ones at 4.7 or more.
+       0.3 deg/s: healthy flights got their GO at 0.11 deg/s or less, and coast at
+       0.09 deg/s or less after an abort (0.23 with T08 dead, still controllable). */
+    .AttLossRate_rads     = 0.0436f,
+    .GoMaxRate_rads       = 0.0052f,
 
     /* Collision-avoidance manoeuvre. 0.1 m/s posigrade from +V-bar rises ~180 m
        and drifts behind the station: passively safe for an orbit. */

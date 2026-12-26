@@ -192,11 +192,13 @@ http://localhost:8080 is the one page to fly from. The links at the top of every
 2. Move a thruster's slider (sent when you let go), or press **Kill** for 0 %. T04–T07 push Dragon forward; T08–T15 brake it and turn it. T00–T03 are not used and cannot be set.
 3. **Restore all** returns every thruster to 100 %. After an automatic HOLD, press GO to continue.
 
+**Stop using** is the other half: a command to flight software to do without that thruster, which it cannot work out for itself. It spreads the work over the others and stops wasting propellant. It needs no unlocking, because it fails nothing, and **Use again** undoes it. Flight software refuses it if the other thrusters could not push and turn Dragon every way (12 pairs, such as T04 with T05); then the answer is ABORT. A restarted simulation starts with every thruster in use. From a terminal: `gnc_cmd.py thruster-out 8`, `thruster-in 8`.
+
 Each row shows what the simulation reports, not what was asked for. Locking or closing the panel, or leaving the page, changes nothing in flight: degraded thrusters stay listed beside the button until they are restored or a new flight starts. A thruster turned off by a scenario reads "failed by scenario", and **Restore all** does not bring it back. Never use the panel while a Monte Carlo is running.
 
 Flight software judges only thrust along the docking axis, and acts on it only in APPROACH: three judged cycles in a row with less than half the expected change in speed cause a HOLD. A thruster that is only weak may never be noticed.
 
-**Many failures, unattended.** `tools/thruster_failures.py` flies a list of thruster failures one after another (about a minute each, 34 flights by default) and judges each one from the truth recording: UNSAFE, GAP (safe, but not noticed or wasting propellant), OK, or ERROR (the flight did not test the failure). `--list` shows them, names pick some of them, and `--runs 1` flies each once. The table goes to `run_logs/thruster_failures_<stamp>/report.md`, next to every flight's recording. `--report DIR` judges a finished set again without flying. To add a failure, add an entry to `CASES` in the script. Nothing else may be flying at the same time.
+**Many failures, unattended.** `tools/thruster_failures.py` flies a list of thruster failures one after another (about a minute each, 47 flights by default) and judges each one from the truth recording: UNSAFE, GAP (safe, but not noticed or wasting propellant), OK, or ERROR (the flight did not test the failure). `--list` shows them, names pick some of them, and `--runs 1` flies each once. The table goes to `run_logs/thruster_failures_<stamp>/report.md`, next to every flight's recording. `--report DIR` judges a finished set again without flying. To add a failure, add an entry to `CASES` in the script. Nothing else may be flying at the same time.
 
 **Keys and the 3D view.** The console's shortcuts (`G` GO, `H` HOLD, `A` ABORT, …) work wherever the focus is, including after a click on the 3D view. The same letters fly the vehicle, so in the box the hand controllers have to be taken first:
 
@@ -292,6 +294,7 @@ python3 ground/gnc_cmd.py <command>
 | `rearm` | Re-arm fault protection (SC RTS 4) after an automatic ABORT or HOLD. See [Fault Protection](#fault-protection). |
 | `trace-on` / `trace-off` | Show / hide the per-cycle `GNC #` line in the cFS console (EVS DEBUG events for GNC_APP). |
 | `nav-reset` | Drop NAV's translation filter; it re-initialises from the next LIDAR fix (or relative GPS). NAV also does this by itself after 2 s of LIDAR fixes it disagrees with. |
+| `thruster-out N` / `thruster-in N` | Stop using thruster N (4 to 15), or use it again. Refused if the rest could not control Dragon. |
 | `tlm-enable` | Tell TO_LAB where to send telemetry (the console does this at start). |
 
 The console verifies each command it sends: it watches for the matching event or counter change and marks the command accepted, rejected or unverified.
@@ -325,7 +328,10 @@ GO is valid in HOLD, in MANUAL, or when the ABORT latch is set (startup or after
 ```
 GNC_APP: GO rejected — guidance already active (phase=2)
 GNC_APP: GO rejected — abort manoeuvre in progress
+GNC_APP: GO rejected — turning at 1.52 deg/s; stop the turn in MANUAL first
 ```
+
+The last one means Dragon is turning faster than 0.3°/s on some axis, usually after an ABORT with failed thrusters. Take the hand controllers, let go of the sticks (MANUAL then holds a zero turn rate), and send GO once the rate is down. If the rate does not come down, Dragon has lost too many thrusters to be flown.
 
 ---
 
@@ -369,7 +375,9 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `LC 1004: Approach overspeed: HOLD …` | LC 1004 | Closing faster than the approach envelope for 5 cycles; RTS 3 (GNC HOLD). |
 | `LC 1005: Out of corridor: ABORT …` | LC 1005 | Outside the approach cone for 5 cycles while inside 20 m; RTS 2 (GNC ABORT → retreat). |
 | `LC 1006: Table checksum miscompare …` | LC 1006 | AP 6, the CS chain below. Monitor only: nothing is commanded. |
-| `LC 1007: Attitude control lost: ABORT …` | LC 1007 | Attitude error above 12° for 5 cycles after settling; RTS 2 (GNC ABORT → retreat). Usually failed thrusters. Do not send GO until you know why: GNC accepts it even while turning. |
+| `LC 1007: Attitude control lost: ABORT …` | LC 1007 | Attitude error above 12° for 5 cycles after settling, or turning faster than 2.5°/s; RTS 2 (GNC ABORT → retreat). Usually failed thrusters. GNC refuses GO while Dragon is turning faster than 0.3°/s; find out why before you send it. |
+| `RCS: high propellant use — X kg in the last 300 cycles …` | RCS 9 | More than 9 kg commanded in 60 s; healthy flights stay under 6.4 kg. An alert only: nothing is commanded. Usually the thrusters are fighting a failed one. A second event 9 says when use is back to normal. If you know which one failed, take it out of use. |
+| `RCS: T08 out of use (out of use: 0x0100)` | RCS 10 | `thruster-out` accepted. `RCS: T05 not changed — the rest could not control the vehicle` is a refusal. |
 | `LC 60: AP failed while passive` | LC 60 | The fault is still present but the response already ran. Run `rearm` once recovered. For AP = 6 this is the table-checksum alert, which is always passive. |
 | `CS 29: Checksum Failure: Table T, Expected …, Calculated …` | CS 29 | Table T changed in memory without a table load (corruption). LC AP6 reports it. If you loaded T on purpose, send CS "Recompute Table" for it: CS keeps the old reference until then. |
 | `HS …: App Monitor Failure: APP:(NAME): Action: Event Only` | HS | A flight app stopped running (hung), not just a paused sim. |
@@ -389,7 +397,8 @@ cFS watches for these faults on its own (LC decides, SC responds). The response 
 | LIDAR disagreeing on approach | During APPROACH, 5 LIDAR fixes in a row rejected by NAV's innovation gate | **HOLD** |
 | Approach overspeed | During APPROACH or HOLD, closing faster than the approach envelope (0.36 m/s beyond 20 m, tapering to 0.15 m/s inside 10 m) for 5 cycles | **HOLD** |
 | Out of the approach corridor | Inside 20 m, outside the 15° approach cone for 5 cycles | **ABORT** |
-| Attitude control lost | During CORRECT, APPROACH or HOLD, an attitude error above 12° for 5 cycles, once Dragon has been within 6° since GO | **ABORT** |
+| Attitude control lost | During CORRECT, APPROACH or HOLD, an attitude error above 12° for 5 cycles, once Dragon has been within 6° since GO; or, at any time in those phases, a turn rate above 2.5°/s for 5 cycles | **ABORT** |
+| High propellant use | More than 9 kg commanded in the last 60 s | none: an alert for the ground (RCS event 9, red tile on the console) |
 | Table corrupted | CS finds a checksummed table that no longer matches its reference | none: an alert for the ground (AP 6 is monitor-only) |
 
 Every ABORT, automatic or yours, is now an active **collision-avoidance manoeuvre** (DEPART on the console): the vehicle backs away along the docking axis and only then coasts. Watch the FDIR panel's *Free drift: closest approach*. It's GNC's prediction of how close the port would come if every thruster stopped now, and the retreat continues until it reads 10 m or more.

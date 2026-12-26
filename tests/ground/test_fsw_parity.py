@@ -358,10 +358,16 @@ class Limits(unittest.TestCase):
         self.assertEqual(c_numbers(t["ProfileMaxClose_ms"])[:n], L["envelope_max_close_ms"])
         for field, key in (("ProfileGuideFrac", "envelope_guide_frac"), ("ConeHalfAngle_deg", "cone_half_angle_deg"),
                            ("MinAllowedLateral_m", "cone_min_lateral_m"), ("CorridorCheckRange_m", "corridor_check_range_m"),
-                           ("AttRevertThreshold_deg", "att_revert_deg"), ("AttLossThreshold_deg", "att_loss_deg"), ("PassiveSafeRange_m", "passive_safe_range_m"),
+                           ("AttRevertThreshold_deg", "att_revert_deg"), ("AttLossThreshold_deg", "att_loss_deg"),
+                           ("AttLossRate_rads", "att_loss_rate_rads"), ("GoMaxRate_rads", "go_max_rate_rads"), ("PassiveSafeRange_m", "passive_safe_range_m"),
                            ("LatEntryThreshold_m", "lat_entry_m")):
             with self.subTest(field):
                 self.assertEqual(c_number(t[field]), L[key])
+
+    def test_rcs_table(self):
+        t = table_values(APPS / "rcs" / "fsw" / "tables" / "rcs_thr_tbl.c")
+        self.assertEqual(c_number(t["PropWindowLimit_kg"]), db.LIMITS["prop_window_limit_kg"])
+        self.assertEqual(defines(RCS_INC / "rcs_tbl.h")["RCS_PROP_WINDOW_CYCLES"], db.LIMITS["prop_window_cycles"])
 
     def test_nav_table(self):
         t = table_values(APPS / "nav" / "fsw" / "tables" / "nav_cfg_tbl.c")

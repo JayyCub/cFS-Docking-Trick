@@ -26,11 +26,26 @@ typedef struct
 /* Ground command codes */
 #define RCS_NOOP_CC           0
 #define RCS_RESET_COUNTERS_CC 1
+#define RCS_SET_THRUSTER_USE_CC 2 /* stop (or resume) allocating to one thruster */
 
 typedef struct
 {
     CFE_MSG_CommandHeader_t CmdHeader;
 } RCS_NoArgsCmd_t;
+
+/*
+** SET_THRUSTER_USE — the ground's answer to a failed thruster. It works on top
+** of the table's Enabled flags: it can leave out a thruster the table enables,
+** never add one it disables. Refused if the rest could no longer push and turn
+** the vehicle every way. Cleared when the simulation restarts.
+*/
+typedef struct
+{
+    CFE_MSG_CommandHeader_t CmdHeader;
+    uint8                   Thruster; /* table index                  */
+    uint8                   InUse;    /* 0 = out of use, 1 = in use    */
+    uint16                  Spare;
+} RCS_SetThrusterUseCmd_t;
 
 typedef struct
 {
@@ -45,6 +60,11 @@ typedef struct
                                                 /* N·s / N·m·s units — trend it, don't compare it)  */
     float                     LastMaxOnTime_s;
     uint16                    LastFiredMask;    /* bit i = thruster i commanded open last cycle     */
+    uint16                    PropAlert;        /* 1 = PropWindow_kg went over the table's limit    */
+    float                     PropUsed_kg;      /* propellant estimate since the link (re)started,  */
+                                                /* from the commanded on-times                      */
+    float                     PropWindow_kg;    /* the same over the last RCS_PROP_WINDOW_CYCLES    */
+    uint16                    OutOfUseMask;     /* bit i = thruster i taken out of use by command   */
     uint16                    Spare;
 } RCS_HkTlm_t;
 
@@ -52,6 +72,7 @@ typedef struct
 ** ground (ground/mission_db.py) decodes RCS_HK with a fixed struct format. */
 CompileTimeAssert(sizeof(RCS_ActReqMsg_t) == 48, RCS_ActReqLayoutChanged);
 CompileTimeAssert(sizeof(RCS_NoArgsCmd_t) == 8, RCS_NoArgsCmdLayoutChanged);
-CompileTimeAssert(sizeof(RCS_HkTlm_t) == 52, RCS_HkLayoutChanged);
+CompileTimeAssert(sizeof(RCS_SetThrusterUseCmd_t) == 12, RCS_SetThrusterUseCmdLayoutChanged);
+CompileTimeAssert(sizeof(RCS_HkTlm_t) == 64, RCS_HkLayoutChanged);
 
 #endif /* RCS_MSG_H */

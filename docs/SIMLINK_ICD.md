@@ -157,7 +157,7 @@ integrate 0.2 s of dynamics (40 steps), repeat
 | 0x0898 | SIM_IO_THRUSTER_CMD | RCS → SIM_IO (valve on-times) and → GNC (achieved impulse, for the actuator-health check) |
 | 0x1899 | RCS_CMD | ground → RCS (NOOP=0, RESET_COUNTERS=1) |
 | 0x18A2 | RCS_SEND_HK | SCH_LAB (1 Hz) → RCS (also where the RCS table is managed) |
-| 0x0899 | RCS_HK_TLM | RCS → TO_LAB (requests, saturations, minimum-impulse drops/rounds, residual, fired mask) |
+| 0x0899 | RCS_HK_TLM | RCS → TO_LAB (requests, saturations, minimum-impulse drops/rounds, residual, fired mask, propellant estimate, thrusters out of use) |
 
 NAV status bits (in `NAV_SOLUTION` and `NAV_HK`) gained `LVLH_VALID` (0x400: an ISS broadcast is held and fresh enough) and `GPS_USED` (0x800: a relative-GPS fix was accepted) in v6.
 

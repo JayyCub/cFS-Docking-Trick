@@ -298,12 +298,13 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 #thr-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 6px 18px; margin-top: 6px; }
 #thr-groups fieldset { border: 0; min-width: 0; }
 #thr-groups legend { font-size: 11px; font-weight: 600; color: var(--ink-3); padding: 4px 0; }
-.thr-row { display: grid; grid-template-columns: 30px minmax(60px, 1fr) 118px auto; align-items: center; gap: 8px; min-height: 32px; }
+.thr-row { display: grid; grid-template-columns: 30px minmax(60px, 1fr) 118px auto auto; align-items: center; gap: 8px; min-height: 32px; }
 .thr-row b { font-variant-numeric: tabular-nums; }
 .thr-row input { width: 100%; accent-color: var(--accent); }
 .thr-state { font-size: 12px; color: var(--ink-2); }
 .thr-row[data-state="weak"] .thr-state { color: var(--orange); }
 .thr-row[data-state="dead"] .thr-state, .thr-row[data-state="scenario"] .thr-state { color: var(--red); font-weight: 600; }
+.thr-row[data-use="out"] b { text-decoration: line-through; }
 .thr-row[data-state="off"] { color: var(--ink-3); }
 
 /* ── Charts ── */

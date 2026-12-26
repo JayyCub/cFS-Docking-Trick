@@ -409,6 +409,79 @@ void Test_ActReq_WrongLengthRejected(void)
     UtAssert_STUB_COUNT(CFE_TBL_GetAddress, 0);
 }
 
+/* ========================================================== propellant */
+
+/* Queue Cycles requests for Pz N s, Seq counting up from First, then an HK request */
+static void QueueBurn(uint32 First, uint32 Cycles, float Pz)
+{
+    const float Lin[3] = {0.0f, 0.0f, Pz};
+    uint32      i;
+
+    for (i = 0; i < Cycles; i++)
+        RCS_UT_QueueActReq(First + i, 0, Lin, Zero3);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+}
+
+static const RCS_HkTlm_t *NthHk(uint32 N)
+{
+    return &RCS_UT_NthPub(RCS_UT_PUB_HK, N)->Hk;
+}
+
+/* The estimate is on-time x rated thrust / (Isp g0), summed over the thrusters */
+/* Verifies: FSW-RCS-006 */
+void Test_Prop_EstimateFollowsOnTimes(void)
+{
+    const float Lin[3] = {0.0f, 0.0f, 100.0f};
+    double      On     = 0.0;
+    uint32      i;
+
+    RCS_UT_QueueActReq(1, 0, Lin, Zero3);
+    RCS_UT_QueueActReq(2, 0, Zero3, Zero3);
+    RCS_Main();
+    for (i = 0; i < SIMLINK_NUM_THRUSTERS; i++)
+        On += RCS_UT_NthPub(RCS_UT_PUB_THRUSTER_CMD, 0)->Cmd.Cmd.OnTime_s[i];
+    UtAssert_True(On > 0.0, "the first request fires");
+    UtAssert_DoubleCmpAbs(RCS_Data.HkTlm.PropUsed_kg, On * 400.0 / (300.0 * 9.80665), 1.0e-6, "kg used");
+    UtAssert_DoubleCmpAbs(RCS_Data.HkTlm.PropWindow_kg, RCS_Data.HkTlm.PropUsed_kg, 1.0e-6, "kg in the window");
+}
+
+/* Sustained use over the limit raises one ERROR event; it clears once, below 80 %, when the use stops.
+ * The total keeps counting, and a restarted simulation (Seq goes back) starts from zero. */
+/* Verifies: FSW-RCS-006 */
+void Test_Prop_AlertRaisedOnceAndCleared(void)
+{
+    QueueBurn(1, 100, 1.0e5f); /* flat out */
+    QueueBurn(101, 200, 0.0f); /* the burn is still inside the window */
+    QueueBurn(301, 100, 0.0f);
+    QueueBurn(1, 1, 0.0f);
+    RCS_Main();
+
+    UtAssert_UINT32_EQ(NthHk(0)->PropAlert, 1);
+    UtAssert_True(NthHk(0)->PropWindow_kg > RCS_UT_FlightTbl.PropWindowLimit_kg, "%.2f kg in the window",
+                  (double)NthHk(0)->PropWindow_kg);
+    UtAssert_UINT32_EQ(NthHk(1)->PropAlert, 1);
+    UtAssert_UINT32_EQ(NthHk(2)->PropAlert, 0);
+    UtAssert_DoubleCmpAbs(NthHk(2)->PropWindow_kg, 0.0, 1.0e-6, "window empty");
+    UtAssert_DoubleCmpAbs(NthHk(2)->PropUsed_kg, NthHk(0)->PropUsed_kg, 1.0e-6, "total kept");
+    UtAssert_True(NthHk(3)->PropUsed_kg == 0.0f, "new flight: full tanks");
+
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_PROP_EID), 2);
+    UtAssert_UINT32_EQ(RCS_UT_FindEvent(RCS_PROP_EID)->EventType, CFE_EVS_EventType_ERROR);
+}
+
+/* A steady use near the healthy peak (0.106 kg/s, 6.4 kg in the window) does not alert */
+/* Verifies: FSW-RCS-006 */
+void Test_Prop_HealthyUseDoesNotAlert(void)
+{
+    QueueBurn(1, 600, 52.0f);
+    RCS_Main();
+
+    UtAssert_True(NthHk(0)->PropWindow_kg > 5.5f && NthHk(0)->PropWindow_kg < 8.0f, "window %.2f kg",
+                  (double)NthHk(0)->PropWindow_kg);
+    UtAssert_UINT32_EQ(NthHk(0)->PropAlert, 0);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_PROP_EID), 0);
+}
+
 /* ============================================================ commands */
 
 /* README Commands: NOOP counts, reports the app version in an event */
@@ -460,7 +533,7 @@ void Test_Cmd_InvalidFunctionCodeRejected(void)
 {
     const RCS_UT_Event_t *E;
 
-    RCS_UT_QueueCmd(2, NoArgsCmdSize());
+    RCS_UT_QueueCmd(3, NoArgsCmdSize());
     RCS_Main();
 
     UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 1);
@@ -469,9 +542,101 @@ void Test_Cmd_InvalidFunctionCodeRejected(void)
     UtAssert_True(E != NULL, "error event sent");
     if (E != NULL)
     {
-        UtAssert_StrCmp(E->Text, "RCS: invalid command code 2", "event names the code");
+        UtAssert_StrCmp(E->Text, "RCS: invalid command code 3", "event names the code");
         UtAssert_UINT32_EQ(E->EventType, CFE_EVS_EventType_ERROR);
     }
+}
+
+/* README Commands: a thruster out of use is not fired, the request is still met; back in use it fires again */
+/* Verifies: FSW-RCS-007 */
+void Test_Cmd_ThrusterUseChangesAllocation(void)
+{
+    const float                    Lin[3] = {0.0f, 0.0f, 100.0f};
+    const SIM_IO_ThrusterCmdMsg_t *C;
+    double                         F[3], Tq[3];
+
+    RCS_UT_QueueThrusterUse(5, 0);
+    RCS_UT_QueueActReq(1, 0, Lin, Zero3);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_UT_QueueThrusterUse(5, 1);
+    RCS_UT_QueueActReq(2, 0, Lin, Zero3);
+    RCS_Main();
+
+    C = &RCS_UT_NthPub(RCS_UT_PUB_THRUSTER_CMD, 0)->Cmd;
+    UtAssert_True(C->Cmd.OnTime_s[5] == 0.0f, "T05 out of use");
+    RCS_UT_Achieved(&RCS_UT_FlightTbl, C->Cmd.OnTime_s, F, Tq);
+    UtAssert_DoubleCmpAbs(F[2], 100.0, 5.0, "push still delivered");
+    UtAssert_UINT32_EQ(NthHk(0)->OutOfUseMask, 1u << 5);
+    UtAssert_True(RCS_UT_NthPub(RCS_UT_PUB_THRUSTER_CMD, 1)->Cmd.Cmd.OnTime_s[5] > 0.0f, "T05 fires again");
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 0);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdCount, 2);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_USE_EID), 2);
+    UtAssert_UINT32_EQ(RCS_UT_Tbl.Thruster[5].Enabled, 1); /* the table itself is untouched (CS checks it) */
+}
+
+/* README Commands: every single thruster and every pair: refused exactly when the rest cannot control the vehicle.
+ * The 12 pairs come from an independent linear-programming solve of the same geometry. */
+/* Verifies: FSW-RCS-007 */
+void Test_Cmd_ThrusterUseRefusedWithoutControl(void)
+{
+    static const uint8 Bad[12][2] = {{4, 5},   {4, 7},   {5, 6},  {6, 7},  {8, 13}, {9, 12},
+                                     {10, 15}, {11, 14}, {4, 13}, {5, 12}, {6, 15}, {7, 14}};
+    uint8              a, b;
+    uint32             i;
+
+    for (a = 4; a < 16; a++)
+    {
+        for (b = (uint8)(a + 1); b < 16; b++)
+        {
+            bool Refused = false;
+            for (i = 0; i < 12; i++)
+                Refused |= (Bad[i][0] == a && Bad[i][1] == b);
+
+            RCS_UT_Setup();
+            RCS_UT_QueueThrusterUse(a, 0);
+            RCS_UT_QueueThrusterUse(b, 0);
+            RCS_Main();
+            UtAssert_True(RCS_Data.HkTlm.CmdErrCount == (Refused ? 1u : 0u) &&
+                              RCS_Data.HkTlm.OutOfUseMask == (Refused ? 1u << a : (1u << a | 1u << b)),
+                          "T%02u then T%02u out of use: %s", a, b, Refused ? "second one refused" : "accepted");
+        }
+    }
+}
+
+/* README Commands: bad arguments, a thruster the table disables, and no table are refused */
+/* Verifies: FSW-RCS-007 */
+void Test_Cmd_ThrusterUseBadRequests(void)
+{
+    RCS_UT_QueueThrusterUse(16, 0);
+    RCS_UT_QueueThrusterUse(4, 2);
+    RCS_UT_QueueThrusterUse(0, 0); /* T00: disabled in the table */
+    RCS_UT_QueueCmd(RCS_SET_THRUSTER_USE_CC, NoArgsCmdSize());
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 4);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 0);
+    UtAssert_UINT32_EQ(RCS_UT_FindEvent(RCS_THR_USE_EID)->EventType, CFE_EVS_EventType_ERROR);
+
+    RCS_UT_Setup();
+    UT_SetDefaultReturnValue(UT_KEY(CFE_TBL_GetAddress), CFE_TBL_ERR_UNREGISTERED);
+    RCS_UT_QueueThrusterUse(4, 0);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 1);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 0);
+}
+
+/* A restarted simulation is a new flight: every thruster is back in use */
+/* Verifies: FSW-RCS-007 */
+void Test_Cmd_ThrusterUseClearedByNewFlight(void)
+{
+    RCS_UT_QueueActReq(50, 0, Zero3, Zero3);
+    RCS_UT_QueueThrusterUse(8, 0);
+    RCS_UT_QueueActReq(51, 0, Zero3, Zero3);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_UT_QueueActReq(1, 0, Zero3, Zero3);
+    RCS_Main();
+    UtAssert_UINT32_EQ(NthHk(0)->OutOfUseMask, 1u << 8);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 0);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_USE_EID), 2);
 }
 
 /* README Commands: a command of the wrong length is an error whatever its code, and does nothing */
@@ -559,10 +724,17 @@ void UtTest_Setup(void)
     T(ActReq_TableUpdatedStatusIsNotAnError);
     T(ActReq_DisabledThrusterInTableNotCommanded);
     T(ActReq_WrongLengthRejected);
+    T(Prop_EstimateFollowsOnTimes);
+    T(Prop_AlertRaisedOnceAndCleared);
+    T(Prop_HealthyUseDoesNotAlert);
     T(Cmd_NoopReportsVersion);
     T(Cmd_ResetCountersClearsCountersAndFilters);
     T(Cmd_InvalidFunctionCodeRejected);
     T(Cmd_WrongLengthRejected);
+    T(Cmd_ThrusterUseChangesAllocation);
+    T(Cmd_ThrusterUseRefusedWithoutControl);
+    T(Cmd_ThrusterUseBadRequests);
+    T(Cmd_ThrusterUseClearedByNewFlight);
     T(Main_UnknownMessageIgnored);
     T(Hk_ManagesTableAndPublishesCounters);
     T(Hk_EveryRequestPublishes);
