@@ -535,8 +535,8 @@ and 229 kg in those two flights.
 
 ### F-9 Loss of attitude control is not detected
 
-**Status:** detection and GO while turning fixed on 24 December 2026; the abort
-from about 10 m needs a real-time flight, medium.
+**Status:** closed. Detection and GO while turning fixed on 24 December 2026; the
+abort from about 10 m flown in real time on the 26th.
 
 `tools/thruster_failures.py` flew 36 valid flights with failed thrusters on
 24 December 2026. In 16 of them Dragon lost attitude control and turned through
@@ -593,10 +593,12 @@ ISS, and they ended 62 to 195 m clear:
 | 10 m, T08+T13 or T09+T12 | 52°, 48° | less than 2 m |
 | 10 m, T04+T05 | 179° | to 9.2 m from the hull |
 
-**Still open.** In the last flight the under-delivery HOLD came at 392 s and the
-error passed 12° by 398 s, but the ABORT began only at 416 s. That is about one
-SC wake-up at this speed, so the delay is probably the test's, not the flight
-software's. It has to be flown in real time to know.
+In the last flight the error passed 12° by 398 s, but the ABORT began only at 416 s,
+about one SC wake-up at that speed. **Flown again in real time** (26 December 2026)
+the delay is gone: HOLD 2.8 s after the failure, ABORT before the error passed 18.5°,
+never closer than 11.0 m to the hull, 83 m clear at the end, 16.5 kg of propellant.
+`thruster_failures.py` still says UNSAFE, for the attitude error alone. Failure
+flights at 25 times real time therefore overstate how late an ABORT starts.
 
 ### F-10 Weak and single failed thrusters go unnoticed
 
