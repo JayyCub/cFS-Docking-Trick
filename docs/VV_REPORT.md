@@ -141,7 +141,10 @@ reliability. A campaign of 200 cases, all docked, raises the bound to 98.5 %. Se
 `tools/nav_accuracy.py` pairs every navigation solution in a run's flight
 recorder with the world model's truth at the same simulation time. It counts
 the cycles where NAV declares relative navigation and attitude valid, up to
-first contact. Over seeds 1–20, about 2,600 solutions per case:
+first contact. **Since the ports and the LIDAR are built with small errors, this
+requirement is not met: see [F-13](#f-13-build-errors-that-navigation-cannot-see).**
+What follows is for perfectly built hardware (24 December 2026, before that change),
+over seeds 1–20, about 2,600 solutions per case:
 
 | Range from the ISS port | Worst position error, x / y / z |
 |---|---|
@@ -703,6 +706,67 @@ The last case in the table is a double failure. The search rests while Dragon tu
 2 deg/s and during contact, so a thruster that jams open then is not shut off until
 Dragon is steady again.
 
+### F-13 Build errors that navigation cannot see
+
+**Requirement:** FSW-NAV-009. **Status:** open, needs a decision. Docking is not
+affected.
+
+Since 24 December 2026 every Monte Carlo case builds the two ports, the station's
+reflectors and the LIDAR slightly off the drawing. Flight software keeps the
+drawing's values. `tools/nav_accuracy.py`, run on those flights only on the 26th,
+then fails:
+
+| Run, seeds 1-20 | Worst attitude error (limit 0.1°) | Worst position error, of its limit | Within 2 m | Cases that fail |
+|---|---|---|---|---|
+| Before the build errors | 0.075° | 0.64 | 0.4 cm | 0 |
+| With them, `mc_20261226_113244` | 0.287° | 1.19 | 1.1 cm | 19 |
+| Long approach, `mc_20261226_124635` | 0.329° | 1.66 | 1.2 cm | 20 |
+
+**Cause.** NAV works out where the port is from marks it takes to be where the
+drawing puts them, and no sensor can tell it otherwise. Predicted from each case's
+build errors alone, the average attitude error over the last 150 s before contact
+matches the recorded one within 0.017° rms (correlation 0.94 over the 20 cases). The
+long approach was not analysed separately.
+
+**The correction limit.** NAV takes the misalignment for an error of the station's
+broadcast attitude and corrects it by at most 0.15° (FSW-NAV-012), a limit set
+before the build errors existed. 13 of the 20 cases reach it and report `ISS attitude
+correction at its limit`, a warning meant for a real fault.
+
+**Effect.** Small: all 60 flights dock, at most 2.1 cm and 0.96° off at contact
+against 10 cm and 4° (MSN-006 to MSN-008).
+
+**To decide.** Whether the requirement should allow for build errors, for example by
+judging NAV against the hardware as drawn and leaving the rest to the contact
+conditions, and whether to raise the correction limit so that the warning keeps its
+meaning. The second changes flight software and needs the Monte Carlo again.
+
+### F-14 Two thrusters dying just before contact
+
+**Status:** open, low.
+
+`RPOD_FAILURES=1` on seeds 1-40, with the isolation valves (26 December 2026,
+`mc_20261226_120930`): 39 of 39 flights stayed safe, at least 91 % at 95 %
+confidence; in seed 30 the failure came after contact. 27 docked, 6 held and 6
+backed off. The three with a thruster stuck open docked on about 20 kg. The same
+seeds the day before, without the valves, gave 36 of 39: two of those three hovered,
+burning 402 and 599 kg, and seed 35 touched turning too fast. (Seeds 32-40 of
+that run were flown while the computer slept and woke.)
+
+Seed 35 loses T05 and T15 at 497 s, 10 to 25 s before contact. The valves do not
+bear on it, so it was flown six more times:
+
+| At contact | Limit | 25 December | Seven flights, 26 December |
+|---|---|---|---|
+| Pitch/yaw rate | 0.20 deg/s | **0.256** | 0.023 to 0.160 |
+| Roll rate | 0.20 deg/s | 0.109 | 0.001 to 0.150 |
+| Lateral offset | 10 cm | 0.2 cm | 3.7 to 8.7 cm |
+| Pitch/yaw misalignment | 4° | 0.9° | 1.1 to 2.1° |
+
+It usually stays within the limits, with little margin. RCS names both thrusters
+before contact in all seven, but nothing acts on that: a retreat when two
+thrusters are found dead close in is possible and not built.
+
 ## 8. Credibility assessment
 
 NASA-STD-7009A assesses a model and simulation on eight credibility factors.
@@ -716,7 +780,7 @@ use in §1.
 | Validation | 1 | Contact conditions judged against the real interface standard (IDSS). No comparison with flight data ([F-4](#f-4-no-validation-against-flight-data)) | Published Dragon approach profiles or ISS docking telemetry |
 | Input pedigree | 2 | IDSS IDD Rev F for the interface; NASA JEOD models for the environment; vehicle mass properties, thruster layout and sensor performance from public sources, documented in the tables | Manufacturer data |
 | Results uncertainty | 2 | Monte Carlo over start state, mass properties, orbit, sensors and thrusters, with each result's spread reported | More cases ([F-3](#f-3-statistical-power-of-the-monte-carlo)); sensitivity analysis per dispersion |
-| Results robustness | 2 | Fault responses exercised by the smoke test (link loss, thruster failure, IMU loss, LIDAR jump, overspeed, off-axis); margins reported for every contact condition | Off-nominal Monte Carlo (failed thrusters, sensor outages during approach) |
+| Results robustness | 2 | Fault responses exercised by the smoke test (link loss, thruster failure, IMU loss, LIDAR jump, overspeed, off-axis); margins reported for every contact condition; 40 dispersed flights with a random hardware failure each ([F-14](#f-14-two-thrusters-dying-just-before-contact)) | More of them, with a failure mix taken from real hardware |
 | Use history | 1 | Used across this project's own development since September 2026 | Use by others |
 | M&S management | 3 | Version control, CI on every change, a statistical regression gate, the baseline committed with each change, a changelog, requirements traced automatically | Formal configuration control board |
 | People qualifications | 1 | Developed by one engineer with an AI assistant; no independent review | Independent review by RPOD practitioners |
