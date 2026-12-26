@@ -1,6 +1,6 @@
 # Plan: long approach
 
-Status: the first version is built on the branch `gnc/long-approach`; [ARCHITECTURE.md](../ARCHITECTURE.md) describes it. Differences: event 34 reports the hold point, and the Memory Dwell table, already full at 16 entries, does not. The second version is not started. Written 24 December 2026 against `b18bc72` plus the uncommitted GO-interlock and propellant-alert work then on `gnc/go-interlock`. Line numbers will drift; symbols are given so they can be found again. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
+Status: the first version is built and flown (20 of 20 dock, [VV_REPORT.md §4](../VV_REPORT.md#4-mission-results-against-the-idss-contact-conditions)); [ARCHITECTURE.md](../ARCHITECTURE.md) describes it. Differences: event 34 reports the hold point, and the Memory Dwell table, already full at 16 entries, does not. The second version is not started. Written 24 December 2026 against `b18bc72` plus the uncommitted GO-interlock and propellant-alert work then on `gnc/go-interlock`. Line numbers will drift; symbols are given so they can be found again. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
 
 How sure each statement is: **[read]** seen in the code, **[recorded]** taken from an existing flight recording, **[calculated]** by hand, **[inferred]** reasoning not yet tested. Nothing was built or flown for this plan.
 

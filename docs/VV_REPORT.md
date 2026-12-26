@@ -119,6 +119,12 @@ quarter of its limit, and the misalignment angles are under a fifth of theirs.
 The rates have the least margin: the worst pitch/yaw rate is just over two fifths of
 its limit.
 
+**Long approach** (MSN-012). Twenty cases from about 235 m out, seeds 1-20, flown on
+26 December 2026: all dock and all meet the conditions above, at 0.079-0.081 m/s, at
+most 1.7 cm and 0.84° off. They use 52 kg of propellant on average and 56 kg at worst,
+against a limit of 75 kg, and touch 19 to 22 minutes after the start. The run is the
+baseline for this scenario, `tests/mc_baseline/long_approach_seeds_1_20.jsonl`.
+
 **What 20 cases can show.** All 20 cases docking shows, at 95 % confidence,
 that the probability of docking under these dispersions is at least 86 %
 (0.05^(1/20)). They cannot show a failure rate of one in a thousand. That

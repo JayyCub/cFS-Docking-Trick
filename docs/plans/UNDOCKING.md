@@ -1,6 +1,6 @@
 # Plan: undocking and departure
 
-Status: being built on the branch `sim/undocking` (24 December 2026). Where this plan and the code differ, the code and [ARCHITECTURE.md](../ARCHITECTURE.md) are right: opening speeds, step numbers and the rule for lost navigation changed while it was built. Written so that a new session can build it without other context. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
+Status: built, and flown on 25 and 26 December 2026. Where this plan and the code differ, the code and [ARCHITECTURE.md](../ARCHITECTURE.md) are right: opening speeds, step numbers and the rule for lost navigation changed while it was built. Written so that a new session can build it without other context. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
 
 **Evidence.** File and line references are to commit `b18bc72`. On 24 December another session had uncommitted changes in `gnc_app` and `rcs` (turn-rate limits, propellant estimate), which shift `gnc_app.c` by about 10 lines. Search by function name, and rebase on that work first. JEOD paths are relative to the local JEOD source that `scripts/env.sh` points at.
 
