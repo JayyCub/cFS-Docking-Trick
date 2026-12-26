@@ -648,7 +648,7 @@ ring drew Dragon in; guidance has ended by then.
 
 ### F-12 A stuck-open thruster blamed on healthy ones
 
-**Status:** detection fixed on 24 December 2026, response on the 26th. [flights to follow]
+**Status:** closed. Detection fixed on 24 December 2026, response on the 26th.
 
 First flight with a thruster jammed open (`thruster_stuck_open`, T08 from 300 s).
 Guidance held Dragon off the port against it, 3 to 7 m out and up to 24° off in
@@ -672,7 +672,30 @@ event called the drift "passively safe". An automatic ABORT would therefore prot
 the station and not the crew.
 
 **Response.** Each thruster now has an isolation valve, and RCS closes the one of a
-thruster it finds stuck open, in the same cycle (FSW-RCS-010, SIM-013). [flights to follow]
+thruster it finds stuck open, in the same cycle (FSW-RCS-010, SIM-013). Flown once each on 26 December 2026, the valve was shut 2 to
+3 s after the thruster jammed, and no healthy thruster was blamed:
+
+| Jammed open | Result |
+|---|---|
+| T08 at 300 s (`thruster_stuck_open`) | Docked, 0.8 cm off centre at 0.081 m/s, 19.6 kg |
+| T04 at 300 s | Docked, 1.2 cm at 0.080 m/s, 18.7 kg |
+| T04 at 1.5 m from the port | Docked, 0.6 cm at 0.080 m/s, 19.0 kg |
+| T08 at 1.0 m from the port | Docked, 0.8 cm at 0.080 m/s, 20.3 kg |
+| T08, then ABORT 15 s later | Never closer than 16.6 m, coasting away at 0.12 deg/s, 16.4 kg |
+| T04, then ABORT 15 s later | Never closer than 16.7 m, coasting away at 0.06 deg/s, 15.8 kg |
+| T08 with its isolation valve jammed too (`thruster_no_shutoff`) | Hovers as before, 728 kg; the operator must ABORT |
+
+The nominal Monte Carlo, flown twice on seeds 1-20: all 40 dock and meet every mission
+requirement, and it matches the baseline (spread of the misalignment at contact 1.33
+times). Against the baseline in use until then it failed on that spread, 2.07 times
+(0.20° against 0.10°), and by itself so did the first run (2.34 times) but not the
+second. Nothing points to the valves: none moved in the first run's
+20 recordings, and 40 flights without them on the same software give 0.164° against
+0.199°, a difference chance explains (permutation test, p = 0.21).
+
+The last case in the table is a double failure. The search rests while Dragon turns faster than
+2 deg/s and during contact, so a thruster that jams open then is not shut off until
+Dragon is steady again.
 
 ## 8. Credibility assessment
 
