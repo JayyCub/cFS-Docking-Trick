@@ -141,6 +141,10 @@ const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
         return "CorridorCheckRange_m must be finite and >= 0";
     if (!(p->AttLossThreshold_deg >= p->AttRevertThreshold_deg && p->AttLossThreshold_deg <= 180.0f))
         return "AttLossThreshold_deg outside [AttRevertThreshold_deg, 180]";
+    if (!(GNC_Pos(p->AttLossRate_rads) && p->AttLossRate_rads > p->MaxAttRate))
+        return "AttLossRate_rads must be finite and > MaxAttRate";
+    if (!GNC_Pos(p->GoMaxRate_rads))
+        return "GoMaxRate_rads must be finite and > 0";
 
     /* Hold points: 0 disables one; when both are in use the outer one comes first */
     if (!GNC_NonNeg(p->HoldPoint1_m) || !GNC_NonNeg(p->HoldPoint2_m))
@@ -386,6 +390,12 @@ CFE_Status_t GNC_APP_Init(void)
 static float GNC_APP_MaxAttError(const GNC_APP_Input_t *tlm)
 {
     return fmaxf(fabsf(tlm->PitchError_deg), fmaxf(fabsf(tlm->YawError_deg), fabsf(tlm->RollError_deg)));
+}
+
+/* Largest body rate on any axis (rad/s) */
+static float GNC_APP_MaxBodyRate(const GNC_APP_Input_t *tlm)
+{
+    return fmaxf(fabsf(tlm->AngVel_X), fmaxf(fabsf(tlm->AngVel_Y), fabsf(tlm->AngVel_Z)));
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -1538,14 +1548,16 @@ static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
             GNC_APP_Data.CorridorStreak = 0;
 
         /* Loss of attitude control. Flights may start far off attitude, so the
-        ** check arms once the error has settled; a cycle without a valid
-        ** attitude restarts the count but does not disarm it. */
+        ** error check arms once the error has settled; a cycle without a valid
+        ** attitude restarts the count but does not disarm it. A turn rate that
+        ** guidance never commands counts from the start. */
         if (!auto_)
             GNC_APP_Data.AttAcquired = false;
         else if (tlm.AttValid && GNC_APP_MaxAttError(&tlm) <= p->AttRevertThreshold_deg)
             GNC_APP_Data.AttAcquired = true;
 
-        if (GNC_APP_Data.AttAcquired && tlm.AttValid && GNC_APP_MaxAttError(&tlm) > p->AttLossThreshold_deg)
+        if ((GNC_APP_Data.AttAcquired && tlm.AttValid && GNC_APP_MaxAttError(&tlm) > p->AttLossThreshold_deg) ||
+            (auto_ && tlm.RateValid && GNC_APP_MaxBodyRate(&tlm) > p->AttLossRate_rads))
             GNC_APP_Data.AttLossStreak++;
         else
             GNC_APP_Data.AttLossStreak = 0;
@@ -1772,6 +1784,28 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
                                   "GNC_APP: GO rejected — guidance already active (phase=%u)",
                                   (unsigned int)GNC_APP_Data.Phase);
                 break;
+            }
+
+            /* Tumbling: guidance would fire at a vehicle it may not control.
+            ** The abort latch, HOLD or MANUAL stays as it is. */
+            if (GNC_APP_Data.LatestIn.RateValid)
+            {
+                const GNC_ParamTbl_t *p     = GNC_APP_AcquireParams();
+                float                 rate  = GNC_APP_MaxBodyRate(&GNC_APP_Data.LatestIn);
+                bool                  turns = false;
+                if (p != NULL)
+                {
+                    turns = rate > p->GoMaxRate_rads;
+                    GNC_APP_ReleaseParams();
+                }
+                if (turns)
+                {
+                    GNC_APP_Data.HkTlm.CmdErrCount++;
+                    CFE_EVS_SendEvent(GNC_APP_GO_INF_EID, CFE_EVS_EventType_ERROR,
+                                      "GNC_APP: GO rejected — turning at %.2f deg/s; stop the turn in MANUAL first",
+                                      (double)(rate / GNC_DEG2RAD));
+                    break;
+                }
             }
 
             GNC_APP_Data.HkTlm.CmdCount++;

@@ -31,6 +31,14 @@
 
 #define RCS_TBL_VALIDATE_ERR (0xc0000012)
 
+/* Every push and turn must keep this fraction of its strength when a thruster
+** is taken out of use. For this vehicle the pairs that would leave Dragon out of
+** control keep under 1 %, every other pair at least 21 %. */
+#define RCS_MIN_AUTHORITY   0.10
+
+#define RCS_G0_MSS          9.80665f /* standard gravity, in the definition of Isp       */
+#define RCS_PROP_ALERT_CLEAR 0.8f    /* the alert clears below this fraction of the limit */
+
 /* Result of one allocation + PWM pass */
 typedef struct
 {
@@ -54,6 +62,12 @@ typedef struct
     CFE_TBL_Handle_t ThrTblHandle;
 
     SIM_IO_ThrusterCmdMsg_t ThrCmdMsg;
+
+    /* Propellant bookkeeping: kg commanded in each of the latest cycles */
+    bool   HaveSeq;
+    uint32 LastSeq;
+    uint32 PropIdx;
+    float  PropCycle_kg[RCS_PROP_WINDOW_CYCLES];
 } RCS_Data_t;
 
 extern RCS_Data_t RCS_Data;
@@ -63,6 +77,7 @@ CFE_Status_t RCS_Init(void);
 
 /* rcs_alloc.c */
 void  RCS_Allocate(const RCS_ThrTbl_t *Tbl, const float Lin[3], const float Ang[3], RCS_AllocResult_t *Out);
+bool  RCS_KeepsControl(const RCS_ThrTbl_t *All, const RCS_ThrTbl_t *Left);
 int32 RCS_ValidateThrTbl(void *TblPtr);
 
 #endif /* RCS_H */

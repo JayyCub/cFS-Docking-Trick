@@ -94,7 +94,7 @@ LAYOUT.forEach(section => {
 });
 initView3d(document.getElementById('tiles'), document.getElementById('v3-toggle'));
 const scenario = initScenario();
-initThrusters();
+const thrusters = initThrusters(sendCmd);
 
 function ensureApTiles(fdir) {
   if (apRows.row || !fdir.length) return;
@@ -414,6 +414,9 @@ function updateSubsystems(d) {
     tile('rcsmin', `${r.min_impulse_drops} / ${r.min_impulse_rounds}`);
     tile('rcsres', r.last_residual_norm.toFixed(3));
     tile('rcson', (r.last_max_on_time_s * 1000).toFixed(0));
+    thrusters.outOfUse(r.out_of_use);
+    tile('prop', r.prop_used_kg.toFixed(1));
+    tile('propwin', r.prop_window_kg.toFixed(1), r.prop_alert ? 'red' : 'green');
   }
   if (d.sim_io) {
     const s = d.sim_io, bad = s.rx_bad_frame + s.rx_bad_crc;
@@ -540,14 +543,14 @@ function clearLog() {
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
-function sendCmd(cmd) {
+function sendCmd(cmd, arg) {
   const el = document.getElementById('cmd-result');
   el.textContent = `Sending ${cmd}…`;
   el.className = 'cmd-result';
   fetch('/cmd', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({cmd})
+    body: JSON.stringify({cmd, arg})
   })
   .then(r => r.json())
   .then(d => {

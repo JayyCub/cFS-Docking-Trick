@@ -144,6 +144,7 @@ cd cFS-Docking-Trick
 | [docs/DEV_REFERENCE.md](docs/DEV_REFERENCE.md) | Control-law detail, parameters, how to change things |
 | [docs/SIMLINK_ICD.md](docs/SIMLINK_ICD.md) | The simulation ⇄ cFS interface, byte by byte, and the sensor models |
 | [docs/RCS_THRUSTER_REFERENCE.md](docs/RCS_THRUSTER_REFERENCE.md) | Thruster geometry and allocation |
+| [docs/DRAGON_MODEL.md](docs/DRAGON_MODEL.md) | Reference images of the Dragon model: orthographic views, close-ups and in the scene |
 | [docs/GNC_TUNING_LOG.md](docs/GNC_TUNING_LOG.md) | Why each GNC parameter has its value |
 | [CHANGELOG.md](CHANGELOG.md) | What changed, release by release |
 | [docs/history/](docs/history/JOURNAL.md) | The project journal and the Unity-era documents |

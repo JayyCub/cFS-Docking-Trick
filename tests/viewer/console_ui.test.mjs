@@ -144,6 +144,27 @@ describe('the thruster-failure panel', () => {
     assert.match(thr.unavailable({ ...sim({ 4: 0 }), connected: false }), /not connected/);
     assert.match(thr.unavailable({ connected: true, rcs_health: Array(16).fill(null) }), /Rebuild/);
   });
+  it('takes a thruster out of use by command, locked or not, once flight software reports', async () => {
+    const page = fakePage(sim()), sent = [];
+    try {
+      const panel = thr.initThrusters((...a) => sent.push(a));
+      await page.settle();
+      const use = page.row('T08').children[4];
+      assert.ok(use.disabled);                                     // no RCS telemetry yet
+      panel.outOfUse([]);
+      assert.ok(!use.disabled && use.textContent === 'Stop using');
+      use.on.click();
+      assert.equal(use.textContent, 'Stop using');                 // changes only when reported
+      panel.outOfUse([8]);
+      assert.equal(use.textContent, 'Use again');
+      assert.equal(page.ids['thr-degraded'].textContent, 'Out of use: T08');
+      use.on.click();
+      assert.deepEqual(sent, [['RCS_THRUSTER_OUT', 8], ['RCS_THRUSTER_IN', 8]]);
+      assert.deepEqual(page.posts, []);                            // never the simulation
+    } finally {
+      page.restore();
+    }
+  });
   it('starts locked, sends one thruster at a time, and shows the reported value', async () => {
     const state = sim({ 9: 0.7 }), page = fakePage(state);
     try {

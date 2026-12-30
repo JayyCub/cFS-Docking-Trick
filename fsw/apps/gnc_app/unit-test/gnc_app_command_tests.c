@@ -135,6 +135,50 @@ static void Test_Go_AcceptedFromHoldAndManualRefusedWhenActive(void)
     UtAssert_UINT32_EQ(Hk()->CmdErrCount, 1);
 }
 
+/* GO is refused while the vehicle turns faster than 0.3 deg/s on any axis, either
+** sign, and whatever it would have released (abort latch, HOLD, MANUAL) stays.
+** Once the turn stops, or with no valid rate to judge by, GO is accepted. */
+/* Verifies: FSW-GNC-017 */
+static void Test_Go_RefusedWhileTurning(void)
+{
+    uint32 axis;
+
+    for (axis = 0; axis < 3; axis++)
+    {
+        GNC_T_SetupInit();
+        GNC_T_Nav.AngRate_B[axis] = (axis == 1) ? -0.0056f : 0.0056f;
+        GNC_T_Step();
+        GNC_T_Command(GNC_APP_GO_CC);
+        UtAssert_UINT32_EQ(Hk()->CmdErrCount, 1);
+        UtAssert_UINT32_EQ(Hk()->CmdCount, 0);
+        UtAssert_UINT32_EQ(Hk()->Phase, GNC_APP_PHASE_IDLE);
+        UtAssert_BOOL_TRUE(GNC_APP_Data.AbortLatch);
+        UtAssert_UINT32_EQ(GNC_T_LastTypeById[GNC_APP_GO_INF_EID], CFE_EVS_EventType_ERROR);
+        UtAssert_True(strstr(GNC_T_LastText(GNC_APP_GO_INF_EID), "turning at 0.32 deg/s") != NULL, "event: %s",
+                      GNC_T_LastText(GNC_APP_GO_INF_EID));
+
+        GNC_T_Nav.AngRate_B[axis] = 0.0048f;
+        GNC_T_Step();
+        GNC_T_Command(GNC_APP_GO_CC);
+        UtAssert_UINT32_EQ(Hk()->CmdCount, 1);
+        UtAssert_UINT32_EQ(Hk()->Phase, GNC_APP_PHASE_CORRECT);
+
+        GNC_T_Command(GNC_APP_HOLD_CC);
+        GNC_T_Nav.AngRate_B[axis] = 0.02f;
+        GNC_T_Step();
+        GNC_T_Command(GNC_APP_GO_CC);
+        UtAssert_UINT32_EQ(Hk()->Phase, GNC_APP_PHASE_HOLD);
+        UtAssert_UINT32_EQ(Hk()->CmdErrCount, 2);
+    }
+
+    GNC_T_SetupInit();
+    GNC_T_Nav.AngRate_B[0] = 0.02f;
+    GNC_T_Nav.Status &= ~NAV_STATUS_RATE_VALID;
+    GNC_T_Step();
+    GNC_T_Command(GNC_APP_GO_CC);
+    UtAssert_UINT32_EQ(Hk()->Phase, GNC_APP_PHASE_CORRECT);
+}
+
 /* ABORT counts as an accepted command in every phase */
 /* Verifies: FSW-GNC-014, SAF-002 */
 static void Test_Abort_IsCountedAndSetsLatch(void)
@@ -254,6 +298,7 @@ void GNC_T_AddCommandTests(void)
     UtTest_Add(Test_WrongLength_Noop, NULL, NULL, "Command NOOP: wrong length rejected");
     UtTest_Add(Test_WrongLength_Reset, NULL, NULL, "Command RESET_COUNTERS: wrong length rejected");
     UtTest_Add(Test_WrongLength_Hold, NULL, NULL, "Command HOLD: wrong length rejected");
+    UtTest_Add(Test_Go_RefusedWhileTurning, NULL, NULL, "Command GO: refused while turning");
     UtTest_Add(Test_WrongLength_Go, NULL, NULL, "Command GO: wrong length rejected");
     UtTest_Add(Test_WrongLength_Abort, NULL, NULL, "Command ABORT: wrong length rejected");
     UtTest_Add(Test_WrongLength_GoDoesNotReleaseAbortLatch, NULL, NULL, "Command GO: wrong length does not release the latch");

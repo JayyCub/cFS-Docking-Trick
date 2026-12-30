@@ -18,6 +18,10 @@ RCS_ThrTbl_t RCS_ThrTbl = {
     .Thrust_N     = 400.0f,  /* Draco; nominal; the real units vary ~2 % */
     .MinOnTime_s  = 0.020f,  /* 8 N·s minimum impulse bit        */
     .MaxOnTime_s  = 0.190f,  /* inside the 0.2 s lock-step GNC cycle                     */
+    .Isp_s        = 300.0f,  /* Draco, vacuum                    */
+    /* 0.15 kg/s over 60 s. Healthy flights peak at 0.106 kg/s; holding with
+       T08 and T12 dead takes 0.3 kg/s and more. */
+    .PropWindowLimit_kg = 9.0f,
     .Thruster = {
         /*   Pos_m (x, y, z)                  Dir (x, y, z)                   Enabled */
         { { -0.6819f, +0.3990f, +3.5945f }, { +0.0000f, +0.0000f, -1.0000f }, 0 }, /* T00 */

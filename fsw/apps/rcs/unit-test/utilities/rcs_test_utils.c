@@ -322,6 +322,16 @@ void RCS_UT_QueueCmd(uint16 FcnCode, size_t Size)
     Item->Fc     = FcnCode;
 }
 
+void RCS_UT_QueueThrusterUse(uint8 Thruster, uint8 InUse)
+{
+    RCS_SetThrusterUseCmd_t *Cmd;
+
+    RCS_UT_QueueCmd(RCS_SET_THRUSTER_USE_CC, sizeof(RCS_SetThrusterUseCmd_t));
+    Cmd           = (RCS_SetThrusterUseCmd_t *)(void *)RCS_UT_Queue[RCS_UT_QueueTail - 1].Storage;
+    Cmd->Thruster = Thruster;
+    Cmd->InUse    = InUse;
+}
+
 void RCS_UT_QueueMsg(uint32 MsgIdValue, size_t Size)
 {
     RCS_UT_QueueItem_t *Item = RCS_UT_NextSlot();

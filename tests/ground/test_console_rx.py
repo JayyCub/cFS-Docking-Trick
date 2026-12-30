@@ -84,9 +84,12 @@ class SubsystemViews(unittest.TestCase):
         cs._broadcast = self._broadcast
 
     def test_rcs_firing_strip(self):
-        cs.handle_packet(hk(db.RCS_HK, last_fired_mask=0x8005, saturated_count=3))
+        cs.handle_packet(hk(db.RCS_HK, last_fired_mask=0x8005, saturated_count=3,
+                               prop_alert=1, prop_used_kg=12.5, prop_window_kg=9.25, out_of_use_mask=0x0110))
         self.assertEqual(self.sent["rcs"]["fired"], [0, 2, 15])
         self.assertEqual(self.sent["rcs"]["saturated_count"], 3)
+        self.assertEqual([self.sent["rcs"][k] for k in ("prop_alert", "prop_used_kg", "prop_window_kg")], [1, 12.5, 9.25])
+        self.assertEqual(self.sent["rcs"]["out_of_use"], [4, 8])
 
     def test_sc_rts_bits(self):
         """Bit n-1 of the status bytes is RTS n."""

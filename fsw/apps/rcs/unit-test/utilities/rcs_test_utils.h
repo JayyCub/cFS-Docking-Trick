@@ -12,8 +12,8 @@
 #include "utstubs.h"
 
 #define RCS_UT_MAX_EVENTS   64
-#define RCS_UT_MAX_PUBS     32
-#define RCS_UT_MAX_QUEUE    16
+#define RCS_UT_MAX_PUBS     1024
+#define RCS_UT_MAX_QUEUE    1024
 #define RCS_UT_MAX_SUBS     8
 #define RCS_UT_EVENT_TEXT   256
 #define RCS_UT_MSG_BYTES    512
@@ -88,6 +88,7 @@ const RCS_UT_Pub_t *RCS_UT_NthPub(RCS_UT_PubKind_t Kind, uint32 N); /* N-th of t
 void RCS_UT_QueueActReq(uint32 Seq, int32 Phase, const float Lin[3], const float Ang[3]);
 void RCS_UT_QueueActReqSized(size_t Size);
 void RCS_UT_QueueCmd(uint16 FcnCode, size_t Size);
+void RCS_UT_QueueThrusterUse(uint8 Thruster, uint8 InUse);
 void RCS_UT_QueueMsg(uint32 MsgIdValue, size_t Size);
 void RCS_UT_QueueRecvError(int32 Status);
 

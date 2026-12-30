@@ -68,6 +68,14 @@ class GoldenBytes(unittest.TestCase):
             with self.subTest(ip):
                 self.assertEqual(db.command("TO_ENABLE_OUTPUT").build(ip).hex(), hexbytes)
 
+    # Verifies: FSW-RCS-007 (command bytes)
+    def test_thruster_use_golden(self):
+        self.assertEqual(db.command("thruster-out").build(8).hex(), "1899c000000502b108000000")
+        self.assertEqual(db.command("thruster-in").build("15").hex(), "1899c000000502b70f010000")
+        for bad in (-1, 16, "x", ""):
+            with self.assertRaises(ValueError):
+                db.command("thruster-out").build(bad)
+
     def test_legacy_names(self):
         for alias, mnemonic in LEGACY_NAMES.items():
             with self.subTest(alias):
@@ -90,7 +98,7 @@ class PacketProperties(unittest.TestCase):
 
     def packets(self):
         for c in db.COMMANDS:
-            yield c, c.build("192.168.65.254" if c.payload_fn else None)
+            yield c, c.build(8 if c.arg else "192.168.65.254" if c.payload_fn else None)
 
     def test_checksum_covers_whole_packet(self):
         for c, pkt in self.packets():

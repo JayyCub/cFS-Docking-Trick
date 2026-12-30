@@ -57,10 +57,15 @@ const POLL_MS = 1000;
 const LOCKED = 'Locked. Unlock to make thrusters weak or dead.';
 const ARMED = 'FAILURES ARMED: changes act on the flying vehicle at once. Flight software is not told.';
 
-export function initThrusters() {
+// sendCmd(mnemonic, argument) sends a command to flight software. Returns
+// { outOfUse(list) }: the thrusters flight software reports as out of use, from
+// its telemetry. Those buttons are commands, not failures, so the lock does not
+// hold them back; flight software refuses to give up control.
+export function initThrusters(sendCmd = () => {}) {
   const $ = (id) => document.getElementById(id);
   const panel = $('thr-panel'), open = $('thr-open'), lock = $('thr-lock'), restore = $('thr-restore');
   const rows = {};
+  let out = null;                  // unknown until RCS telemetry arrives
   let sim = null, unlocked = false, polling = false;
   const dragging = new Set();      // sliders being moved: the reports must not pull them back
 
@@ -80,8 +85,10 @@ export function initThrusters() {
         const kill = Object.assign(document.createElement('button'), { type: 'button', className: 'cmd-btn danger', textContent: 'Kill' });
         kill.setAttribute('aria-label', `Kill ${thrName(i)}`);
         kill.addEventListener('click', () => send(setBody(i, 0), i));
-        row.append(slider, text, kill);
-        rows[i] = { row, text, slider, kill };
+        const use = Object.assign(document.createElement('button'), { type: 'button', className: 'cmd-btn' });
+        use.addEventListener('click', () => sendCmd(out?.includes(i) ? 'RCS_THRUSTER_IN' : 'RCS_THRUSTER_OUT', i));
+        row.append(slider, text, kill, use);
+        rows[i] = { row, text, slider, kill, use };
       } else {
         row.append(text);
         rows[i] = { row, text };
@@ -93,7 +100,7 @@ export function initThrusters() {
 
   function render() {
     const why = unavailable(sim), can = unlocked && !why;
-    const degraded = degradedText(sim);
+    const degraded = [degradedText(sim), out?.length ? `Out of use: ${out.map(thrName).join(', ')}` : ''].filter(Boolean).join('. ');
     if ($('thr-degraded').textContent !== degraded) $('thr-degraded').textContent = degraded;
     lock.textContent = unlocked ? 'Lock' : 'Unlock';
     lock.setAttribute('aria-pressed', String(unlocked));
@@ -104,6 +111,15 @@ export function initThrusters() {
     for (const [key, r] of Object.entries(rows)) {
       const i = Number(key), d = why && settable(i) ? { percent: null, state: 'off', text: 'unknown' } : describe(sim, i);
       r.row.dataset.state = d.state;
+      if (r.use) {
+        const label = out?.includes(i) ? 'Use again' : 'Stop using';
+        r.use.disabled = out === null;
+        if (r.use.textContent !== label) {
+          r.use.textContent = label;
+          r.use.setAttribute('aria-label', `${label} ${thrName(i)} (flight software)`);
+        }
+        r.row.dataset.use = out?.includes(i) ? 'out' : 'in';
+      }
       if (r.slider) {
         r.slider.disabled = r.kill.disabled = !can;
         if (dragging.has(i) && can) continue;
@@ -161,4 +177,5 @@ export function initThrusters() {
   render();
   poll();
   setInterval(poll, POLL_MS);
+  return { outOfUse(list) { out = list; render(); } };
 }

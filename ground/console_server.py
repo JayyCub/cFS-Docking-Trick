@@ -282,6 +282,7 @@ def _decode_rcs_hk(data: bytes):
     if hk is None:
         return None
     hk.pop("spare")
+    hk["out_of_use"] = _bits(hk.pop("out_of_use_mask"), range(db.N_THRUSTERS))
     hk["fired"] = _bits(hk["last_fired_mask"], range(db.N_THRUSTERS))
     return {"rcs": hk}
 
@@ -801,7 +802,8 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 self._json({"status": "ERROR: unknown command"})
 
             else:
-                status, vid = send_to_enable() if c.payload_fn is db.to_enable_payload else send_cmd(c)
+                status, vid = send_to_enable() if c.payload_fn is db.to_enable_payload else send_cmd(
+                    c, payload.get("arg"))
                 self._json({"status": status, "mnemonic": c.mnemonic, "id": vid})
 
         except Exception as e:

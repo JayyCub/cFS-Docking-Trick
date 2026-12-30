@@ -401,6 +401,29 @@ static void Test_AttLossStreak_NotCountedBeforeAttitudeSettles(void)
     UtAssert_UINT32_EQ(St()->AttLossStreak, 2);
 }
 
+/* A turn rate above 2.5 deg/s counts under guidance before the attitude settles too */
+/* Verifies: FSW-GNC-016 */
+static void Test_AttLossStreak_CountsTurnRateBeforeSettling(void)
+{
+    uint32 axis;
+
+    for (axis = 0; axis < 3; axis++)
+    {
+        GNC_T_SetupInit();
+        GNC_T_Nav.AttErr_B[0] = ATT_RAD(24.0f);
+        GNC_T_Command(GNC_APP_GO_CC);
+        GNC_T_Nav.AngRate_B[axis] = ATT_RAD(2.4f);
+        GNC_T_StepN(3);
+        UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
+        GNC_T_Nav.AngRate_B[axis] = ATT_RAD(-2.6f);
+        GNC_T_StepN(5);
+        UtAssert_UINT32_EQ(St()->AttLossStreak, 5);
+        GNC_T_Command(GNC_APP_ABORT_CC);
+        GNC_T_Step();
+        UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
+    }
+}
+
 /* Verifies: FSW-GNC-016 */
 static void Test_AttLossStreak_InvalidAttitudeRestartsButKeepsArmed(void)
 {
@@ -715,6 +738,7 @@ void GNC_T_AddMonitorTests(void)
     UtTest_Add(Test_CorridorStreak_NotCountedInIdleOrWithoutNav, NULL, NULL, "FDIR: CorridorStreak not counted in IDLE or without nav");
     UtTest_Add(Test_AttLossStreak_CountsOnAnyAxisOnceSettled, NULL, NULL, "FDIR: AttLossStreak on any axis once settled");
     UtTest_Add(Test_AttLossStreak_NotCountedBeforeAttitudeSettles, NULL, NULL, "FDIR: AttLossStreak not counted before settling");
+    UtTest_Add(Test_AttLossStreak_CountsTurnRateBeforeSettling, NULL, NULL, "FDIR: AttLossStreak on turn rate before settling");
     UtTest_Add(Test_AttLossStreak_InvalidAttitudeRestartsButKeepsArmed, NULL, NULL, "FDIR: AttLossStreak and invalid attitude");
     UtTest_Add(Test_AttLossStreak_DisarmedOutsideGuidance, NULL, NULL, "FDIR: AttLossStreak disarmed outside guidance");
     UtTest_Add(Test_UnderDelivery_StreakCountsAndRecovers, NULL, NULL, "FDIR: UnderDeliveryStreak counts and recovers");

@@ -63,6 +63,10 @@ MUT(m_corrRangeNeg, p->CorridorCheckRange_m = -1.0f)
 MUT(m_attLossBelowRevert, p->AttLossThreshold_deg = 5.9f)
 MUT(m_attLoss181, p->AttLossThreshold_deg = 181.0f)
 MUT(m_attLossNan, p->AttLossThreshold_deg = NAN_F)
+MUT(m_attLossRateSlew, p->AttLossRate_rads = p->MaxAttRate)
+MUT(m_attLossRateInf, p->AttLossRate_rads = INF_F)
+MUT(m_goRate0, p->GoMaxRate_rads = 0.0f)
+MUT(m_goRateNan, p->GoMaxRate_rads = NAN_F)
 /* ---- hold points */
 MUT(m_hp1Neg, p->HoldPoint1_m = -1.0f)
 MUT(m_hp2Nan, p->HoldPoint2_m = NAN_F)
@@ -155,6 +159,10 @@ static const Reject_t Rejects[] = {
     R(m_attLossBelowRevert, "AttLossThreshold_deg outside [AttRevertThreshold_deg, 180]"),
     R(m_attLoss181, "AttLossThreshold_deg outside [AttRevertThreshold_deg, 180]"),
     R(m_attLossNan, "AttLossThreshold_deg outside [AttRevertThreshold_deg, 180]"),
+    R(m_attLossRateSlew, "AttLossRate_rads must be finite and > MaxAttRate"),
+    R(m_attLossRateInf, "AttLossRate_rads must be finite and > MaxAttRate"),
+    R(m_goRate0, "GoMaxRate_rads must be finite and > 0"),
+    R(m_goRateNan, "GoMaxRate_rads must be finite and > 0"),
     R(m_hp1Neg, "HoldPoint1_m and HoldPoint2_m must be finite and >= 0"),
     R(m_hp2Nan, "HoldPoint1_m and HoldPoint2_m must be finite and >= 0"),
     R(m_hpMisordered, "HoldPoint1_m must be greater than HoldPoint2_m"),
@@ -278,7 +286,7 @@ static void Test_CheckParams_RejectsNanInEveryFloatField(void)
             UtAssert_Failed("+Inf in table word %u accepted", (unsigned int)w);
         tested++;
     }
-    UtAssert_True(tested == 58, "non-finite value rejected in %u float fields", (unsigned int)tested);
+    UtAssert_True(tested == 60, "non-finite value rejected in %u float fields", (unsigned int)tested);
 }
 
 /* Boundary values inside the allowed range are accepted */
