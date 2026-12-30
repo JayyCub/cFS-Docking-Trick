@@ -857,9 +857,9 @@ static bool CamFix(const NAV_CfgTbl_t *Cfg, const float q_L_B[4], const float q_
         {
             for (k = 0; k < 2; k++)
             {
-                double a[3] = {k == 0 ? 1.0 : 0.0, k == 1 ? 1.0 : 0.0, -uv[i][k]};
-                double y    = a[0] * f_S[i][0] + a[1] * f_S[i][1] + a[2] * f_S[i][2];
-                int    p, c;
+                const double a[3] = {k == 0 ? 1.0 : 0.0, k == 1 ? 1.0 : 0.0, -uv[i][k]};
+                double       y    = a[0] * f_S[i][0] + a[1] * f_S[i][1] + a[2] * f_S[i][2];
+                int          p, c;
 
                 for (p = 0; p < 3; p++)
                 {
