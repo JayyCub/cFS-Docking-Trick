@@ -13,7 +13,7 @@ propellant used, peak ring load, aborts seen, lock-step timeouts, link and
 actuator health (rx_bad: corrupt frames from cFS, rx_stale: answers to an
 older cycle, commands_rejected: invalid valve on-times; link_ok is false if
 rx_bad or commands_rejected is nonzero), and the Monte Carlo dispersions if
-the run had RPOD_SEED set.
+the run had RPOD_SEED set (and its random failure, with RPOD_FAILURES=1).
 
 The docking events come from the recording's docking.mech.* channels. For a
 recording made before those were logged, they are parsed from the sim's
@@ -98,6 +98,10 @@ def summarize(sim_log, trk_path):
     if m:
         out["seed"] = int(m.group(1))
         out["dispersions"] = json.loads(m.group(2))
+
+    m = re.search(r"^RPOD_FAILURE (\{.*\})", text, re.M)
+    if m:
+        out["failure"] = json.loads(m.group(1))
 
     d = read_trk(trk_path) if trk_path and Path(trk_path).exists() else None
     if d is not None and "docking.mech.hard_mate_t" in d:

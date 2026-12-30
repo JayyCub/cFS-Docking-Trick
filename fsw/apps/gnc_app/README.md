@@ -45,7 +45,7 @@ GNC only measures. LC decides and SC responds:
 |---|---|---|
 | HK `TlmStaleSec` (sim link silent) | WP 0 / AP 0 | RTS 2: ABORT |
 | STATE `UnderDeliveryStreak` (axial burn under-delivered vs IMU) | WP 3 / AP 1 | RTS 3: HOLD |
-| STATE `Flags & NAV_INVALID` in APPROACH | WP 5 / AP 2 | RTS 2: ABORT |
+| STATE `NavLostStreak` (relative solution lost after it was usable) | WP 5, 11 / AP 2 | RTS 2: ABORT |
 | STATE `OverspeedStreak` (above the approach envelope) | WP 7 / AP 4 | RTS 3: HOLD |
 | STATE `CorridorStreak` (outside the cone inside 20 m) | WP 8 / AP 5 | RTS 2: ABORT |
 | STATE `AttLossStreak` (attitude error above 12° once settled, or turning above 2.5°/s) | WP 10 / AP 7 | RTS 2: ABORT |

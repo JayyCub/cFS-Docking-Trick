@@ -257,6 +257,8 @@ typedef struct
     float              FfAccum_D[3];       /* CW feed-forward Δv accumulated, docking frame    */
     uint32             OverspeedStreak;    /* cycles above the approach envelope               */
     uint32             CorridorStreak;     /* cycles outside the cone inside CorridorCheckRange */
+    bool               NavAcquired;        /* relative nav usable since guidance (re)started    */
+    uint32             NavLostStreak;      /* cycles without it since then                      */
     bool               AttAcquired;        /* attitude has settled since guidance (re)started  */
     uint32             AttLossStreak;      /* cycles above AttLossThreshold_deg since then     */
     float              DriftSafeRange_m;   /* predicted closest free-drift approach (STATE)    */

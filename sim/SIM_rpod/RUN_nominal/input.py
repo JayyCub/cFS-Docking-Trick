@@ -11,6 +11,7 @@
 #   RPOD_VS_PORT=<n>   Trick variable server port for the viewer (default 7777)
 #   RPOD_SEED=<n>      Monte Carlo case: disperse start pose, mass properties,
 #                      orbit geometry and hardware errors (Modified_data/dispersions.py)
+#   RPOD_FAILURES=1    with RPOD_SEED: one random hardware failure as well
 #   RPOD_SCENARIO=<name>  start pose and failures (Modified_data/scenarios.py;
 #                      default nominal)
 ################################################################################
@@ -37,6 +38,7 @@ if _seed:
     _exec("Modified_data/dispersions.py")
     _rng = random.Random(int(_seed))
     disperse_geometry(_rng)
+    disperse_ports(dispersion_rng("ports", int(_seed)))
 
 _exec("Modified_data/vehicles.py")
 _exec("Modified_data/hardware.py")
@@ -51,6 +53,13 @@ log_rpod(0.2)
 print("RPOD_SCENARIO %s" % _scenario)
 for _t, _event in scenario_events(_scenario):
     trick.add_read(_t, _event)
+if os.environ.get("RPOD_FAILURES") == "1":
+    if not _seed:
+        raise SystemExit("RPOD_FAILURES=1 draws the failure from RPOD_SEED: set it")
+    _failure = random_failure(dispersion_rng("failure", int(_seed)))
+    print("RPOD_FAILURE %s" % json.dumps(_failure))
+    for _t, _event in _failure["events"]:
+        trick.add_read(_t, _event)
 
 # Variable server on a fixed port, so the viewer / ground console can find it.
 trick.var_server_set_port(int(os.environ.get("RPOD_VS_PORT", "7777")))

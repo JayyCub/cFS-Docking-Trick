@@ -17,7 +17,8 @@
 #                    velocity_mps relative to LVLH
 #   faults           [(variable, start s, duration s or None for good), ...]:
 #                    the variable is a fault switch of the hardware models. The
-#                    failed value is 1, except for a thruster's "enabled" (0).
+#                    failed value is 1, except for a thruster's "enabled" (0)
+#                    and its valve delays (0.1 s).
 #                    A nominal flight is on its long approach, 20 m to 3 m, from
 #                    about 245 s to 420 s; most fault protection is armed only
 #                    during an approach.
@@ -46,6 +47,26 @@ SCENARIOS = {
                    "approach. Fault protection should notice the missing thrust and hold.",
         "expect": "hold",
         "faults": [("hw.rcs.enabled[4]", 300.0, None)],
+    },
+    "thruster_stuck_open": {
+        "title": "Stuck-open thruster",
+        "summary": "One of the Dracos that brake Dragon jams open during the approach and fires "
+                   "until its propellant is gone. Flight software cannot shut it.",
+        "expect": "abort",
+        "faults": [("hw.rcs.stuck_open[8]", 300.0, None)],
+    },
+    "thruster_slow": {
+        "title": "Slow thruster valve",
+        "summary": "One of the Dracos that push Dragon forward opens and closes a tenth of a "
+                   "second late.",
+        "expect": "dock",
+        "faults": [("hw.rcs.open_delay_s[4]", 60.0, None), ("hw.rcs.close_delay_s[4]", 60.0, None)],
+    },
+    "lidar_loss": {
+        "title": "LIDAR lost for good",
+        "summary": "The LIDAR dies during the approach and stays dead.",
+        "expect": "abort",
+        "faults": [("hw.sensors.rps_fail", 300.0, None)],
     },
     "lidar_dropout": {
         "title": "LIDAR dropout",
@@ -88,8 +109,8 @@ def scenario_events(name):
     """[(time s, "variable = value"), ...] in time order."""
     events = []
     for variable, start, duration in SCENARIOS[name].get("faults", []):
-        failed = 0 if ".enabled[" in variable else 1
-        events.append((start, "%s = %d" % (variable, failed)))
+        failed, good = ("0", "1") if ".enabled[" in variable else ("0.1", "0") if "_delay_s[" in variable else ("1", "0")
+        events.append((start, "%s = %s" % (variable, failed)))
         if duration is not None:
-            events.append((start + duration, "%s = %d" % (variable, 1 - failed)))
+            events.append((start + duration, "%s = %s" % (variable, good)))
     return sorted(events)

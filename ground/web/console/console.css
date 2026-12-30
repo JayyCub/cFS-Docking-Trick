@@ -304,6 +304,7 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
 .thr-state { font-size: 12px; color: var(--ink-2); }
 .thr-row[data-state="weak"] .thr-state { color: var(--orange); }
 .thr-row[data-state="dead"] .thr-state, .thr-row[data-state="scenario"] .thr-state { color: var(--red); font-weight: 600; }
+.thr-row[data-found="weak"] b { color: var(--orange); }
 .thr-row[data-use="out"] b { text-decoration: line-through; }
 .thr-row[data-state="off"] { color: var(--ink-3); }
 

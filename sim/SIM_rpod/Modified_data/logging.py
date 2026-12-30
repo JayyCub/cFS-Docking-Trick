@@ -24,6 +24,9 @@ def log_rpod(cycle=0.2, name="rpod"):
         chans += ["hw.truth.q_L_B[%d]" % i, "hw.truth.q_L_T[%d]" % i]
     # Injected thruster failures (1 = healthy); tools/make_replay.py scales plumes by it.
     chans += ["hw.rcs.health[%d]" % i for i in range(16)]
+    chans += ["hw.rcs.stuck_open[%d]" % i for i in range(16)]
+    chans += ["hw.rcs.%s_delay_s[%d]" % (way, i) for way in ("open", "close") for i in range(16)]
+    chans += ["hw.sensors.%s_fail" % s for s in ("imu", "st", "rps", "gps", "iss_link")]
     chans += ["hw.truth.axial_m", "hw.truth.lateral_m", "hw.truth.closing_mps", "hw.truth.att_err_mag",
               "hw.truth.mean_motion", "hw.truth.altitude_m",
               "hw.rcs.prop_used_kg", "hw.rcs.impulse_Ns",

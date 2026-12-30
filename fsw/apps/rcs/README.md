@@ -37,6 +37,7 @@ valve closed, so the lock-step keeps running.
 |---|---|---|
 | `0x08A2` | `RCS_ACT_REQ_MID` | impulse request from GNC in, one per cycle |
 | `0x1899` | `RCS_CMD_MID` | ground commands in |
+| `0x0897` | `SIM_IO_SIM_STATE_MID` | IMU readings in, for the weak-thruster monitor |
 | `0x18A2` | `RCS_SEND_HK_MID` | SCH_LAB 1 Hz HK request in (also manages the table) |
 | `0x0898` | `SIM_IO_THRUSTER_CMD_MID` | valve on-times out, echoing the request's `Seq` |
 | `0x0899` | `RCS_HK_TLM_MID` | HK telemetry out (`RCS_HkTlm_t`) |
@@ -59,12 +60,28 @@ thrust and `Isp_s`: the total since the link (re)started and the last
 event `RCS_PROP_EID` once and sets `PropAlert`, until use falls below 80 % of the
 limit. Dead thrusters count, because RCS cannot tell; nothing is commanded.
 
+## Weak thrusters (`fsw/src/rcs_health.c`)
+
+A Kalman filter estimates the share of its commanded thrust each thruster
+delivers. Each cycle's IMU delta-v and change of body rate (SIM_STATE `Seq` n+1)
+belong to the on-times commanded the cycle before (`Seq` n), so what the vehicle
+did can be set against what the table says those pulses should do. When a
+thruster is below `WeakLimit` with 3-sigma confidence for 5 firing cycles, RCS
+sends `RCS_THR_WEAK_EID`, sets its bit in HK's `WeakMask`, and goes on using it:
+the operator decides (`SET_THRUSTER_USE`). HK also carries every estimate in
+percent (`Thrust_pct`).
+
+It learns only while a thruster fires, and rests while the body turns faster than
+2 deg/s, without IMU data, when a cycle was missed, and from the first contact of
+the docking ring. A stuck-open thruster is not something it looks for.
+
 ## Table
 
 `RCS.ThrTbl` (`fsw/tables/rcs_thr_tbl.c`, `fsw/inc/rcs_tbl.h`) holds each
 thruster's position relative to the CoM, its push direction and an enable flag,
-plus rated thrust, the minimum and maximum on-times, the specific impulse and
-the propellant alert limit. It is flight software's
+plus rated thrust, the minimum and maximum on-times, the specific impulse, the
+propellant alert limit, and for the weak-thruster monitor the vehicle's mass,
+inertia, IMU position and the limit (`WeakLimit`). It is flight software's
 own copy of the geometry, deliberately separate from the simulation's as-built
 thrusters (`sim/SIM_rpod/Modified_data/geometry.py`). Mismatches are realistic
 misalignment and CoM error. A load is rejected unless the thruster count fits,
@@ -87,6 +104,7 @@ are binary-filtered: the first 8 are sent, and `RESET_COUNTERS` re-arms them.
 |---|---|
 | `fsw/src/rcs.c` | app shell: SB, table, commands, HK |
 | `fsw/src/rcs_alloc.c` | NNLS allocation, PWM, table validation |
+| `fsw/src/rcs_health.c` | the weak-thruster monitor |
 | `fsw/src/rcs_version.h` | app version (reported by NOOP) |
 
 `RCS_Allocate` is bracketed by the ES performance marker `RCS_ALLOC_PERF_ID`

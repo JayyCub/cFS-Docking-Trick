@@ -323,7 +323,7 @@ FDIR is LC watchpoints and actionpoints starting SC stored command sequences. GN
 |----|-----------------------------------|-------------|------------|----------|
 | 0 | GNC HK `TlmStaleSec ≥ 2` AND NOT `Phase == DOCKED` AND NOT `Flags & ABORT_LATCH` | 1 sample | SCH_LAB, 1 Hz wall clock (must run while the sim is silent) | RTS 2: GNC ABORT |
 | 1 | GNC STATE `UnderDeliveryStreak ≥ 3` AND `Phase == APPROACH` | 1 | gnc_app, end of every lock-step cycle | RTS 3: GNC HOLD |
-| 2 | GNC STATE `Flags & NAV_INVALID` AND `Phase == APPROACH` | 10 cycles | gnc_app | RTS 2: GNC ABORT |
+| 2 | GNC STATE `NavLostStreak ≥ 10` AND `Phase == APPROACH`, OR `NavLostStreak ≥ 50` (counted in CORRECT, APPROACH and HOLD once the solution has been valid) | 1 | gnc_app | RTS 2: GNC ABORT |
 | 3 | NAV SOLUTION `ConsecRpsRejects ≥ 5` AND `Phase == APPROACH` | 1 | gnc_app | RTS 3: GNC HOLD |
 | 4 | GNC STATE `OverspeedStreak ≥ 5` (GNC counts it in APPROACH and HOLD) | 1 | gnc_app | RTS 3: GNC HOLD |
 | 5 | GNC STATE `CorridorStreak ≥ 5` (counted inside 20 m) | 1 | gnc_app | RTS 2: GNC ABORT |

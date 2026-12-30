@@ -279,6 +279,8 @@ def main():
     rows.append(("Dragon mass", "%g kg (dry %g + prop %g)" % (wet_mass, ns["DRAGON_DRY_MASS"], ns["DRAGON_PROP_MASS"]),
                  "%g kg" % fsw_mass, "%+.1f %%" % (100 * (fsw_mass - wet_mass) / wet_mass)))
     fsw_I = c_field(gnc_c, "Inertia_kgm2")
+    if c_field(rcs_c, "Mass_kg") != fsw_mass or list(c_field(rcs_c, "Inertia_kgm2")) != list(fsw_I):
+        fails.append("rcs_thr_tbl.c and gnc_param_tbl.c disagree on the vehicle's mass or inertia")
     rows.append(("Dragon inertia", "dry %s kg m2 + propellant" % fmt_vec(ns["DRAGON_DRY_INERTIA"], "%g"),
                  fmt_vec(fsw_I, "%g") + " kg m2",
                  "%+.0f %% (dry, max axis)" % max((100 * (fsw_I[i] - ns["DRAGON_DRY_INERTIA"][i]) /
@@ -313,6 +315,7 @@ def main():
         ("ISS attitude drift time", rec["hw.sensors.iss_att_tau"], c_field(nav_c, "IssAttErrTau_s"), "s"),
         ("relative GPS sigma (per axis)", rec["hw.sensors.gps_indep_sigma"] * math.sqrt(2.0),
          c_field(nav_c, "RelGpsSigma_m"), "m"),
+        ("relative GPS drift time", rec["hw.sensors.gps_tau"], c_field(nav_c, "RelGpsTau_s"), "s"),
     ]
     for label, s, f, unit in noise:
         if isinstance(s, tuple):

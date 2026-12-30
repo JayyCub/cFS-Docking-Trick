@@ -6,7 +6,8 @@
 #
 # Tests are named coverage-rcs-<unit>:
 #   rcs_alloc  rcs_alloc.c alone (NNLS allocation, PWM, table validation)
-#   rcs        rcs.c with the real rcs_alloc.c: the app is driven through
+#   rcs_health rcs_health.c with the allocator (the weak-thruster monitor)
+#   rcs        rcs.c with the real rcs_alloc.c and rcs_health.c: the app is driven through
 #              RCS_Main, so ACT_REQ -> THRUSTER_CMD is checked end to end
 #
 ##################################################################
@@ -40,9 +41,18 @@ add_cfe_coverage_test(rcs rcs_alloc
 add_cfe_coverage_dependency(rcs rcs_alloc rcs_internal rcs_globals)
 target_link_libraries(coverage-rcs-rcs_alloc-testrunner m)
 
+add_cfe_coverage_test(rcs rcs_health
+  "${PROJECT_SOURCE_DIR}/unit-test/rcs_health_tests.c"
+  "${RCS_SRC_DIR}/rcs_health.c"
+  "${RCS_SRC_DIR}/rcs_alloc.c"
+)
+add_cfe_coverage_dependency(rcs rcs_health rcs_internal rcs_globals)
+target_link_libraries(coverage-rcs-rcs_health-testrunner m)
+
 add_cfe_coverage_test(rcs rcs
   "${PROJECT_SOURCE_DIR}/unit-test/rcs_tests.c"
   "${RCS_SRC_DIR}/rcs.c"
+  "${RCS_SRC_DIR}/rcs_health.c"
   "${RCS_SRC_DIR}/rcs_alloc.c"
 )
 add_cfe_coverage_dependency(rcs rcs rcs_internal)

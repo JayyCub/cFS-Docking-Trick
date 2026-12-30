@@ -89,11 +89,16 @@ void RCS_UT_QueueActReq(uint32 Seq, int32 Phase, const float Lin[3], const float
 void RCS_UT_QueueActReqSized(size_t Size);
 void RCS_UT_QueueCmd(uint16 FcnCode, size_t Size);
 void RCS_UT_QueueThrusterUse(uint8 Thruster, uint8 InUse);
+void RCS_UT_QueueSimState(uint32 Seq, uint32 SensorValid, uint32 MechFlags, const float DeltaV[3], const float Rate[3]);
 void RCS_UT_QueueMsg(uint32 MsgIdValue, size_t Size);
 void RCS_UT_QueueRecvError(int32 Status);
 
 /* Physics checks from the table geometry, independent of the allocator */
 void RCS_UT_Achieved(const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUSTERS], double Force[3],
                      double Torque[3]);
+
+/* What an IMU at ImuPos_m feels when thruster i delivers Share[i] of its commanded thrust (the vehicle of the table) */
+void RCS_UT_Imu(const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUSTERS],
+                const double Share[RCS_MAX_THRUSTERS], float DeltaV[3], float DeltaRate[3]);
 
 #endif /* RCS_TEST_UTILS_H */

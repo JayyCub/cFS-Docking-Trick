@@ -1182,6 +1182,7 @@ static void GNC_APP_PublishState(const NAV_SolutionMsg_t *Msg, const GNC_APP_Inp
     st->AngImpulseReq_Nms[2] = ctrl->Lz;
     st->OverspeedStreak      = (GNC_APP_Data.OverspeedStreak > 0xFFFF) ? 0xFFFF : (uint16)GNC_APP_Data.OverspeedStreak;
     st->CorridorStreak       = (GNC_APP_Data.CorridorStreak > 0xFFFF) ? 0xFFFF : (uint16)GNC_APP_Data.CorridorStreak;
+    st->NavLostStreak        = (GNC_APP_Data.NavLostStreak > 0xFFFF) ? 0xFFFF : (uint16)GNC_APP_Data.NavLostStreak;
     st->AttLossStreak        = (GNC_APP_Data.AttLossStreak > 0xFFFF) ? 0xFFFF : (uint16)GNC_APP_Data.AttLossStreak;
     st->DriftSafeRange_m     = GNC_APP_Data.DriftSafeRange_m;
     st->CamDv_ms             = GNC_APP_Data.CamDv_ms;
@@ -1546,6 +1547,18 @@ static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
             GNC_APP_Data.CorridorStreak++;
         else
             GNC_APP_Data.CorridorStreak = 0;
+
+        /* Loss of relative navigation. Translation coasts without it, so a HOLD
+        ** next to the station drifts. GO may come before NAV has converged:
+        ** that is not a loss. */
+        if (!auto_)
+            GNC_APP_Data.NavAcquired = false;
+        else if (tlm.RelNavValid)
+            GNC_APP_Data.NavAcquired = true;
+        if (GNC_APP_Data.NavAcquired && !tlm.RelNavValid)
+            GNC_APP_Data.NavLostStreak++;
+        else
+            GNC_APP_Data.NavLostStreak = 0;
 
         /* Loss of attitude control. Flights may start far off attitude, so the
         ** error check arms once the error has settled; a cycle without a valid

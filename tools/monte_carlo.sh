@@ -16,9 +16,20 @@
 # and truth recording are in run_logs/mc_<stamp>/seed_<n>/; a short report is
 # printed at the end. Watch a run from a browser or phone with
 # tools/mc_dashboard.py.
+#
+# RPOD_FAILURES=1 gives each seed one random hardware failure as well, and ends
+# the run with tools/failure_report.py: how often Dragon stayed safe. No GO is
+# sent after an automatic stop, and there is no baseline to compare with.
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "${RPOD_FAILURES:-0}" = 1 ]; then
+    if [ -n "${MC_BASELINE:-}" ]; then
+        echo "monte_carlo: the baseline has no failures in it; unset MC_BASELINE or RPOD_FAILURES"
+        exit 2
+    fi
+    export RPOD_STRICT_GO=1
+fi
 FIRST="${1:-1}"
 LAST="${2:-20}"
 OUT="$ROOT/run_logs/mc_$(date +%Y%m%d_%H%M%S)"
@@ -113,6 +124,12 @@ for seed, e in err:
     print("  seed %s: %s" % (seed, e))
 EOF
 echo "results: $RESULTS"
+
+if [ "${RPOD_FAILURES:-0}" = 1 ]; then
+    echo
+    python3 "$ROOT/tools/failure_report.py" "$OUT"
+    exit
+fi
 
 # Regression gate: MC_BASELINE=<results.jsonl> compares this run against it
 if [ -n "${MC_BASELINE:-}" ]; then

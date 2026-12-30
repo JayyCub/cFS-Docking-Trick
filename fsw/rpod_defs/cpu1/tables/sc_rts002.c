@@ -5,7 +5,7 @@
 ** Overrides apps/sc/fsw/tables/sc_rts002.c. Started by these LC actionpoints
 ** (fsw/rpod_defs/cpu1/tables/lc_def_adt.c):
 **   AP 0  sim link silent >= 2 s, neither docked nor already aborted
-**   AP 2  NAV relative solution unusable on approach for 10 cycles
+**   AP 2  NAV relative solution lost for 10 cycles in APPROACH, 50 in CORRECT/HOLD
 **   AP 5  outside the approach cone inside 20 m for 5 cycles
 **   AP 7  attitude error above 12 deg, after settling, for 5 cycles
 ** ABORT latches GNC and, unless it is already stopped or captured, flies the

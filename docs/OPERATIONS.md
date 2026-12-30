@@ -117,7 +117,10 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 | `nominal` | 25 m, everything working (the default) | Docks |
 | `far_start` | Starts 55 m out and about 7 m off the docking axis | Docks |
 | `thruster_out` | One of the four forward-pushing Dracos stops firing at 300 s, on the approach | Fault protection holds and waits for you |
+| `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | Aborts and retreats |
+| `thruster_slow` | One of the forward-pushing Dracos opens and closes 0.1 s late, from 60 s | Docks |
 | `lidar_dropout` | LIDAR blind for 15 s from 300 s, on the approach | Docks |
+| `lidar_loss` | The LIDAR dies for good at 300 s, on the approach | Aborts and retreats |
 | `gps_outage` | Dragon's GPS receiver off from 60 s | Docks |
 | `star_tracker_outage` | No star tracker from 250 s to 370 s, on the approach | Docks |
 | `imu_failure` | The inertial unit dies at 300 s, on the approach | Aborts and retreats |
@@ -150,6 +153,7 @@ Simulation switches (environment variables, see the top of `RUN_nominal/input.py
 | `RPOD_STOP=<s>` | Stop time (default 3600 s) |
 | `RPOD_NO_CFS=1` | Run the world without flight software (valves closed): dynamics checks, viewer work |
 | `RPOD_SEED=<n>` | Monte Carlo case: dispersed start, mass properties, orbit geometry, hardware errors |
+| `RPOD_FAILURES=1` | With `RPOD_SEED`: one random hardware failure at a random time |
 | `RPOD_SCENARIO=<name>` | Start pose and failures ([Scenarios](#scenarios)); combines with `RPOD_SEED` |
 | `RPOD_CFS_HOST`, `RPOD_VS_PORT` | Where SIM_IO is; variable-server port |
 
@@ -269,6 +273,8 @@ tools/sim_set.py hw.sensors.st_fail 1      # star trackers off    -> attitude on
 tools/sim_set.py hw.sensors.iss_link_fail 1  # no ISS broadcast   -> LVLH lost after 30 s
 tools/sim_set.py "hw.rcs.health[5]" 0.7    # Draco T05 at 70 % (0 = dead, 1 = healthy), as the console's panel does
 tools/sim_set.py "hw.rcs.enabled[5]" 0     # Draco T05 fails closed (flight software doesn't know)
+tools/sim_set.py "hw.rcs.stuck_open[8]" 1  # Draco T08 jams open: full thrust until its propellant is gone
+tools/sim_set.py "hw.rcs.open_delay_s[4]" 0.05   # Draco T04 opens 50 ms late (0 to 0.1; close_delay_s likewise)
 tools/sim_set.py docking.mech.mode         # read a value
 ```
 
@@ -368,7 +374,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `SC 73: RTS Number 001 Started` … `LC 28: Set LC state command: new state = 1` | — | Boot: fault protection armed. If these are missing, FDIR is off. |
 | `LC 1000: GNC sim link loss: ABORT : AP = 0 …` | LC 1000 | Fault protection saw ≥ 2 s of sim silence and started RTS 2 (GNC ABORT). |
 | `LC 1001: Axial under-delivery: HOLD : AP = 1 …` | LC 1001 | Axial burns delivered < 50 % of predicted Δv for 3 cycles on approach; RTS 3 (GNC HOLD). |
-| `LC 1002: NAV lost on approach: ABORT …` | LC 1002 | NAV's relative solution was unusable for 2 s during APPROACH; RTS 2 (GNC ABORT). |
+| `LC 1002: Relative navigation lost: ABORT …` | LC 1002 | NAV's relative solution was good, then unusable for 2 s in APPROACH or 10 s in CORRECT or HOLD; RTS 2 (GNC ABORT). A LIDAR silent for 30 s has this effect. |
 | `LC 1003: LIDAR fixes rejected: HOLD …` | LC 1003 | 5 LIDAR fixes in a row failed NAV's gate during APPROACH; RTS 3 (GNC HOLD). |
 | `NAV: ISS attitude correction at its limit …` | NAV 18 | The LIDAR and the station's broadcast attitude disagree by more than the 0.15° NAV will correct. Should not happen in a nominal run; look for a misaligned LIDAR or a bad ISS broadcast. |
 | `NAV: attitude filter initialised from the star tracker` | NAV 16 | First attitude fix. The gyro bias estimate settles over the first minute or two. |
@@ -378,6 +384,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `LC 1007: Attitude control lost: ABORT …` | LC 1007 | Attitude error above 12° for 5 cycles after settling, or turning faster than 2.5°/s; RTS 2 (GNC ABORT → retreat). Usually failed thrusters. GNC refuses GO while Dragon is turning faster than 0.3°/s; find out why before you send it. |
 | `RCS: high propellant use — X kg in the last 300 cycles …` | RCS 9 | More than 9 kg commanded in 60 s; healthy flights stay under 6.4 kg. An alert only: nothing is commanded. Usually the thrusters are fighting a failed one. A second event 9 says when use is back to normal. If you know which one failed, take it out of use. |
 | `RCS: T08 out of use (out of use: 0x0100)` | RCS 10 | `thruster-out` accepted. `RCS: T05 not changed — the rest could not control the vehicle` is a refusal. |
+| `RCS: T08 looks weak — delivers about 3 % of its commanded thrust` | RCS 11 | Flight software's own finding, from the IMU. An alert only. Take the thruster out of use with `thruster-out 8`, then GO if Dragon is holding. It cannot judge a thruster that does not fire, while Dragon turns faster than 2°/s, or during contact, and may miss one at 70 % or more. `RCS: T08 delivers its thrust again` clears it. |
 | `LC 60: AP failed while passive` | LC 60 | The fault is still present but the response already ran. Run `rearm` once recovered. For AP = 6 this is the table-checksum alert, which is always passive. |
 | `CS 29: Checksum Failure: Table T, Expected …, Calculated …` | CS 29 | Table T changed in memory without a table load (corruption). LC AP6 reports it. If you loaded T on purpose, send CS "Recompute Table" for it: CS keeps the old reference until then. |
 | `HS …: App Monitor Failure: APP:(NAME): Action: Event Only` | HS | A flight app stopped running (hung), not just a paused sim. |
@@ -393,7 +400,7 @@ cFS watches for these faults on its own (LC decides, SC responds). The response 
 |-------|---------------|--------------------|
 | Sim link loss | No SIM_STATE for 2 s while not docked and not already aborted (fires about 4 s after the sim stops) | **ABORT** |
 | Axial thruster under-delivery | During APPROACH, 3 cycles in a row where the accelerometer measures less than half the Δv the axial burns should have given | **HOLD** |
-| Navigation lost on approach | During APPROACH, NAV's relative solution unusable for 10 cycles (2 s) in a row | **ABORT** |
+| Relative navigation lost | NAV's relative solution, once good, unusable for 10 cycles (2 s) in a row in APPROACH, or 50 (10 s) in CORRECT or HOLD. NAV also calls it unusable 30 s after the last LIDAR fix | **ABORT** |
 | LIDAR disagreeing on approach | During APPROACH, 5 LIDAR fixes in a row rejected by NAV's innovation gate | **HOLD** |
 | Approach overspeed | During APPROACH or HOLD, closing faster than the approach envelope (0.36 m/s beyond 20 m, tapering to 0.15 m/s inside 10 m) for 5 cycles | **HOLD** |
 | Out of the approach corridor | Inside 20 m, outside the 15° approach cone for 5 cycles | **ABORT** |
@@ -455,6 +462,7 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |
 | Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | 1–2 min |
 | Monte Carlo | `tools/monte_carlo.sh 1 20` | ~2 min per case |
+| Monte Carlo with random failures | `RPOD_FAILURES=1 tools/monte_carlo.sh 1 100`: how often Dragon stays safe (`tools/failure_report.py`, also run on its own over an earlier run) | ~2 min per case |
 | Watch a Monte Carlo in the browser | `python3 tools/mc_dashboard.py`, or `--lan` for a phone (below) | - |
 | Monte Carlo regression gate | `MC_BASELINE=tests/mc_baseline/seeds_1_20.jsonl tools/monte_carlo.sh 1 20`, or `python3 tools/mc_compare.py <baseline> <candidate>` | seconds after the run |
 | Profiling (Trick per-job timing) | `tools/closed_loop.sh RUN_profile 1100`, then read `RUN_profile/log_frame_userjobs_main.trk` | ~1 min |

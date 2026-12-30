@@ -26,6 +26,9 @@ ASSUMPTIONS AND LIMITATIONS:
     ((Thrust is applied at the nozzle location along the (misaligned) nozzle axis.)
      (Plume impingement on the target is not modelled.)
      (Thrust does not depend on tank pressure / blowdown.)
+     (A thruster stuck open fires at its full thrust times its health until the
+      fault is removed. There is no isolation valve to shut it off with.)
+     (A slow valve is a pure delay on opening and on closing.)
      (A thruster with health below 1 keeps the nominal specific impulse, so its
       propellant flow drops in proportion to its thrust. A real weak thruster
       would also burn less efficiently.))
@@ -59,6 +62,9 @@ public:
 
     /* ---- failure injection (may be changed at any time while running) ---- */
     double health[RPOD_RCS_MAX_THRUSTERS];         //!< trick_units(--) share of its thrust a thruster delivers, 0 (dead) to 1; update() limits it
+    int stuck_open[RPOD_RCS_MAX_THRUSTERS];        //!< trick_units(--) 1 = fires whatever is commanded (enabled thrusters only)
+    double open_delay_s[RPOD_RCS_MAX_THRUSTERS];   //!< trick_units(s) slow valve: opens this late, 0 to 0.1; update() limits it
+    double close_delay_s[RPOD_RCS_MAX_THRUSTERS];  //!< trick_units(s) slow valve: closes this late, 0 to 0.1; update() limits it
 
     /* Hardware dispersions (1-sigma), drawn once at initialization */
     unsigned int seed;              //!< trick_units(--)
@@ -95,7 +101,11 @@ public:
     void update(double t, double dt, const double com_struct[3]);
 
 private:
-    double average_level(int i, double t0, double t1) const;
+    /* The pulse before the current one: a slow valve can still be delivering it. */
+    double prev_open_t[RPOD_RCS_MAX_THRUSTERS];  //!< trick_units(s)
+    double prev_close_t[RPOD_RCS_MAX_THRUSTERS]; //!< trick_units(s)
+
+    double average_level(double t_open, double t_close, double t0, double t1) const;
 };
 
 } // namespace rpod

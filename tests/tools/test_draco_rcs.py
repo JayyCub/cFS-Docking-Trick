@@ -97,5 +97,103 @@ class ThrusterHealth(unittest.TestCase):
                 self.assertEqual(self.fly(value), self.fly(health))
 
 
+# One thruster, commanded every 0.2 s with the on-times given. Arguments: opening
+# delay, closing delay, stuck open from step 20 to step 60, enabled, on-times.
+VALVE_MAIN = r"""
+#include "rcs/include/draco_rcs.hh"
+#include <cstdio>
+#include <cstdlib>
+int main(int argc, char ** argv)
+{
+    rpod::DracoRcs r;
+    r.num_thrusters = 1;
+    r.initialize();
+    r.open_delay_s[0] = std::strtod(argv[1], nullptr);
+    r.close_delay_s[0] = std::strtod(argv[2], nullptr);
+    r.enabled[0] = std::atoi(argv[4]);
+    const double com[3] = {0.0, 0.0, 0.0};
+    for(int k = 0; k < 40 * (argc - 5) + 40; ++k)
+    {
+        if(k % 40 == 0 && k / 40 < argc - 5)
+        {
+            const double on[RPOD_RCS_MAX_THRUSTERS] = {std::strtod(argv[5 + k / 40], nullptr)};
+            r.command(on, 0.005 * k);
+        }
+        r.stuck_open[0] = std::atoi(argv[3]) && k >= 20 && k < 60;
+        r.update(0.005 * k, 0.005, com);
+        std::printf("%.17g %.17g\n", r.level[0], r.prop_used_kg);
+    }
+    std::printf("%.17g %.17g\n", r.open_delay_s[0], r.close_delay_s[0]);
+}
+"""
+
+
+# Verifies: SIM-009 (stuck-open thrusters and slow valves)
+@unittest.skipUnless(CXX, "no C++ compiler")
+class ValveFaults(unittest.TestCase):
+    STEP = 0.005
+
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        src, cls.exe = Path(tmp.name, "v.cc"), Path(tmp.name, "v")
+        src.write_text(VALVE_MAIN)
+        subprocess.run([CXX, "-std=c++11", "-O1", "-Wall", "-Wextra", "-I", MODELS, "-o", cls.exe, src,
+                        MODELS / "rcs/src/draco_rcs.cc"], check=True)
+
+    def fly(self, *on, opening=0, closing=0, stuck=0, enabled=1):
+        """(level each 5 ms step, propellant used, the delays as limited)"""
+        rows = [[float(x) for x in line.split()] for line in subprocess.run(
+            [self.exe, *map(str, (opening, closing, stuck, enabled, *on))],
+            capture_output=True, text=True, check=True).stdout.splitlines()]
+        return [r[0] for r in rows[:-1]], rows[-2][1], rows[-1]
+
+    def seconds(self, levels):
+        return sum(levels) * self.STEP
+
+    def test_a_late_opening_shortens_the_pulse_and_moves_it(self):
+        good, late = self.fly(0.1)[0], self.fly(0.1, opening=0.05)[0]
+        self.assertEqual(late[:10], [0.0] * 10)
+        self.assertAlmostEqual(self.seconds(good) - self.seconds(late), 0.05, places=9)
+
+    def test_a_late_closing_lengthens_the_pulse(self):
+        good, late = self.fly(0.1)[0], self.fly(0.1, closing=0.03)[0]
+        self.assertEqual(late[:20], good[:20])
+        self.assertAlmostEqual(self.seconds(late) - self.seconds(good), 0.03, places=9)
+
+    def test_equal_delays_only_move_the_pulse(self):
+        good, late = self.fly(0.1, 0.05)[0], self.fly(0.1, 0.05, opening=0.05, closing=0.05)[0]
+        for a, b in zip(good, late[10:]):
+            self.assertAlmostEqual(a, b, places=9)
+
+    def test_a_pulse_too_short_for_the_valve_never_fires(self):
+        self.assertEqual(self.seconds(self.fly(0.02, opening=0.05)[0]), 0.0)
+
+    def test_a_valve_still_open_at_the_next_command_stays_open(self):
+        levels = self.fly(0.2, 0.1, closing=0.05)[0]
+        self.assertEqual(levels[1:60], [1.0] * 59)
+        self.assertEqual(levels[72:], [0.0] * len(levels[72:]))
+
+    def test_a_pulse_in_progress_is_not_lost_when_the_next_is_commanded(self):
+        # 0.15 s commanded, 0.1 s late: still firing when the second command comes
+        good = self.seconds(self.fly(0.15, 0.05)[0])
+        late = self.seconds(self.fly(0.15, 0.05, opening=0.1, closing=0.1)[0])
+        self.assertAlmostEqual(good, late, places=9)
+
+    def test_stuck_open_fires_uncommanded_and_burns_propellant(self):
+        levels, prop, _ = self.fly(0, stuck=1)
+        self.assertEqual(levels, [0.0] * 20 + [1.0] * 40 + [0.0] * 20)
+        self.assertAlmostEqual(prop, 400.0 * 0.2 / (300.0 * 9.80665), places=9)
+
+    def test_a_disabled_thruster_cannot_stick_open(self):
+        self.assertEqual(self.seconds(self.fly(0.1, stuck=1, enabled=0)[0]), 0.0)
+
+    def test_delays_that_make_no_sense_are_limited(self):
+        for value, limited in ((-1, 0.0), (5, 0.1), ("nan", 0.0), ("inf", 0.0)):
+            with self.subTest(value):
+                self.assertEqual(self.fly(0.1, opening=value, closing=value)[2], [limited, limited])
+
+
 if __name__ == "__main__":
     unittest.main()

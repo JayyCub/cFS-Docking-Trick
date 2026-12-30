@@ -65,7 +65,10 @@ typedef struct
                                                 /* from the commanded on-times                      */
     float                     PropWindow_kg;    /* the same over the last RCS_PROP_WINDOW_CYCLES    */
     uint16                    OutOfUseMask;     /* bit i = thruster i taken out of use by command   */
-    uint16                    Spare;
+    uint16                    WeakMask;         /* bit i = thruster i found weak, from the IMU      */
+    uint8                     Thrust_pct[16];   /* share of its commanded thrust each thruster is   */
+                                                /* estimated to deliver, % (0-255; 100 until it has */
+                                                /* fired)                                           */
 } RCS_HkTlm_t;
 
 /* Layout checks: GNC and RCS exchange ACT_REQ on the Software Bus, and the
@@ -73,6 +76,6 @@ typedef struct
 CompileTimeAssert(sizeof(RCS_ActReqMsg_t) == 48, RCS_ActReqLayoutChanged);
 CompileTimeAssert(sizeof(RCS_NoArgsCmd_t) == 8, RCS_NoArgsCmdLayoutChanged);
 CompileTimeAssert(sizeof(RCS_SetThrusterUseCmd_t) == 12, RCS_SetThrusterUseCmdLayoutChanged);
-CompileTimeAssert(sizeof(RCS_HkTlm_t) == 64, RCS_HkLayoutChanged);
+CompileTimeAssert(sizeof(RCS_HkTlm_t) == 80, RCS_HkLayoutChanged);
 
 #endif /* RCS_MSG_H */

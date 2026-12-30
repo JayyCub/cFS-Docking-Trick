@@ -22,6 +22,12 @@ RCS_ThrTbl_t RCS_ThrTbl = {
     /* 0.15 kg/s over 60 s. Healthy flights peak at 0.106 kg/s; holding with
        T08 and T12 dead takes 0.3 kg/s and more. */
     .PropWindowLimit_kg = 9.0f,
+    /* The same vehicle as gnc_param_tbl.c; tools/check_consistency.py compares them */
+    .Mass_kg      = 12000.0f,
+    .Inertia_kgm2 = { 48000.0f, 48000.0f, 24000.0f },
+    .ImuPos_m     = { 0.25f, 0.30f, 0.30f }, /* avionics bay         */
+    /* Healthy thrusters were estimated at 0.83 or more in 220 dispersed flights */
+    .WeakLimit    = 0.75f,
     .Thruster = {
         /*   Pos_m (x, y, z)                  Dir (x, y, z)                   Enabled */
         { { -0.6819f, +0.3990f, +3.5945f }, { +0.0000f, +0.0000f, -1.0000f }, 0 }, /* T00 */

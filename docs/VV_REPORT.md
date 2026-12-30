@@ -102,22 +102,22 @@ Monte Carlo run against them. On the 20-case baseline:
 | Req | Condition | Limit | Mean | Worst | Verdict |
 |---|---|---|---|---|---|
 | MSN-001 | Hard mate, no abort | every case | 20 / 20 | — | Pass |
-| MSN-002 | Closing rate | 0.05–0.10 m/s | 0.0801 m/s | 0.0791–0.0813 m/s | Pass (was a fail: [F-1](#f-1-closing-rate-at-the-idss-upper-limit)) |
-| MSN-003 | Lateral rate | ≤ 0.04 m/s | 0.0011 m/s | 0.0038 m/s | Pass |
-| MSN-004 | Pitch/yaw rate | ≤ 0.20 °/s | 0.037 °/s | 0.080 °/s | Pass |
-| MSN-005 | Roll rate | ≤ 0.20 °/s | 0.015 °/s | 0.042 °/s | Pass |
-| MSN-006 | Lateral misalignment | ≤ 0.10 m | 1.0 cm | 2.2 cm | Pass |
-| MSN-007 | Pitch/yaw misalignment | ≤ 4.0° | 0.51° | 0.68° | Pass |
-| MSN-008 | Roll misalignment | ≤ 4.0° | 0.36° | 0.56° | Pass |
+| MSN-002 | Closing rate | 0.05–0.10 m/s | 0.0802 m/s | 0.0795–0.0814 m/s | Pass (was a fail: [F-1](#f-1-closing-rate-at-the-idss-upper-limit)) |
+| MSN-003 | Lateral rate | ≤ 0.04 m/s | 0.0011 m/s | 0.0022 m/s | Pass |
+| MSN-004 | Pitch/yaw rate | ≤ 0.20 °/s | 0.029 °/s | 0.086 °/s | Pass |
+| MSN-005 | Roll rate | ≤ 0.20 °/s | 0.016 °/s | 0.034 °/s | Pass |
+| MSN-006 | Lateral misalignment | ≤ 0.10 m | 0.9 cm | 1.9 cm | Pass |
+| MSN-007 | Pitch/yaw misalignment | ≤ 4.0° | 0.51° | 0.78° | Pass |
+| MSN-008 | Roll misalignment | ≤ 4.0° | 0.31° | 0.61° | Pass |
 | MSN-009 | Contact, then soft capture, then hard mate | in order | every case | — | Pass |
-| MSN-010 | Propellant, 25 m to contact | ≤ 30 kg | 19.8 kg | 22.8 kg | Pass |
+| MSN-010 | Propellant, 25 m to contact | ≤ 30 kg | 19.2 kg | 21.7 kg | Pass |
 | IF-003 | No lock-step timeouts, corrupt frames or rejected commands | none | none | — | Pass |
 
 Every condition is met in every case with margin. The closing rate sits
 mid-band, 0.02 m/s from either limit. The worst lateral misalignment is under a
 quarter of its limit, and the misalignment angles are under a fifth of theirs.
-The rates have the least margin: the worst pitch/yaw rate is two fifths of its
-limit.
+The rates have the least margin: the worst pitch/yaw rate is just over two fifths of
+its limit.
 
 **What 20 cases can show.** All 20 cases docking shows, at 95 % confidence,
 that the probability of docking under these dispersions is at least 86 %
@@ -192,7 +192,7 @@ gate before merge (CLAUDE.md). The one exception so far is recorded in
 [F-7](#f-7-spread-of-the-alignment-at-hard-mate).
 
 A change that is meant to move the results replaces the baseline instead. Two
-have done so since v1.0:
+did so after v1.0, and a third is described below the table:
 
 | Metric | v1.0 | Real port layout, exact contact | Capture damping |
 |---|---|---|---|
@@ -208,9 +208,16 @@ have done so since v1.0:
 - **Capture damping** removes Dragon's swing on the ring ([F-7](#f-7-spread-of-the-alignment-at-hard-mate)).
   The peak ring load used to come about 2.5 s after capture, when Dragon bounced
   back into the ring; now it comes at capture.
-- **Hard-mate alignment now has almost no spread**, because the model has no
-  manufacturing or alignment tolerances. The gate will therefore flag any change
+- **Hard-mate alignment now has almost no spread**, because the model pulls
+  the two port frames together exactly. The gate will therefore flag any change
   to it, however small.
+
+**Imperfect docking ports.** The baseline was replaced a third time when the
+dispersions gained small position and alignment errors of the ports and the LIDAR
+(24 December 2026). The run matched the old baseline: means within 0.4 standard
+deviations, spread within 1.6 times. The largest change is the misalignment at first
+contact, 0.62 ± 0.15° against 0.65 ± 0.10°. The old 0.10° was a low draw: the 100
+flights of five earlier runs, before the port errors, give 0.146°.
 
 ### 5.4 Flight software unit tests
 
@@ -520,9 +527,8 @@ shows the same to a lesser degree: 79.6 kg by its end.
 take more than 9 kg (FSW-RCS-006). In two new flights with T08 and T12 dead the
 estimate rose until the alert came, at about 25 kg used. The ground can then take
 a failed thruster out of use (`SET_THRUSTER_USE`, FSW-RCS-007), and the others
-share its work. With T04 dead and taken out of use, Dragon docked. The same with
-T08 and T12 has not had a valid flight yet: two attempts were discarded because
-the test tool mistook the automatic hold for the 3 m hold point.
+share its work. With T08 and T12 dead and taken out of use after the hold, Dragon
+docked on 33.6 kg. With T04 dead and out of use it docked too.
 
 Nothing acts by itself. Without the ground, the hold still burns 0.26 kg/s: 226
 and 229 kg in those two flights.
@@ -594,12 +600,42 @@ software's. It has to be flown in real time to know.
 
 ### F-10 Weak and single failed thrusters go unnoticed
 
-**Status:** open, medium.
+**Status:** detected since 24 December 2026, except small losses; low.
 
 From the same flights: T04 at 70 % or 50 %, T08 dead and T12 dead all docked
 inside the contact limits with no alert. T04 dead from a hold point did raise the
 under-delivery HOLD, but only after 116 to 256 s: that check acts only in
 APPROACH, and Dragon spent the time in CORRECT.
+
+**Fix.** RCS compares what the IMU feels with the valves it commanded, estimates
+each thruster's share of its thrust, and names one that surely delivers less than
+75 % (FSW-RCS-008). It alerts the ground and changes nothing itself. In seven new
+flights (T04 at 50 % or dead, T08 or T12 dead, both dead twice, and T04 dead in
+`thruster_out`) it named each failed thruster and no other. Replayed over 220 recorded healthy, dispersed flights it
+named none.
+
+T04 at 70 % still goes unnoticed, and still docks inside the limits: a loss that
+small is hard to tell from the spread between good thrusters. A thruster that
+fires when it should not is outside this check.
+
+### F-11 A dead LIDAR was not noticed
+
+**Status:** fixed on 24 December 2026.
+
+No scenario had the LIDAR fail for good. Flown for the first time (`lidar_loss`,
+dead from 300 s), Dragon went on at 0.1 m/s from 17 m to 2.9 m from the port, then
+stayed 2 to 3.5 m from it for 14 minutes, up to 3.2 m off the axis. NAV called its
+solution valid throughout. It had fallen back on relative GPS, whose error is about
+a metre and drifts over minutes, and averaged it as if it were fresh noise every
+0.2 s. The corridor check uses the same wrong position, so it saw nothing.
+
+**Fix.** NAV weighs relative GPS as a drifting error, and calls relative navigation
+invalid 30 s after the last LIDAR fix (FSW-NAV-013). That now aborts from CORRECT
+and HOLD too, not only from APPROACH (FSW-FDP-003). The same scenario, flown again:
+ABORT 58 s after the failure, never closer than 12.7 m, 80 m away at the end. Of
+that, 32 s is the design; the rest is probably SC's 1 Hz wake-up at some 25 times
+real time (see F-9). The 15 s
+dropout still docks.
 
 ## 8. Credibility assessment
 

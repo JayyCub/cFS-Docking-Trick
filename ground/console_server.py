@@ -281,7 +281,8 @@ def _decode_rcs_hk(data: bytes):
     hk = db.RCS_HK.decode(data)
     if hk is None:
         return None
-    hk.pop("spare")
+    hk["thrust_pct"] = [hk.pop(f"thrust_pct_T{i:02d}") for i in range(db.N_THRUSTERS)]
+    hk["weak"] = _bits(hk.pop("weak_mask"), range(db.N_THRUSTERS))
     hk["out_of_use"] = _bits(hk.pop("out_of_use_mask"), range(db.N_THRUSTERS))
     hk["fired"] = _bits(hk["last_fired_mask"], range(db.N_THRUSTERS))
     return {"rcs": hk}
@@ -407,6 +408,7 @@ def _state_view(st: dict) -> dict:
         "streak": st["under_delivery_streak"],
         "overspeed": st["overspeed_streak"],
         "corridor": st["corridor_streak"],
+        "nav_lost": st["nav_lost_streak"],
         "att_loss": st["att_loss_streak"],
         "drift_safe_m": st["drift_safe_range_m"],
         "cam_dv": st["cam_dv_ms"],

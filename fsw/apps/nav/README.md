@@ -31,8 +31,10 @@ Each cycle `NAV_Step` runs:
    in LVLH, plus accelerometer bias). It propagates with Clohessy-Wiltshire
    dynamics and the IMU delta-v, and updates on LIDAR range, azimuth and
    elevation, with the same gate and re-initialisation as the attitude filter.
-   Relative GPS is used only on cycles without a LIDAR fix. The covariance is in
-   double precision with a Joseph-form update.
+   Relative GPS is used only on cycles without a LIDAR fix, weighted for an error
+   that drifts over `RelGpsTau_s`: repeated readings hardly improve on one. The
+   solution is valid only within `RpsFixMaxAge_s` of the last LIDAR fix used. The
+   covariance is in double precision with a Joseph-form update.
 
 From those it forms the docking-port quantities in the docking frame D: port
 offset and velocity (including omega x r), range, closing speed, lateral offset,

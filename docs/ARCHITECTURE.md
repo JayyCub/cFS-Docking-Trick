@@ -286,6 +286,8 @@ The ISS is placed with orbital elements (418 km, 51.64°, e = 0.0004). Dragon st
 
 `health[i]` (0 dead to 1, the default) is for failures injected in flight: it scales a thruster's force, torque and propellant flow from the next 5 ms step, even in the middle of a pulse, and the model limits whatever is written to it. It is separate from `enabled` (configuration, and what scenarios switch off) and from the unit-to-unit thrust error. A weak thruster keeps its nominal specific impulse, a simplification. Flight software is not told.
 
+Two more failures can be injected the same way. `stuck_open[i]` jams a valve open: the thruster fires at full thrust (times its health) whatever is commanded, and burns propellant all the while. `open_delay_s[i]` and `close_delay_s[i]` (0 to 0.1 s, limited by the model) make a valve open or close late; a pulse that runs past the end of its cycle is finished in the next one. With neither set, the thrust is bit for bit what it was without them.
+
 ### 7.4 ISS attitude control (`IssAttitudeControl`)
 The ISS isn't locked in place. A control-moment-gyro style controller holds it at the **gravity-gradient equilibrium of the current stack**: its principal axes on the LVLH axes, re-computed every 10 s from the root body's composite inertia. When Dragon hard-mates, the stack inertia changes and the station slowly re-trims, as the real one does. Output torque is limited to 500 N·m per axis and stored momentum to 19,000 N·m·s (four CMGs). Above 80 % of capacity, thrusters desaturate it. Contact loads during docking really move the station, and it really pushes back.
 
@@ -431,7 +433,7 @@ flowchart TB
   z   = q_L_T · TargetPortPos_T − q_L_B · p_B                         CoM relative to ISS CoM
   ```
 - *Measurement covariance:* built from the exact Jacobian of p_S(range, az, el), so range noise lies along the true line of sight. An early version put it along the boresight, and the gate then rejected good fixes inside 1 m. It also adds the attitude uncertainty swinging the lever arm, and the ISS attitude-broadcast jitter swinging the 18 m port lever arm (without that term the filter rejected good fixes inside 3 m).
-- *Relative GPS:* on cycles without a LIDAR fix, chaser GPS minus the ISS broadcast, rotated to LVLH, is a coarse position update (σ 1 m; the errors the two receivers share cancel). It can also initialise the filter, though relative nav only becomes valid once the LIDAR has tightened it.
+- *Relative GPS:* on cycles without a LIDAR fix, chaser GPS minus the ISS broadcast, rotated to LVLH, is a coarse position update (σ 1 m; the errors the two receivers share cancel). It can also initialise the filter, though relative nav only becomes valid once the LIDAR has tightened it. The error that is left drifts over minutes (`RelGpsTau_s`), so NAV gives each reading only the weight that a drifting error deserves; taken as fresh noise every cycle, a few seconds of readings would look good to centimetres. Relative nav also ends when the last LIDAR fix used is older than `RpsFixMaxAge_s` (30 s): a short dropout is ridden out, a dead LIDAR leads to ABORT.
 - *Rejection and recovery:* the same 6σ gate. After **10 consecutive rejections** (for example after a scenario reset teleports the chaser) the filter trusts the sensor and re-initialises.
 - *Validity:* relative nav is **valid** while position σ ≤ 0.5 m and velocity σ ≤ 5 mm/s.
 
@@ -550,7 +552,7 @@ flowchart LR
     subgraph MEAS["Measure (flight apps)"]
         M0["GNC HK: TlmStaleSec"]
         M1["GNC STATE: UnderDeliveryStreak"]
-        M2["GNC STATE: NAV_INVALID flag"]
+        M2["GNC STATE: NavLostStreak"]
         M3["NAV SOLUTION: ConsecRpsRejects"]
         M4["GNC STATE: OverspeedStreak"]
         M5["GNC STATE: CorridorStreak"]
@@ -585,7 +587,7 @@ flowchart LR
 |---|---|---|---|
 | 0 | Sim link loss | No `SIM_STATE` for ≥ 2 s, not docked, not already aborted (sampled at 1 Hz wall clock, ~4 s end to end) | ABORT |
 | 1 | Axial thruster under-delivery | Accelerometer sees < 50 % of the predicted Δv for 3 cycles, in APPROACH | HOLD |
-| 2 | Navigation lost on approach | NAV relative solution invalid for 10 cycles, in APPROACH | ABORT |
+| 2 | Relative navigation lost | NAV relative solution invalid for 10 cycles in APPROACH, or 50 in CORRECT/HOLD, after it was valid (a filter restart after a LIDAR jump takes about 20). A LIDAR that stays silent gets here after 30 s | ABORT |
 | 3 | LIDAR disagreement | ≥ 5 LIDAR fixes rejected in a row, in APPROACH | HOLD |
 | 4 | Approach overspeed | Above the closing-speed envelope for 5 cycles (APPROACH/HOLD) | HOLD |
 | 5 | Out of the corridor | Outside the cone inside 20 m for 5 cycles | ABORT |
@@ -767,6 +769,7 @@ The closed loop once per seed, with `RPOD_SEED` turning on `Modified_data/disper
 |---|---|
 | Start state | Position 0.6 m (1σ per axis) around nominal; extra attitude error 4° (1σ); residual drift 3 mm/s |
 | Mass properties | Dry mass ±2 %, CoM 2 cm lateral / 5 cm axial, propellant load ±100 kg |
+| Docking ports and LIDAR | Position and alignment of each part as built, 1σ per axis: Dragon's port 2 mm and 0.05°, the station's port 10 mm and 0.10°, its reflectors 1 mm and 0.03° more, the LIDAR 2 mm and 0.05° (assumed values) |
 | Orbit | ISS true anomaly and orbit plane uniform: Sun angle, eclipses and star-tracker blinding all vary |
 | Sensors | Gyro bias 2e-6 rad/s, accelerometer bias 3e-5 m/s² (1σ), IMU location 5 cm, independent noise seeds |
 | Thrusters | Independent seed for the unit thrust (2 %) and pointing (0.3°) errors |
@@ -779,13 +782,13 @@ Flight software keeps its nominal tables throughout, so every dispersion is a mo
 |---|---|
 | Hard mate reached | **20 / 20**, no aborts |
 | Closing speed at contact | 0.080 m/s mean (0.079–0.081; IDSS band 0.05–0.10) |
-| Lateral miss at contact | 1.0 cm mean, 2.2 cm worst |
-| Misalignment at contact | 0.65° mean, 0.79° worst |
+| Lateral miss at contact | 0.9 cm mean, 1.9 cm worst |
+| Misalignment at contact | 0.62° mean, 0.87° worst |
 | Soft capture | all three latches on first contact, every case |
-| Hard-mate alignment | 0.003 mm lateral and 0.003° worst; the model has no manufacturing or alignment tolerances, so real ports would not line up this well |
-| Propellant, 25 m to contact | 19.8 kg mean, 22.8 kg worst |
+| Hard-mate alignment | 0.003 mm lateral and 0.003° worst; the hard-mate model pulls the two port frames together exactly, so real ports would not line up this well |
+| Propellant, 25 m to contact | 19.2 kg mean, 21.7 kg worst |
 | Lock-step and link | no timeouts, no corrupt or rejected frames (an earlier 20-case run saw 7 single-cycle host/Docker stalls in ~110,000 cycles, each re-engaged on the next cycle) |
-| Against the previous baseline | capture damping added ([§7.5](#75-the-docking-system-dockingmechanism)): average peak ring load falls from 1.2 to 0.3 kN and hard-mate misalignment from 0.17° to 0.003°; every other metric's mean within 0.3 baseline sd, spread within 1.4× (`tools/mc_compare.py`) |
+| Against the previous baseline | small port and LIDAR errors added to the dispersions: every metric's mean within 0.4 baseline sd, spread within 1.6× (`tools/mc_compare.py`). The misalignment at contact spreads more, 0.15° against 0.10° ([VV_REPORT.md §5](VV_REPORT.md#5-analyses)) |
 | IDSS contact conditions | all met in every case (`tools/mc_verify.py`; [VV_REPORT.md §4](VV_REPORT.md#4-mission-results-against-the-idss-contact-conditions)) |
 
 ```bash
@@ -795,6 +798,8 @@ python3 tools/mc_compare.py <baseline.jsonl> <candidate.jsonl>    # or compare t
 ```
 
 The Monte Carlo builds the sim and cFS once and flies every case on that build. **Regression gate.** Because closed-loop runs are not bit-for-bit repeatable (§3.4), a change to flight software is judged against a baseline run of the same seeds (`tests/mc_baseline/seeds_1_20.jsonl`, the results in the table above): `tools/mc_compare.py` fails if any case loses docking, aborts or reports a link, lock-step or summary error, and flags any metric whose mean moved by more than one baseline standard deviation or whose spread more than doubled.
+
+**With random failures.** `RPOD_FAILURES=1` gives each seed one hardware failure at a random time between 60 and 500 s as well: a thruster dead, weak, stuck open or slow, two thrusters dead, or a sensor or the ISS broadcast lost. `tools/failure_report.py` then judges each flight from the truth recording (docked, held, backed off, or unsafe) and gives the share that stayed safe with its 95 % interval. The mix of failures is chosen to exercise every response, not to match failure rates of real hardware. No GO is sent after an automatic stop, and there is no baseline.
 
 This replaces the stand-alone C Monte Carlo (`dock_mc.c`) and NAV harness (`nav_filter_sim.c`) of the Unity era. Both carried their own simplified world in the old frames; the Trick/JEOD world is now the only truth model.
 
@@ -930,6 +935,7 @@ cFS-Docking-Trick/
 │   ├── mm.py, fm.py, cfdp_get.py   memory diagnostics, file listings, CFDP file downlink
 │   ├── closed_loop.sh, auto_go.py   unattended cFS + sim run
 │   ├── monte_carlo.sh, run_summary.py, mc_compare.py   Monte Carlo, verdicts, regression gate
+│   ├── failure_report.py         random-failure Monte Carlo: how often Dragon stayed safe
 │   ├── mc_dashboard.py           watch a Monte Carlo in a browser (read-only)
 │   ├── run_scenarios.py          fly every scenario, check each against its expected ending
 │   ├── thruster_failures.py      fly a list of thruster failures, judge how flight software coped
@@ -957,7 +963,7 @@ Full detail is in [OPERATIONS.md](OPERATIONS.md).
 1. **Install** Docker Desktop, and build NASA Trick and JEOD natively (see OPERATIONS). `scripts/env.sh` points at them.
 2. **Launch:** `./run.sh`. It builds cFS and the sim if needed, starts cFS, the console and the sim in order, waits for lock-step and a valid NAV solution, and opens the console and the viewer.
 3. **Fly:** press **GO** on the console, or run `python3 ground/gnc_cmd.py go`. GNC corrects, approaches, stops at the 20 m and 3 m hold points (press GO at each), and docks; watch the ring take the load, latch and retract in the viewer. The viewer's keyboard sticks take over at any time (MANUAL); GO gives control back.
-4. **Try a fault** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1`. Relative nav needs the IMU, so after 2 s it's "NAV lost" → LC → SC → retreat. Set it back to 0, then `rearm` and `go`. Others: `hw.sensors.rps_fail` (LIDAR blind: NAV dead-reckons, then relative GPS), `hw.rcs.enabled[5] 0` (a Draco fails closed; flight software doesn't know, keeps allocating to it, and the delivered impulse falls short of the commanded one, which is what GNC's actuator-health check watches).
+4. **Try a fault** during the approach: `tools/sim_set.py hw.sensors.imu_fail 1`. Relative nav needs the IMU, so after 2 s it's "NAV lost" → LC → SC → retreat. Set it back to 0, then `rearm` and `go`. Others: `hw.sensors.rps_fail` (LIDAR blind: NAV dead-reckons with relative GPS, and after 30 s the approach aborts), `hw.rcs.enabled[5] 0` (a Draco fails closed; flight software doesn't know, keeps allocating to it, and the delivered impulse falls short of the commanded one, which is what GNC's actuator-health check watches).
 
 ---
 

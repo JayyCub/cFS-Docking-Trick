@@ -31,6 +31,7 @@ NAV_CfgTbl_t NAV_CfgTbl = {
     /* ISS proximity link / relative GPS */
     .IssLinkMaxAge_s = 30.0f, /* broadcast is 1 Hz; ride through a short dropout   */
     .RelGpsSigma_m   = 1.0f,  /* common-mode GPS errors mostly cancel               */
+    .RelGpsTau_s     = 300.0f, /* what is left drifts over minutes                  */
     .IssAttNoise_rad = 5.0e-5f, /* ~0.003 deg broadcast-to-broadcast                */
 
     /* Measurement noise (1-sigma) */
@@ -49,6 +50,7 @@ NAV_CfgTbl_t NAV_CfgTbl = {
     .MaxConsecRejects = 10,       /* 2 s of disagreement at 5 Hz -> re-initialise          */
     .MaxPosSigma_m    = 0.5f,
     .MaxVelSigma_ms   = 0.005f,   /* half GNC's LatEntryVelMax_ms                          */
+    .RpsFixMaxAge_s   = 30.0f,    /* rides out a dropout; 3 m of approach at 0.1 m/s       */
 
     /* Sensor errors estimated by the filters */
     .AccelBiasWalk_mss      = 1e-7f,   /* m/s² per sqrt(s)                                  */
