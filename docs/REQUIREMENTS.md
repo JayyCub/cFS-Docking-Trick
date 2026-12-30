@@ -104,6 +104,7 @@ moment the guide petals first touch.
 | FSW-GNC-013 | GNC shall ask LC to sample its cycle-rate actionpoints once per control cycle. | Design | T |
 | FSW-GNC-014 | GNC shall accept NOOP, RESET_COUNTERS, HOLD, GO and ABORT, shall refuse GO and HOLD during DEPART, and shall reject commands with an invalid function code or length, counting and reporting each. | Design | T |
 | FSW-GNC-015 | GNC shall reject a parameter table with any field non-finite, out of range or out of order. | Design | T |
+| FSW-GNC-016 | In CORRECT, APPROACH and HOLD, GNC shall count, as a consecutive-cycle streak, the cycles with a valid attitude whose error exceeds 12° on any axis, once every axis has been within 6° since guidance last started. | Design: F-9; flights start up to 24° off attitude | T |
 
 ## Flight software: actuator management, `rcs` (FSW-RCS)
 
@@ -131,6 +132,7 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 | FSW-FDP-008 | After a response fires, its actionpoint shall not fire again until fault protection is re-armed by RTS 4. | Design | T |
 | FSW-FDP-009 | At boot, RTS 1 shall enable LC and RTS 2–4, and load, validate and activate the MD dwell table. | Design | T |
 | FSW-FDP-010 | HS shall monitor the four mission apps, LC, SC, DS and the lab I/O apps, and raise an event if one stops running. | Design | I |
+| FSW-FDP-011 | Loss of attitude control (FSW-GNC-016) for 5 consecutive cycles shall command ABORT. | Design: F-9 | T |
 
 ## Flight software: spacecraft services (FSW-SVC)
 

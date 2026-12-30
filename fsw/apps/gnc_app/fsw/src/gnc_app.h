@@ -92,6 +92,10 @@
 */
 #define GNC_APP_LC_CYCLE_AP_FIRST 1
 #define GNC_APP_LC_CYCLE_AP_LAST  5
+/* Loss of attitude control, in a request of its own: AP 6 between them is
+** SCH_LAB's, and must not be sampled at cycle rate (RTS 4 makes it ACTIVE for a
+** moment, and then a latched table miscompare would start its RTS). */
+#define GNC_APP_LC_ATT_LOSS_AP    7
 
 /* Upper bound GNC_CheckParams puts on (PassiveSafeHorizon_s -
 ** PassiveSafeStart_s) / DriftStep_s, the number of free-drift prediction
@@ -253,6 +257,8 @@ typedef struct
     float              FfAccum_D[3];       /* CW feed-forward Δv accumulated, docking frame    */
     uint32             OverspeedStreak;    /* cycles above the approach envelope               */
     uint32             CorridorStreak;     /* cycles outside the cone inside CorridorCheckRange */
+    bool               AttAcquired;        /* attitude has settled since guidance (re)started  */
+    uint32             AttLossStreak;      /* cycles above AttLossThreshold_deg since then     */
     float              DriftSafeRange_m;   /* predicted closest free-drift approach (STATE)    */
     bool               DriftSafe;          /* DriftSafeRange_m >= PassiveSafeRange_m           */
     float              CamDv_ms;           /* DEPART: retreat Δv delivered                     */

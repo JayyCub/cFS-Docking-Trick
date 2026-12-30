@@ -2,7 +2,7 @@
 /*
 ** Cycle robustness (bad cycle length, unreadable table) and the FDIR
 ** outputs README "FDIR role" lists: TlmStaleSec, UnderDeliveryStreak,
-** OverspeedStreak, CorridorStreak, the NAV_INVALID flag, and the LC sample
+** OverspeedStreak, CorridorStreak, AttLossStreak, the NAV_INVALID flag, and the LC sample
 ** request that closes each cycle.
 */
 #include "gnc_app_test_utils.h"
@@ -43,7 +43,7 @@ static void Test_BadDt_AnswersWithOneZeroRequestAndEvent(void)
     UtAssert_UINT32_EQ(GNC_T_LastTypeById[GNC_APP_BAD_DT_EID], CFE_EVS_EventType_ERROR);
     /* the skipped cycles publish no STATE and no LC request (documented behaviour) */
     UtAssert_UINT32_EQ(GNC_T_StateCount, 1);
-    UtAssert_UINT32_EQ(GNC_T_LcCount, 1);
+    UtAssert_UINT32_EQ(GNC_T_LcCount, 2);
 }
 
 /* The limits themselves are valid cycle lengths */
@@ -348,6 +348,100 @@ static void Test_CorridorStreak_NotCountedInIdleOrWithoutNav(void)
 }
 
 /* ---------------------------------------------------------------- */
+/* Loss of attitude control                                          */
+/* ---------------------------------------------------------------- */
+
+#define ATT_RAD(deg) ((deg)*0.01745329f)
+
+/* STATE AttLossStreak: cycles with any axis, either sign, above 12 deg */
+/* Verifies: FSW-GNC-016 */
+static void Test_AttLossStreak_CountsOnAnyAxisOnceSettled(void)
+{
+    uint32 axis;
+
+    for (axis = 0; axis < 3; axis++)
+    {
+        GNC_T_SetupInit();
+        GNC_T_Command(GNC_APP_GO_CC);
+        GNC_T_Step(); /* on attitude: settled */
+
+        GNC_T_Nav.AttErr_B[axis] = ATT_RAD(11.9f);
+        GNC_T_StepN(3);
+        UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
+
+        GNC_T_Nav.AttErr_B[axis] = ATT_RAD(-12.1f);
+        GNC_T_StepN(4);
+        UtAssert_UINT32_EQ(St()->AttLossStreak, 4);
+        GNC_T_Nav.AttErr_B[axis] = ATT_RAD(170.0f);
+        GNC_T_Step();
+        UtAssert_UINT32_EQ(St()->AttLossStreak, 5);
+
+        GNC_T_Nav.AttErr_B[axis] = ATT_RAD(8.0f); /* back under the limit, still armed */
+        GNC_T_Step();
+        UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
+        GNC_T_Nav.AttErr_B[axis] = ATT_RAD(13.0f);
+        GNC_T_Step();
+        UtAssert_UINT32_EQ(St()->AttLossStreak, 1);
+    }
+}
+
+/* A flight starts up to 24 deg off: nothing counts until it is within 6 deg */
+/* Verifies: FSW-GNC-016 */
+static void Test_AttLossStreak_NotCountedBeforeAttitudeSettles(void)
+{
+    GNC_T_SetupInit();
+    GNC_T_Nav.AttErr_B[0] = ATT_RAD(24.0f);
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_StepN(20);
+    UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
+    GNC_T_Nav.AttErr_B[0] = ATT_RAD(5.9f);
+    GNC_T_Step();
+    GNC_T_Nav.AttErr_B[0] = ATT_RAD(24.0f);
+    GNC_T_StepN(2);
+    UtAssert_UINT32_EQ(St()->AttLossStreak, 2);
+}
+
+/* Verifies: FSW-GNC-016 */
+static void Test_AttLossStreak_InvalidAttitudeRestartsButKeepsArmed(void)
+{
+    GNC_T_SetupInit();
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_Step();
+    GNC_T_Nav.AttErr_B[1] = ATT_RAD(40.0f);
+    GNC_T_StepN(3);
+    UtAssert_UINT32_EQ(St()->AttLossStreak, 3);
+    GNC_T_Nav.Status &= ~NAV_STATUS_ATT_VALID;
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
+    GNC_T_Nav.Status |= NAV_STATUS_ATT_VALID;
+    GNC_T_StepN(2);
+    UtAssert_UINT32_EQ(St()->AttLossStreak, 2);
+}
+
+/* Counted in HOLD; not after an ABORT, and a GO then has to settle again */
+/* Verifies: FSW-GNC-016 */
+static void Test_AttLossStreak_DisarmedOutsideGuidance(void)
+{
+    GNC_T_SetupInit();
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_Step();
+    GNC_T_Command(GNC_APP_HOLD_CC);
+    GNC_T_Nav.AttErr_B[2] = ATT_RAD(30.0f);
+    GNC_T_StepN(2);
+    UtAssert_UINT32_EQ(St()->Phase, GNC_APP_PHASE_HOLD);
+    UtAssert_UINT32_EQ(St()->AttLossStreak, 2);
+
+    GNC_T_Command(GNC_APP_ABORT_CC);
+    GNC_T_Step();
+    UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
+    GNC_APP_Data.Phase = GNC_PHASE_IDLE; /* the retreat is over */
+    GNC_T_Command(GNC_APP_GO_CC);
+    GNC_T_StepN(3);
+    UtAssert_UINT32_EQ(St()->Phase, GNC_APP_PHASE_CORRECT);
+    UtAssert_UINT32_EQ(St()->AttLossStreak, 0);
+}
+
+/* ---------------------------------------------------------------- */
 /* Under-delivery streak                                             */
 /* ---------------------------------------------------------------- */
 
@@ -506,7 +600,7 @@ static void Test_HkFlags_NavInvalidAndContact(void)
 /* LC sample request                                                 */
 /* ---------------------------------------------------------------- */
 
-/* One LC_SAMPLE_AP request per control cycle in every phase, after ACT_REQ and STATE */
+/* Each cycle-rate actionpoint is requested once per control cycle in every phase, after ACT_REQ and STATE */
 /* Verifies: FSW-GNC-013 */
 static void Test_LcSample_OncePerCycleInEveryPhase(void)
 {
@@ -522,11 +616,13 @@ static void Test_LcSample_OncePerCycleInEveryPhase(void)
     GNC_T_Mech = SIMLINK_MECH_CAPTURE;
     GNC_T_StepN(2); /* DOCKED */
 
-    UtAssert_UINT32_EQ(GNC_T_LcCount, 10);
+    UtAssert_UINT32_EQ(GNC_T_LcCount, 20);
     UtAssert_UINT32_EQ(GNC_T_ActCount, 10);
     UtAssert_UINT32_EQ(GNC_T_StateCount, 10);
-    UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.StartIndex, 1);
-    UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.EndIndex, 5);
+    UtAssert_UINT32_EQ(GNC_T_PrevLc.Payload.StartIndex, 1);
+    UtAssert_UINT32_EQ(GNC_T_PrevLc.Payload.EndIndex, 5);
+    UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.StartIndex, 7);
+    UtAssert_UINT32_EQ(GNC_T_LastLc.Payload.EndIndex, 7);
 }
 
 /* HK wakeups and commands do not send LC requests */
@@ -617,6 +713,10 @@ void GNC_T_AddMonitorTests(void)
     UtTest_Add(Test_OverspeedStreak_CountsInHoldNotInCorrectNorWithoutNav, NULL, NULL, "FDIR: OverspeedStreak in HOLD, not CORRECT or without nav");
     UtTest_Add(Test_CorridorStreak_CountsCyclesOutsideConeInsideCheckRange, NULL, NULL, "FDIR: CorridorStreak inside 20 m outside the cone");
     UtTest_Add(Test_CorridorStreak_NotCountedInIdleOrWithoutNav, NULL, NULL, "FDIR: CorridorStreak not counted in IDLE or without nav");
+    UtTest_Add(Test_AttLossStreak_CountsOnAnyAxisOnceSettled, NULL, NULL, "FDIR: AttLossStreak on any axis once settled");
+    UtTest_Add(Test_AttLossStreak_NotCountedBeforeAttitudeSettles, NULL, NULL, "FDIR: AttLossStreak not counted before settling");
+    UtTest_Add(Test_AttLossStreak_InvalidAttitudeRestartsButKeepsArmed, NULL, NULL, "FDIR: AttLossStreak and invalid attitude");
+    UtTest_Add(Test_AttLossStreak_DisarmedOutsideGuidance, NULL, NULL, "FDIR: AttLossStreak disarmed outside guidance");
     UtTest_Add(Test_UnderDelivery_StreakCountsAndRecovers, NULL, NULL, "FDIR: UnderDeliveryStreak counts and recovers");
     UtTest_Add(Test_UnderDelivery_NegativeBurnsAndWrongSign, NULL, NULL, "FDIR: UnderDeliveryStreak negative burns, wrong sign");
     UtTest_Add(Test_UnderDelivery_NotJudgedWithoutAUsableBaseline, NULL, NULL, "FDIR: UnderDeliveryStreak not judged without a baseline");

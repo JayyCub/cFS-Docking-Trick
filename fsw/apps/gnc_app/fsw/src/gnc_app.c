@@ -139,6 +139,8 @@ const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
         return "AttRevertThreshold_deg outside (0, 180]";
     if (!GNC_NonNeg(p->CorridorCheckRange_m))
         return "CorridorCheckRange_m must be finite and >= 0";
+    if (!(p->AttLossThreshold_deg >= p->AttRevertThreshold_deg && p->AttLossThreshold_deg <= 180.0f))
+        return "AttLossThreshold_deg outside [AttRevertThreshold_deg, 180]";
 
     /* Hold points: 0 disables one; when both are in use the outer one comes first */
     if (!GNC_NonNeg(p->HoldPoint1_m) || !GNC_NonNeg(p->HoldPoint2_m))
@@ -268,9 +270,7 @@ CFE_Status_t GNC_APP_Init(void)
     CFE_MSG_Init(CFE_MSG_PTR(GNC_APP_Data.LcSampleCmd.CommandHeader),
                  CFE_SB_ValueToMsgId(LC_SAMPLE_AP_MID),
                  sizeof(GNC_APP_Data.LcSampleCmd));
-    GNC_APP_Data.LcSampleCmd.Payload.StartIndex = GNC_APP_LC_CYCLE_AP_FIRST;
-    GNC_APP_Data.LcSampleCmd.Payload.EndIndex   = GNC_APP_LC_CYCLE_AP_LAST;
-    GNC_APP_Data.LcSampleCmd.Payload.UpdateAge  = 0;
+    GNC_APP_Data.LcSampleCmd.Payload.UpdateAge = 0;
 
     /* 3. Create SB pipe and subscribe: NAV solution (the cycle trigger), the
     **    sim hardware readings, RCS's answer, 1 Hz HK request, ground commands. */
@@ -380,6 +380,12 @@ CFE_Status_t GNC_APP_Init(void)
                       "Guidance INHIBITED — send GO to start.");
 
     return CFE_SUCCESS;
+}
+
+/* Largest attitude error on any axis (deg) */
+static float GNC_APP_MaxAttError(const GNC_APP_Input_t *tlm)
+{
+    return fmaxf(fabsf(tlm->PitchError_deg), fmaxf(fabsf(tlm->YawError_deg), fabsf(tlm->RollError_deg)));
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -524,11 +530,7 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
         /* Attitude revert — same idea as the corridor check above, but for
         ** rotation: nothing previously stopped a vehicle that stayed laterally
         ** centered while tilting/yawing hard from continuing to close range. */
-        float maxAttErr = fabsf(tlm->PitchError_deg);
-        if (fabsf(tlm->YawError_deg)  > maxAttErr) maxAttErr = fabsf(tlm->YawError_deg);
-        if (fabsf(tlm->RollError_deg) > maxAttErr) maxAttErr = fabsf(tlm->RollError_deg);
-
-        if (next == GNC_PHASE_APPROACH && maxAttErr > p->AttRevertThreshold_deg)
+        if (next == GNC_PHASE_APPROACH && GNC_APP_MaxAttError(tlm) > p->AttRevertThreshold_deg)
         {
             GNC_APP_Data.SettleCounter = 0;
             return GNC_PHASE_CORRECT;
@@ -1116,6 +1118,14 @@ static uint8 GNC_APP_Flags(void)
     return f;
 }
 
+/* Ask LC to evaluate actionpoints First..Last now */
+static void GNC_APP_RequestLcSample(uint16 First, uint16 Last)
+{
+    GNC_APP_Data.LcSampleCmd.Payload.StartIndex = First;
+    GNC_APP_Data.LcSampleCmd.Payload.EndIndex   = Last;
+    CFE_SB_TransmitMsg(CFE_MSG_PTR(GNC_APP_Data.LcSampleCmd.CommandHeader), true);
+}
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
 /* GNC_APP_PublishState — per-cycle STATE packet + LC sample request         */
@@ -1162,13 +1172,15 @@ static void GNC_APP_PublishState(const NAV_SolutionMsg_t *Msg, const GNC_APP_Inp
     st->AngImpulseReq_Nms[2] = ctrl->Lz;
     st->OverspeedStreak      = (GNC_APP_Data.OverspeedStreak > 0xFFFF) ? 0xFFFF : (uint16)GNC_APP_Data.OverspeedStreak;
     st->CorridorStreak       = (GNC_APP_Data.CorridorStreak > 0xFFFF) ? 0xFFFF : (uint16)GNC_APP_Data.CorridorStreak;
+    st->AttLossStreak        = (GNC_APP_Data.AttLossStreak > 0xFFFF) ? 0xFFFF : (uint16)GNC_APP_Data.AttLossStreak;
     st->DriftSafeRange_m     = GNC_APP_Data.DriftSafeRange_m;
     st->CamDv_ms             = GNC_APP_Data.CamDv_ms;
 
     CFE_SB_TimeStampMsg(CFE_MSG_PTR(st->TelemetryHeader));
     CFE_SB_TransmitMsg(CFE_MSG_PTR(st->TelemetryHeader), true);
 
-    CFE_SB_TransmitMsg(CFE_MSG_PTR(GNC_APP_Data.LcSampleCmd.CommandHeader), true);
+    GNC_APP_RequestLcSample(GNC_APP_LC_CYCLE_AP_FIRST, GNC_APP_LC_CYCLE_AP_LAST);
+    GNC_APP_RequestLcSample(GNC_APP_LC_ATT_LOSS_AP, GNC_APP_LC_ATT_LOSS_AP);
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -1524,6 +1536,19 @@ static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
             GNC_APP_Data.CorridorStreak++;
         else
             GNC_APP_Data.CorridorStreak = 0;
+
+        /* Loss of attitude control. Flights may start far off attitude, so the
+        ** check arms once the error has settled; a cycle without a valid
+        ** attitude restarts the count but does not disarm it. */
+        if (!auto_)
+            GNC_APP_Data.AttAcquired = false;
+        else if (tlm.AttValid && GNC_APP_MaxAttError(&tlm) <= p->AttRevertThreshold_deg)
+            GNC_APP_Data.AttAcquired = true;
+
+        if (GNC_APP_Data.AttAcquired && tlm.AttValid && GNC_APP_MaxAttError(&tlm) > p->AttLossThreshold_deg)
+            GNC_APP_Data.AttLossStreak++;
+        else
+            GNC_APP_Data.AttLossStreak = 0;
     }
 
     GNC_APP_Data.HkTlm.Phase = (uint8)GNC_APP_Data.Phase;

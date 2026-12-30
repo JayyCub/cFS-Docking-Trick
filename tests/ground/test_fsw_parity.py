@@ -159,7 +159,7 @@ class Enumerations(unittest.TestCase):
         self.assertEqual(((d["DEFAULT_LC_MAX_ACTIONPOINTS"] + 7) // 8) * 4, db.LC_AP_RESULT_BYTES)
 
     def test_fdir_actionpoints(self):
-        """The console's six actionpoint labels match lc_def_adt.c: the same APs
+        """The console's actionpoint labels match lc_def_adt.c: the same APs
         are defined, and each label's response matches the RTS it starts."""
         text = strip_comments(read(TABLES / "lc_def_adt.c"))
         entries = re.findall(r"\{\s*\.DefaultState\s*=\s*(\w+).*?\.RTSId\s*=\s*(\w+).*?\.EventText\s*=\s*\{\"([^\"]*)\"\}",
@@ -358,7 +358,7 @@ class Limits(unittest.TestCase):
         self.assertEqual(c_numbers(t["ProfileMaxClose_ms"])[:n], L["envelope_max_close_ms"])
         for field, key in (("ProfileGuideFrac", "envelope_guide_frac"), ("ConeHalfAngle_deg", "cone_half_angle_deg"),
                            ("MinAllowedLateral_m", "cone_min_lateral_m"), ("CorridorCheckRange_m", "corridor_check_range_m"),
-                           ("AttRevertThreshold_deg", "att_revert_deg"), ("PassiveSafeRange_m", "passive_safe_range_m"),
+                           ("AttRevertThreshold_deg", "att_revert_deg"), ("AttLossThreshold_deg", "att_loss_deg"), ("PassiveSafeRange_m", "passive_safe_range_m"),
                            ("LatEntryThreshold_m", "lat_entry_m")):
             with self.subTest(field):
                 self.assertEqual(c_number(t[field]), L[key])
@@ -379,6 +379,7 @@ class Limits(unittest.TestCase):
         self.assertEqual(int(wps["UnderDeliveryStreak"]), db.LIMITS["under_delivery_cycles"])
         self.assertEqual(int(wps["OverspeedStreak"]), db.LIMITS["overspeed_cycles"])
         self.assertEqual(int(wps["CorridorStreak"]), db.LIMITS["corridor_cycles"])
+        self.assertEqual(int(wps["AttLossStreak"]), db.LIMITS["att_loss_cycles"])
 
     def test_envelope_function(self):
         """envelope_limit() interpolates as GNC_APP_ProfileLimit does."""

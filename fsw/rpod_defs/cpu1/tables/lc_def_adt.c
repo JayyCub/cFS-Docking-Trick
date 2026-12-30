@@ -12,7 +12,7 @@
 ** Actionpoints are only evaluated when LC is asked to sample them, in two rate
 ** groups:
 **   AP 0, 6   SCH_LAB, 1 Hz wall clock — 0 must evaluate while the sim is silent.
-**   AP 1..5   gnc_app, end of every lock-step cycle (GNC_APP_LC_CYCLE_AP_*) —
+**   AP 1..5, 7  gnc_app, end of every lock-step cycle (GNC_APP_LC_CYCLE_AP_*) —
 **             persistence counts sim cycles, not wall seconds.
 **
 **   AP  Fails when                                          Response
@@ -26,6 +26,8 @@
 **   5   outside the approach cone inside 20 m, 5 cycles    RTS 2: GNC ABORT
 **       in a row (CORRECT / APPROACH / HOLD only)
 **   6   a CS-checksummed table miscompared                 none (monitor only)
+**   7   attitude error above 12 deg after settling, 5      RTS 2: GNC ABORT
+**       cycles in a row (CORRECT / APPROACH / HOLD only)
 **
 ** AP 6 is PASSIVE by design and RTS 4 puts it back to PASSIVE after
 ** re-arming the rest. CS's miscompare counter only clears on a CS reset, so
@@ -46,7 +48,9 @@
 **
 ** Approach envelope (the phase gating is in GNC's streak counters): too fast
 ** is HOLD — stopping the closure fixes it; outside the corridor close in is
-** ABORT — the vehicle is where it must not be.
+** ABORT — the vehicle is where it must not be. Loss of attitude control is
+** ABORT too: a HOLD needs the control that was just lost, and every further
+** cycle turns the retreat's thrusters further from the way out.
 */
 
 #include "cfe_tbl_filedef.h"
@@ -180,8 +184,21 @@ LC_ADTEntry_t LC_ADT[LC_MAX_ACTIONPOINTS] = {
         .RPNEquation       = {9, LC_RPN_EQUAL},
     },
 
-    /* #7 .. #175: unused */
-    LC_ADT_UNUSED,
+    /* #7: Attitude control lost -> RTS 2 (GNC ABORT). Rate group: GNC cycle. */
+    {
+        .DefaultState      = LC_APSTATE_ACTIVE,
+        .MaxPassiveEvents  = 2,
+        .MaxPassFailEvents = 2,
+        .MaxFailPassEvents = 2,
+        .RTSId             = DOCK_RTS_ABORT,
+        .MaxFailsBeforeRTS = 1,
+        .EventType         = CFE_EVS_EventType_CRITICAL,
+        .EventID           = LC_BASE_AP_EID + 7,
+        .EventText         = {"Attitude control lost: ABORT"},
+        .RPNEquation       = {10, LC_RPN_EQUAL},
+    },
+
+    /* #8 .. #175: unused */
     LC_ADT_UNUSED,
     LC_ADT_UNUSED,
     LC_ADT_UNUSED,

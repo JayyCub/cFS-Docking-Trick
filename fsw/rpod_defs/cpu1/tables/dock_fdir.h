@@ -14,7 +14,7 @@
 ** so don't renumber these.
 */
 #define DOCK_RTS_POWER_ON 1 /* SC starts it at power-on: LC ACTIVE, RTS 2-4 enabled  */
-#define DOCK_RTS_ABORT    2 /* GNC ABORT — link loss, NAV lost, out of corridor      */
+#define DOCK_RTS_ABORT    2 /* GNC ABORT — link loss, NAV, corridor, attitude lost   */
 #define DOCK_RTS_HOLD     3 /* GNC HOLD — under-delivery, LIDAR rejects, overspeed   */
 #define DOCK_RTS_REARM    4 /* every LC actionpoint ACTIVE again (operator-started)  */
 

@@ -23,6 +23,7 @@
 **   7   GNC STATE     OverspeedStreak        >= 5 cycles
 **   8   GNC STATE     CorridorStreak         >= 5 cycles
 **   9   CS HK         TablesCSErrCounter     >= 1 miscompare
+**   10  GNC STATE     AttLossStreak          >= 5 cycles
 **
 ** WP 6 reads NAV's packet (nav_msg.h), WP 9 the CS housekeeping packet
 ** (cs_msgstruct.h), the rest GNC's (gnc_app_msg.h).
@@ -180,8 +181,19 @@ LC_WDTEntry_t LC_WDT[LC_MAX_WATCHPOINTS] = {
         .ComparisonValue.Unsigned16 = 1,
     },
 
-    /* #10 .. #175: unused */
-    LC_WDT_UNUSED,
+    /* #10: GNC STATE: >= 5 cycles with an attitude error above AttLossThreshold_deg */
+    {
+        .DataType                   = LC_DATA_WATCH_UWORD_LE,
+        .OperatorID                 = LC_OPER_GE,
+        .MessageID                  = CFE_SB_MSGID_WRAP_VALUE(GNC_APP_STATE_TLM_MID),
+        .WatchpointOffset           = offsetof(GNC_APP_StateTlm_t, AttLossStreak),
+        .BitMask                    = LC_BITMASK_NONE,
+        .CustomFuncArgument         = 0,
+        .ResultAgeWhenStale         = 0,
+        .ComparisonValue.Unsigned16 = 5,
+    },
+
+    /* #11 .. #175: unused */
     LC_WDT_UNUSED,
     LC_WDT_UNUSED,
     LC_WDT_UNUSED,

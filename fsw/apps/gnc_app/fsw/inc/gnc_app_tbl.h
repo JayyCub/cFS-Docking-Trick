@@ -220,6 +220,14 @@ typedef struct
     float  CorridorCheckRange_m;                /* m                                */
 
     /*
+    ** Loss of attitude control: under guidance, an error above this on any
+    ** axis counts AttLossStreak (LC -> ABORT). A flight may start well off
+    ** attitude, so it counts only once every axis has been within
+    ** AttRevertThreshold_deg since guidance (re)started.
+    */
+    float  AttLossThreshold_deg;                /* deg                              */
+
+    /*
     ** Abort = collision-avoidance manoeuvre (DEPART phase): retreat along the
     ** docking axis (away from the port) for at least CamDeltaV_ms, then keep
     ** burning — up to CamMaxDeltaV_ms — until the predicted free-drift (CW)

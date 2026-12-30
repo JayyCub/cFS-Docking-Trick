@@ -72,7 +72,7 @@ SCH_LAB_ScheduleTable_t SCH_TBL_Structure =
         {CFE_SB_MSGID_WRAP_VALUE(NAV_SEND_HK_MID),        10, 0},
         /* LC wall-clock actionpoint group: AP 0 (sim link loss) must evaluate
         ** while no SIM_STATE arrives, so it is sampled here at 1 Hz rather than
-        ** by gnc_app's per-cycle request (which samples APs 1..5). Payload =
+        ** by gnc_app's per-cycle request (which samples APs 1..5 and 7). Payload =
         ** LC_SampleAP_Payload_t {StartIndex, EndIndex, UpdateAge, Padding}. */
         {CFE_SB_MSGID_WRAP_VALUE(LC_SAMPLE_AP_MID),       10, 0, 8, {0, 0, 0, 0}},
         /* AP 6 (CS table miscompare, monitor only) watches CS housekeeping:

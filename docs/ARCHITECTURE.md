@@ -198,7 +198,7 @@ sequenceDiagram
     N-->>G: NAV_SOLUTION (Seq n)
     G->>G: phase state machine, then control law
     G-->>R: ACT_REQ (impulse wanted, body frame)
-    G-->>L: STATE packet + "sample APs 1..5"
+    G-->>L: STATE packet + "sample APs 1..5, 7"
     R->>R: NNLS allocation + PWM (min impulse bit, saturation)
     R-->>S: THRUSTER_CMD (16 valve on-times)
     R-->>G: achieved impulse (health check)
@@ -492,6 +492,7 @@ The √(2αe) term is the braking curve: the fastest rate from which the vehicle
 - **Actuator health.** It compares the axial impulse RCS actually commanded last cycle with the Δv the **accelerometer** measured. Under 50 % for several cycles builds `UnderDeliveryStreak`.
 - **Approach envelope.** A table of maximum closing speed against range: 0.36 m/s beyond 20 m, tapering to 0.15 m/s inside 10 m. Exceeding it in APPROACH or HOLD builds `OverspeedStreak`.
 - **Corridor.** Inside 20 m, being outside the 15° approach cone builds `CorridorStreak`.
+- **Attitude.** An error above 12° on any axis builds `AttLossStreak`, in CORRECT, APPROACH and HOLD. Flights start up to 24° off, so it counts only once the attitude has settled within 6° since GO.
 
 #### The abort manoeuvre (DEPART) and passive safety
 Real proximity operations never "just stop" near a station. A chaser coasting at 0.1 m/s, or merely drifting under orbital mechanics, can still hit it. Before phase 5, ABORT did exactly that: it cut thrust. The Monte Carlo showed **32 % of aborts hit the station**.
@@ -552,6 +553,7 @@ flowchart LR
         M3["NAV SOLUTION: ConsecRpsRejects"]
         M4["GNC STATE: OverspeedStreak"]
         M5["GNC STATE: CorridorStreak"]
+        M7["GNC STATE: AttLossStreak"]
         M6["CS HK: TablesCSErrCounter"]
     end
     subgraph DECIDE["Decide (LC watchpoints → actionpoints)"]
@@ -561,6 +563,7 @@ flowchart LR
         A3["AP3 LIDAR rejects"]
         A4["AP4 overspeed"]
         A5["AP5 out of corridor"]
+        A7["AP7 attitude lost"]
         A6["AP6 table checksum<br/>(monitor only)"]
     end
     subgraph ACT["Act (SC stored sequences)"]
@@ -573,6 +576,7 @@ flowchart LR
     M3 --> A3 --> R3
     M4 --> A4 --> R3
     M5 --> A5 --> R2
+    M7 --> A7 --> R2
     M6 --> A6 -. event to the ground .-> GROUNDALERT["ALERT"]
 ```
 
@@ -585,12 +589,13 @@ flowchart LR
 | 4 | Approach overspeed | Above the closing-speed envelope for 5 cycles (APPROACH/HOLD) | HOLD |
 | 5 | Out of the corridor | Outside the cone inside 20 m for 5 cycles | ABORT |
 | 6 | Table corrupted | CS reports a checksummed table no longer matches its reference (sampled at 1 Hz wall clock) | none: monitor only, alerts the ground |
+| 7 | Attitude control lost | Attitude error above 12° for 5 cycles, once settled (CORRECT/APPROACH/HOLD) | ABORT |
 
 AP6 stays PASSIVE by design. CS checksums the 20 tables that define the vehicle's behaviour (`fsw/rpod_defs/tables/cs_tablestbl.c`) in the background; a miscompare has no single safe automatic response, so LC reports it and the ground decides. `tools/table_integrity_check.py` flips one byte of a live table with MM and checks the whole chain.
 
 **Two sampling rate groups.**
 - AP0 and AP6 are sampled by SCH_LAB at 1 Hz of wall-clock time: AP0 because it must work while the simulation is silent, AP6 because CS runs in the background.
-- APs 1–5 are sampled by `gnc_app` at the end of every lock-step cycle, so their persistence counts **simulation cycles**.
+- APs 1–5 and 7 are sampled by `gnc_app` at the end of every lock-step cycle, so their persistence counts **simulation cycles**.
 
 **Re-arming.**
 - **RTS 1** runs at boot: it turns LC on and enables RTS 2–4.
@@ -716,7 +721,7 @@ The momentum check earned its keep: it showed that giving the ring a coarser gra
 ### 13.1 Compile gates, static analysis and unit tests
 The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the build. Every interface struct has size asserts, and the Trick sim compiles the cFS SimLink header (the v6 GPS and ISS blocks also have offset asserts), so a mismatched layout can't build on either side. Mission tables that copy fields by offset (HK, MD, LC) are checked with `CompileTimeAssert`s on the structures they name. cppcheck and CodeQL run over the mission apps and tables in CI.
 
-Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 387 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
+Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 391 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
 Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v6: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
@@ -737,6 +742,7 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 12 | Closing at 0.45 m/s, thrusters dead | LC AP4 → HOLD |
 | 13 | 6 m off-axis at 15 m | LC AP5 → ABORT |
 | 14 | HOLD after the abort, drifting in | HOLD recorded, valves closed until GO |
+| 15 | Rolling at 3°/s, thrusters dead | LC AP7 → ABORT |
 
 ```bash
 scripts/cfs-dev.sh bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1'   # in one terminal

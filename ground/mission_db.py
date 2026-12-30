@@ -336,7 +336,7 @@ GNC_HK = TlmPacket(
 # GNC_APP_StateTlm_t (gnc_app_msg.h), one per lock-step cycle
 GNC_STATE = TlmPacket(
     "GNC_STATE", GNC_APP_STATE_TLM_MID, "<dIBBHHH23fHH3f",
-    ["sim_time", "seq", "phase", "flags", "under_delivery_streak", "settle_counter", "spare",
+    ["sim_time", "seq", "phase", "flags", "under_delivery_streak", "settle_counter", "att_loss_streak",
      "range_m", "closing_ms", "lateral_m", "lat_x_m", "lat_y_m",
      "pitch_err_deg", "yaw_err_deg", "roll_err_deg",
      "angvel_x", "angvel_y", "angvel_z",
@@ -552,11 +552,11 @@ LC_STATES = {1: "ACTIVE", 2: "PASSIVE", 3: "DISABLED"}
 LC_AP_STATES = {0: "UNUSED", 1: "ACTIVE", 2: "PASSIVE", 3: "DISABLED"}
 LC_AP_RESULTS = {0: "PASS", 1: "FAIL", 2: "ERROR", 3: "STALE"}
 
-# The mission's FDIR actionpoints, "condition -> response" (lc_def_adt.c AP 0-6)
+# The mission's FDIR actionpoints, "condition -> response" (lc_def_adt.c AP 0-7)
 FDIR_APS = {0: "Link loss -> ABORT", 1: "Axial anomaly -> HOLD",
             2: "NAV lost on approach -> ABORT", 3: "LIDAR rejects -> HOLD",
             4: "Approach overspeed -> HOLD", 5: "Out of corridor -> ABORT",
-            6: "Table checksum -> ALERT"}
+            6: "Table checksum -> ALERT", 7: "Attitude lost -> ABORT"}
 # Actionpoints that only report (PASSIVE by design, no RTS): normal state PASSIVE
 FDIR_MONITOR_APS = {6}
 
@@ -584,6 +584,7 @@ LIMITS = {
     "cone_min_lateral_m": 0.15,                             # MinAllowedLateral_m
     "corridor_check_range_m": 20.0,                         # CorridorCheckRange_m
     "att_revert_deg": 6.0,                                  # AttRevertThreshold_deg
+    "att_loss_deg": 12.0,                                   # AttLossThreshold_deg
     "passive_safe_range_m": 10.0,                           # PassiveSafeRange_m
     "lat_entry_m": 0.05,                                    # LatEntryThreshold_m: port
                                                             # offset to reach before APPROACH
@@ -593,6 +594,7 @@ LIMITS = {
     "under_delivery_cycles": 3,         # WP 3 UnderDeliveryStreak >= 3 -> AP 1 -> HOLD
     "overspeed_cycles": 5,              # WP 7 OverspeedStreak >= 5 -> AP 4 -> HOLD
     "corridor_cycles": 5,               # WP 8 CorridorStreak >= 5 -> AP 5 -> ABORT
+    "att_loss_cycles": 5,               # WP 10 AttLossStreak >= 5 -> AP 7 -> ABORT
     # nav_cfg_tbl.c: LIDAR innovation gate and the relative-nav validity limits
     "nav_gate_sigma": 6.0,                                  # GateSigma
     "nav_max_pos_sigma_m": 0.5,                             # MaxPosSigma_m
