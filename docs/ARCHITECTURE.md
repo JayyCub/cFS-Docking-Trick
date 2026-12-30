@@ -923,6 +923,7 @@ cFS-Docking-Trick/
 │   ├── monte_carlo.sh, run_summary.py, mc_compare.py   Monte Carlo, verdicts, regression gate
 │   ├── mc_dashboard.py           watch a Monte Carlo in a browser (read-only)
 │   ├── run_scenarios.py          fly every scenario, check each against its expected ending
+│   ├── thruster_failures.py      fly a list of thruster failures, judge how flight software coped
 │   ├── make_replay.py            truth recording → static replay page
 │   ├── reboot_check.sh           repeated cFS starts inside one container
 │   ├── mc_verify.py, nav_accuracy.py   mission requirements over a Monte Carlo; NAV against truth

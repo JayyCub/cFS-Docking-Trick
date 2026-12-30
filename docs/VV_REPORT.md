@@ -519,6 +519,39 @@ Two things would address it: taking a failed thruster out of the allocation (the
 thruster table already has an `Enabled` field), and an alert on propellant use or
 on turning thrust that is commanded but not delivered.
 
+### F-9 Loss of attitude control is not detected
+
+**Status:** open, high.
+
+`tools/thruster_failures.py` flew 36 valid flights with failed thrusters on
+24 December 2026. In 16 of them Dragon lost attitude control and turned through
+about 180°; nothing in fault protection watches the attitude error.
+
+| Dead thrusters | Flights | What happened |
+|---|---|---|
+| T04+T05, T06+T07, or T04-T07 | 7 | Never aborted. Tumbled away in CORRECT, still firing: 230 to 350 kg of propellant |
+| T04+T07, T05+T06, T08+T13, T09+T12, T10+T15, T11+T14 | 9 | Out-of-corridor ABORT 77 to 312 s after the failure |
+
+No valid flight touched the ISS. The closest, T09 and T12 dead, passed 0.97 m
+from its hull. These are the 8 pairs (of 66 among T04-T15) that leave some
+direction with no pure push or turn, by calculation from the flight software's
+thruster table. No other failure flown lost control, and none of those exceeded
+7° of attitude error. Four commanded ABORTs at about 10 m, before any tumble, all
+got away. Most failures were flown once or twice, so the times are examples.
+
+Two further flights were discarded: `auto_go.py` had sent GO after an automatic
+stop. In one of them Dragon, already tumbling after its abort, then hit the ISS.
+Flight software accepts GO in that state.
+
+### F-10 Weak and single failed thrusters go unnoticed
+
+**Status:** open, medium.
+
+From the same flights: T04 at 70 % or 50 %, T08 dead and T12 dead all docked
+inside the contact limits with no alert. T04 dead from a hold point did raise the
+under-delivery HOLD, but only after 116 to 256 s: that check acts only in
+APPROACH, and Dragon spent the time in CORRECT.
+
 ## 8. Credibility assessment
 
 NASA-STD-7009A assesses a model and simulation on eight credibility factors.
