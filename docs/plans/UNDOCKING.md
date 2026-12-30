@@ -1,6 +1,6 @@
 # Plan: undocking and departure
 
-Status: design only (24 December 2026). Nothing here has been built, run or flown. Written so that a new session can build it without other context. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
+Status: being built on the branch `sim/undocking` (24 December 2026). Where this plan and the code differ, the code and [ARCHITECTURE.md](../ARCHITECTURE.md) are right: opening speeds, step numbers and the rule for lost navigation changed while it was built. Written so that a new session can build it without other context. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
 
 **Evidence.** File and line references are to commit `b18bc72`. On 24 December another session had uncommitted changes in `gnc_app` and `rcs` (turn-rate limits, propellant estimate), which shift `gnc_app.c` by about 10 lines. Search by function name, and rebase on that work first. JEOD paths are relative to the local JEOD source that `scripts/env.sh` points at.
 
@@ -295,8 +295,8 @@ Decisions 1, 2 and 5 to 7 shape the code. The others are table or input values t
 
 ### Critical Files for Implementation
 
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/sim/models/rpod/docking/src/docking_mechanism.cc
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/sim/SIM_rpod/S_define
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/fsw/apps/gnc_app/fsw/src/gnc_app.c
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/fsw/apps/sim_io/fsw/inc/simlink_icd.h
-- /Users/jacobthomsen/Documents/cFS-Docking-Trick/ground/mission_db.py
+- sim/models/rpod/docking/src/docking_mechanism.cc
+- sim/SIM_rpod/S_define
+- fsw/apps/gnc_app/fsw/src/gnc_app.c
+- fsw/apps/sim_io/fsw/inc/simlink_icd.h
+- ground/mission_db.py

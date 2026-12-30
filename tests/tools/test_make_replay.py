@@ -70,7 +70,7 @@ def write_fdr(path, commands):
     """A DS recorder file holding one THRUSTER_CMD per (seq, on-times)."""
     buf = bytearray(b"cFE1".ljust(64, b"\0"))
     for seq, on in commands:
-        body = db.THRUSTER_CMD.struct.pack(seq, 0, len(on), 2, *on, *([0.0] * 6))
+        body = db.THRUSTER_CMD.struct.pack(seq, 0, len(on), 2, *on, 0, *([0.0] * 6))
         head = struct.pack(">HHH", db.SIM_IO_THRUSTER_CMD_MID, 0xC000, db.TLM_HDR_LEN + len(body) - 7)
         buf += head.ljust(db.TLM_HDR_LEN, b"\0") + body
     path.write_bytes(bytes(buf))

@@ -147,8 +147,12 @@ const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
         return "GoMaxRate_rads must be finite and > 0";
 
     /* Hold points: 0 disables one; when both are in use the outer one comes first */
+    if (!GNC_NonNeg(p->HoldPoint0_m))
+        return "HoldPoint0_m must be finite and >= 0";
     if (!GNC_NonNeg(p->HoldPoint1_m) || !GNC_NonNeg(p->HoldPoint2_m))
         return "HoldPoint1_m and HoldPoint2_m must be finite and >= 0";
+    if (p->HoldPoint0_m > 0.0f && !(p->HoldPoint0_m > p->HoldPoint1_m && p->HoldPoint0_m > p->HoldPoint2_m))
+        return "HoldPoint0_m must be greater than HoldPoint1_m and HoldPoint2_m";
     if (p->HoldPoint1_m > 0.0f && p->HoldPoint2_m > 0.0f && !(p->HoldPoint1_m > p->HoldPoint2_m))
         return "HoldPoint1_m must be greater than HoldPoint2_m";
     if (!GNC_Pos(p->AxialHoldKp) || !GNC_Pos(p->MaxHoldSpeed))
@@ -212,6 +216,20 @@ const char *GNC_CheckParams(const GNC_ParamTbl_t *p)
           (p->PassiveSafeHorizon_s - p->PassiveSafeStart_s) / p->DriftStep_s <= GNC_DRIFT_MAX_SAMPLES))
         return "DriftStep_s must be > 0 and give at most GNC_DRIFT_MAX_SAMPLES drift samples";
 
+    /* Undocking */
+    if (!GNC_Pos(p->UndockArmTime_s) || !GNC_Pos(p->UndockReleaseTime_s))
+        return "UndockArmTime_s and UndockReleaseTime_s must be finite and > 0";
+    if (!GNC_Pos(p->UndockCoastTime_s) ||
+        !(GNC_Pos(p->UndockNavTime_s) && p->UndockNavTime_s > p->UndockCoastTime_s))
+        return "UndockCoastTime_s must be > 0 and UndockNavTime_s > UndockCoastTime_s (finite)";
+    if (!GNC_Pos(p->UndockSpeedMin_ms) ||
+        !(GNC_Pos(p->UndockSpeedMax_ms) && p->UndockSpeedMax_ms >= p->UndockSpeedMin_ms))
+        return "UndockSpeedMin_ms must be > 0 and UndockSpeedMax_ms >= UndockSpeedMin_ms (finite)";
+    if (!GNC_Pos(p->UndockRange_m))
+        return "UndockRange_m must be finite and > 0";
+    if (!(GNC_Pos(p->UndockBurnDv_ms) && p->UndockBurnDv_ms <= p->CamMaxDeltaV_ms))
+        return "UndockBurnDv_ms must be > 0 and <= CamMaxDeltaV_ms";
+
     return NULL;
 }
 
@@ -249,6 +267,7 @@ CFE_Status_t GNC_APP_Init(void)
     memset(&GNC_APP_Data, 0, sizeof(GNC_APP_Data));
     GNC_APP_Data.RunStatus    = CFE_ES_RunStatus_APP_RUN;
     GNC_APP_Data.AbortLatch   = true;  /* inhibit guidance until operator sends GO */
+    GNC_APP_Data.HoldPt0      = GNC_HOLDPT0_UNDECIDED;
     GNC_APP_Data.HoldPt1Armed = true;  /* arm outer hold-point waypoint            */
     GNC_APP_Data.HoldPt2Armed = true;  /* arm inner hold-point waypoint            */
 
@@ -398,6 +417,36 @@ static float GNC_APP_MaxBodyRate(const GNC_APP_Input_t *tlm)
     return fmaxf(fabsf(tlm->AngVel_X), fmaxf(fabsf(tlm->AngVel_Y), fabsf(tlm->AngVel_Z)));
 }
 
+/* Start the abort manoeuvre from its first cycle. The latch keeps guidance off
+** once it is done. */
+static void GNC_APP_StartDepart(void)
+{
+    GNC_APP_Data.AbortLatch    = true;
+    GNC_APP_Data.CamDv_ms      = 0.0f;
+    GNC_APP_Data.CamCycles     = 0;
+    GNC_APP_Data.CamLastCmd_ms = 0.0f;
+}
+
+static void GNC_APP_SetUndockStep(uint16 Step)
+{
+    GNC_APP_Data.UndockStep   = Step;
+    GNC_APP_Data.UndockTime_s = 0.0f;
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/* Distance needed to brake to a stop from the current closing speed:        */
+/* v²/(2a) at AxialBrakeAccel_mss — a guidance-planning estimate of the      */
+/* axial deceleration the RCS can sustain (it sizes no burns; the RCS app    */
+/* does that from its thruster table) — plus two cycles of travel for the    */
+/* decision and the first pulse.                                             */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static float GNC_APP_BrakeDist(const GNC_APP_Input_t *tlm, const GNC_ParamTbl_t *p, float dt)
+{
+    float v = (tlm->ClosingSpeed_ms > 0.0f) ? tlm->ClosingSpeed_ms : 0.0f;
+
+    return (v * v) / (2.0f * p->AxialBrakeAccel_mss) + 2.0f * v * dt;
+}
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
 /* GNC_APP_SelectPhase — discrete GNC phase state machine                   */
@@ -414,14 +463,30 @@ static float GNC_APP_MaxBodyRate(const GNC_APP_Input_t *tlm)
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t current, float dt)
 {
-    /* Docked check is unconditional — highest priority inhibit. The capture
-    ** latch switch is a mechanism sensor, not a navigation estimate. */
+    /* Undocking, waiting for the hooks: still attached, by command. No thrust
+    ** either way (ComputeControl), and the sticks do nothing yet. */
+    if (current == GNC_PHASE_UNDOCK && GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_RELEASING && tlm->Attached)
+        return GNC_PHASE_UNDOCK;
+
+    /* Docked check outranks everything else. The capture latch switch is a
+    ** mechanism sensor, not a navigation estimate. */
     if (tlm->Captured)
         return GNC_PHASE_DOCKED;
 
-    /* Once docked, stay docked until the scenario is reset (cFS restart) */
+    /* Once docked, stay docked, whatever the switch reads later: only UNDOCK
+    ** leaves. Except that a release given up too late may still have let go,
+    ** and a free vehicle must not drift beside the station. */
     if (current == GNC_PHASE_DOCKED)
+    {
+        if (GNC_APP_Data.ReleaseCommanded && !tlm->Attached)
+        {
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_ERR_EID, CFE_EVS_EventType_CRITICAL,
+                              "GNC_APP: released after the undocking was given up — retreating");
+            GNC_APP_StartDepart();
+            return GNC_PHASE_DEPART;
+        }
         return GNC_PHASE_DOCKED;
+    }
 
     /*
     ** Crew manual takeover. Any hand-controller deflection past
@@ -452,6 +517,10 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     */
     if (current == GNC_PHASE_DEPART)
         return GNC_PHASE_DEPART;
+
+    /* So does UNDOCK, by GNC_APP_RunUndock */
+    if (current == GNC_PHASE_UNDOCK)
+        return GNC_PHASE_UNDOCK;
 
     /*
     ** HOLD is sticky — only ground GO or ABORT commands release it.
@@ -484,6 +553,17 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     {
         GNC_APP_Data.SettleCounter = 0;
         return next;
+    }
+
+    /* Hold point 0 belongs to this approach only if it starts outside it. Decided
+    ** once: station-keeping around the point must not arm it again. */
+    if (GNC_APP_Data.HoldPt0 == GNC_HOLDPT0_UNDECIDED)
+    {
+        const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
+
+        GNC_APP_Data.HoldPt0 = (p->HoldPoint0_m > 0.0f && tlm->Range_m > p->HoldPoint0_m + GNC_APP_BrakeDist(tlm, p, dt))
+                                   ? GNC_HOLDPT0_ARMED
+                                   : GNC_HOLDPT0_SKIPPED;
     }
 
     /*
@@ -550,20 +630,25 @@ static GNC_Phase_t GNC_APP_SelectPhase(const GNC_APP_Input_t *tlm, GNC_Phase_t c
     /*
     ** Autonomous hold-point check — fires once per approach sequence when range
     ** drops to or below each configured waypoint threshold during APPROACH.
-    ** Hold points are consumed in outer→inner order; each fires at most once
+    ** Hold points are consumed in outer→inner order (hold point 0 only if the
+    ** approach started outside it); each fires at most once
     ** before being disarmed (re-armed only by ABORT+GO, which implies a reset).
     ** A threshold of 0.0 disables that hold point.
     */
     if (next == GNC_PHASE_APPROACH)
     {
-        const GNC_ParamTbl_t *p     = GNC_APP_Data.ParamTblPtr;
-        float                 v     = (tlm->ClosingSpeed_ms > 0.0f) ? tlm->ClosingSpeed_ms : 0.0f;
-        /* Distance needed to brake to a stop from the current closing speed:
-        ** v²/(2a) at AxialBrakeAccel_mss — a guidance-planning estimate of the
-        ** axial deceleration the RCS can sustain (it sizes no burns; the RCS app
-        ** does that from its thruster table) — plus two cycles of travel for the
-        ** decision and the first pulse. */
-        float brake_dist = (v * v) / (2.0f * p->AxialBrakeAccel_mss) + 2.0f * v * dt;
+        const GNC_ParamTbl_t *p          = GNC_APP_Data.ParamTblPtr;
+        float                 brake_dist = GNC_APP_BrakeDist(tlm, p, dt);
+
+        if (GNC_APP_Data.HoldPt0 == GNC_HOLDPT0_ARMED && tlm->Range_m <= p->HoldPoint0_m + brake_dist)
+        {
+            GNC_APP_Data.HoldPt0     = GNC_HOLDPT0_SKIPPED;
+            GNC_APP_Data.HoldRange_m = tlm->Range_m;
+            CFE_EVS_SendEvent(GNC_APP_HOLDPT0_INF_EID, CFE_EVS_EventType_INFORMATION,
+                              "GNC_APP: HOLD POINT 0 — braking to %.2f m (range now %.2f m) — awaiting GO",
+                              (double)p->HoldPoint0_m, (double)tlm->Range_m);
+            return GNC_PHASE_HOLD;
+        }
 
         if (GNC_APP_Data.HoldPt1Armed && p->HoldPoint1_m > 0.0f &&
             tlm->Range_m <= p->HoldPoint1_m + brake_dist)
@@ -698,18 +783,18 @@ static float GNC_APP_DriftSafeRange(const GNC_APP_Input_t *tlm, const GNC_ParamT
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static float GNC_APP_LateralAxis(float pos, float vel, GNC_Phase_t phase, const GNC_ParamTbl_t *p)
 {
-    /* Both phases actively hold the centerline — APPROACH uses a gentler gain
+    /* Every phase actively holds the centerline — APPROACH and UNDOCK use a gentler gain
     ** (LatKp_Approach) and a looser velocity deadband so it coasts through
     ** noise instead of feeding the lateral/attitude coupling limit cycle,
     ** while CORRECT keeps it tight to converge inside LatEntryThreshold_m. */
-    float kp    = (phase == GNC_PHASE_APPROACH) ? p->LatKp_Approach : p->LatKp;
+    bool  gentle = phase == GNC_PHASE_APPROACH || phase == GNC_PHASE_UNDOCK;
+    float kp    = gentle ? p->LatKp_Approach : p->LatKp;
     float v_tgt = -kp * pos;
     if (v_tgt >  p->MaxLatSpeed) v_tgt =  p->MaxLatSpeed;
     if (v_tgt < -p->MaxLatSpeed) v_tgt = -p->MaxLatSpeed;
 
     float v_err = v_tgt - vel;
-    float db    = (phase == GNC_PHASE_APPROACH) ? p->LatVelDeadband_Approach_ms
-                                                  : p->LatVelDeadband_ms;
+    float db    = gentle ? p->LatVelDeadband_Approach_ms : p->LatVelDeadband_ms;
     if (v_err >  db) return v_err - db;
     if (v_err < -db) return v_err + db;
     return 0.0f;
@@ -869,6 +954,9 @@ static void GNC_APP_ManualControl(const GNC_APP_Input_t *tlm, const GNC_ParamTbl
 /*   Channel 3 — Attitude (all active phases): GNC_APP_PhasePlaneAxis        */
 /*   MANUAL — hand controllers only (GNC_APP_ManualControl)                  */
 /*   DEPART — retreat along −Z_D (GNC_APP_CamDirection), attitude held       */
+/*   UNDOCK — nothing until BACKING; then an opening speed that grows with   */
+/*            range, lateral and attitude as in APPROACH and HOLD; the burn   */
+/*            is DEPART's                                                     */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phase_t phase, float dt)
@@ -879,9 +967,11 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
     float                 dv[3]   = {0.0f, 0.0f, 0.0f}; /* body-frame Δv wanted this cycle (m/s)    */
     float                 dw[3]   = {0.0f, 0.0f, 0.0f}; /* body-frame Δω wanted this cycle (rad/s)  */
     float                 att_db_deg;
+    const bool            burning = phase == GNC_PHASE_UNDOCK && GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_BURN;
+    const bool            backing = phase == GNC_PHASE_UNDOCK && GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_BACKING;
     int                   i;
 
-    if (phase != GNC_PHASE_CORRECT && phase != GNC_PHASE_APPROACH && phase != GNC_PHASE_HOLD)
+    if (phase != GNC_PHASE_CORRECT && phase != GNC_PHASE_APPROACH && phase != GNC_PHASE_HOLD && !backing)
         memset(GNC_APP_Data.FfAccum_D, 0, sizeof(GNC_APP_Data.FfAccum_D));
 
     /* IDLE and DOCKED: all thrust inhibited. So is a HOLD recorded while
@@ -890,13 +980,18 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
         (phase == GNC_PHASE_HOLD && GNC_APP_Data.AbortLatch))
         return ctrl;
 
+    /* Never fire while attached, whatever the phase says (SAF-005), nor so
+    ** close after release that the plumes would reach the station */
+    if (tlm->Attached || (phase == GNC_PHASE_UNDOCK && !backing && !burning))
+        return ctrl;
+
     if (phase == GNC_PHASE_MANUAL)
     {
         GNC_APP_ManualControl(tlm, p, dt, dv, dw);
         goto to_impulse;
     }
 
-    if (phase == GNC_PHASE_DEPART)
+    if (phase == GNC_PHASE_DEPART || burning)
     {
         /* Retreat: whatever is left of the nominal CAM Δv; once that's done,
         ** keep stepping while the free drift isn't passively safe (and NAV can
@@ -905,8 +1000,9 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
         ** opens the range with the full CamMaxDeltaV_ms (a 0.10 m/s retreat
         ** from a 0.10 m/s approach just stops the chaser, and orbital motion
         ** then carries it past the station; found flying against JEOD).
-        ** GNC_APP_ProcessNavSolution ends DEPART. */
-        float target = tlm->RelNavValid ? p->CamDeltaV_ms : p->CamMaxDeltaV_ms;
+        ** The control cycle ends it. An undocking's departure burn is the same,
+        ** with a Δv of its own. */
+        float target = !tlm->RelNavValid ? p->CamMaxDeltaV_ms : burning ? p->UndockBurnDv_ms : p->CamDeltaV_ms;
         float want   = target - GNC_APP_Data.CamDv_ms;
         float dir_B[3];
         /* Never ask for less than a step: a remainder below the minimum
@@ -949,6 +1045,12 @@ static GNC_Control_t GNC_APP_ComputeControl(const GNC_APP_Input_t *tlm, GNC_Phas
             v_axial_tgt = p->AxialHoldKp * range_err;
             if (v_axial_tgt >  p->MaxHoldSpeed) v_axial_tgt =  p->MaxHoldSpeed;
             if (v_axial_tgt < -p->MaxHoldSpeed) v_axial_tgt = -p->MaxHoldSpeed;
+        }
+        else if (backing)
+        {
+            float f     = tlm->Range_m / p->UndockRange_m;
+            v_axial_tgt = -(p->UndockSpeedMin_ms +
+                            (p->UndockSpeedMax_ms - p->UndockSpeedMin_ms) * (f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f));
         }
         else /* CORRECT — station-keep axially */
         {
@@ -1015,7 +1117,7 @@ attitude:
     /* === Channel 3 — Attitude (all active phases) ====================== */
     /* Phase-scaled angle deadband: the deadband breaks the lateral↔attitude */
     /* limit cycle.  CORRECT wide (lateral burns disturb attitude), APPROACH */
-    /* tight (nose-on-port precision), HOLD / DEPART unscaled.               */
+    /* tight (nose-on-port precision), HOLD / DEPART / UNDOCK unscaled.      */
     if      (phase == GNC_PHASE_APPROACH) att_db_deg = p->AttDeadband_deg * p->AttDbApproachScale;
     else if (phase == GNC_PHASE_CORRECT)  att_db_deg = p->AttDeadband_deg * p->AttDbCorrectScale;
     else                                   att_db_deg = p->AttDeadband_deg;
@@ -1316,6 +1418,7 @@ static void GNC_APP_BuildInput(const NAV_SolutionMsg_t *Msg, GNC_APP_Input_t *in
         GNC_APP_Data.HwSeqMismatches++;
     }
     in->Captured = (GNC_APP_Data.HwMechFlags & SIMLINK_MECH_CAPTURE) != 0;
+    in->Attached = (GNC_APP_Data.HwMechFlags & (SIMLINK_MECH_CAPTURE | SIMLINK_MECH_HARD_MATE)) != 0;
 }
 
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
@@ -1395,10 +1498,145 @@ void GNC_APP_ProcessNavSolution(const NAV_SolutionMsg_t *Msg)
     GNC_APP_Data.ParamTblPtr = NULL;
 }
 
+/* Retreat Δv delivered over the cycle that just ended (DEPART, and the
+** departure burn of an undocking) */
+static void GNC_APP_CountRetreat(const GNC_APP_Input_t *tlm, const GNC_ParamTbl_t *p)
+{
+    float dir_B[3];
+
+    GNC_APP_CamDirection(tlm, dir_B);
+    GNC_APP_Data.CamCycles++;
+    if (tlm->DvValid)
+    {
+        float along = tlm->DeltaV_B[0] * dir_B[0] + tlm->DeltaV_B[1] * dir_B[1] + tlm->DeltaV_B[2] * dir_B[2];
+        if (along > 0.0f)
+            GNC_APP_Data.CamDv_ms += along;
+    }
+    else if (GNC_APP_Data.PrevBurnValid)
+    {
+        /* No accelerometer: count what RCS could actually command along the
+        ** retreat direction (after saturation and pulse limits). Counting the
+        ** request instead credited 0.30 m/s after two cycles, when one cycle
+        ** of the brake group delivers ~0.04 m/s. */
+        float along = (GNC_APP_Data.PrevAchievedP_Ns[0] * dir_B[0] + GNC_APP_Data.PrevAchievedP_Ns[1] * dir_B[1] +
+                       GNC_APP_Data.PrevAchievedP_Ns[2] * dir_B[2]) /
+                      p->VehicleMass;
+        if (along > 0.0f)
+            GNC_APP_Data.CamDv_ms += along;
+    }
+}
+
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+/*                                                                           */
+/* GNC_APP_RunUndock — steps of an undocking, once per control cycle         */
+/*                                                                           */
+/*   ARMED      docked; UNDOCK accepted until UndockArmTime_s                */
+/*   RELEASING  hooks commanded open; ends when both switches clear, or back */
+/*              to DOCKED after UndockReleaseTime_s                          */
+/*   COASTING   no thrust for UndockCoastTime_s: the springs open the gap    */
+/*   BACKING    out along the docking axis to UndockRange_m                  */
+/*   BURN       Δv until the free drift is passively safe, then IDLE         */
+/*                                                                           */
+/* The crew's sticks (SelectPhase) and ABORT (ProcessCmd) can end it early.  */
+/*                                                                           */
+/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
+static void GNC_APP_RunUndock(const GNC_APP_Input_t *tlm, float dt)
+{
+    const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
+
+    if (GNC_APP_Data.Phase != GNC_PHASE_UNDOCK)
+    {
+        if (GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_ARMED && GNC_APP_Data.Phase == GNC_PHASE_DOCKED)
+        {
+            GNC_APP_Data.UndockTime_s += dt;
+            if (GNC_APP_Data.UndockTime_s < p->UndockArmTime_s)
+                return;
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_INF_EID, CFE_EVS_EventType_INFORMATION,
+                              "GNC_APP: undocking disarmed — no UNDOCK within %.0f s", (double)p->UndockArmTime_s);
+        }
+        if (GNC_APP_Data.UndockStep != GNC_APP_UNDOCK_DEPARTED)
+            GNC_APP_SetUndockStep(GNC_APP_UNDOCK_NONE);
+        return;
+    }
+
+    GNC_APP_Data.UndockTime_s += dt;
+
+    if (GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_RELEASING)
+    {
+        if (!tlm->Attached)
+        {
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_INF_EID, CFE_EVS_EventType_INFORMATION,
+                              "GNC_APP: released — no thrust for %.0f s", (double)p->UndockCoastTime_s);
+            GNC_APP_Data.UndockNavLost_s = 0.0f;
+            GNC_APP_SetUndockStep(GNC_APP_UNDOCK_COASTING);
+        }
+        else if (GNC_APP_Data.UndockTime_s >= p->UndockReleaseTime_s)
+        {
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_ERR_EID, CFE_EVS_EventType_ERROR,
+                              "GNC_APP: hooks not open after %.0f s — undocking given up, still docked",
+                              (double)p->UndockReleaseTime_s);
+            GNC_APP_SetUndockStep(GNC_APP_UNDOCK_NONE);
+            GNC_APP_Data.Phase = GNC_PHASE_DOCKED;
+        }
+        return;
+    }
+
+    /* Free flight */
+    GNC_APP_Data.UndockNavLost_s = tlm->RelNavValid ? 0.0f : GNC_APP_Data.UndockNavLost_s + dt;
+    if (GNC_APP_Data.UndockNavLost_s >= p->UndockNavTime_s)
+    {
+        CFE_EVS_SendEvent(GNC_APP_UNDOCK_ERR_EID, CFE_EVS_EventType_CRITICAL,
+                          "GNC_APP: undocking without relative nav for %.0f s — retreating",
+                          (double)p->UndockNavTime_s);
+        GNC_APP_SetUndockStep(GNC_APP_UNDOCK_NONE);
+        GNC_APP_StartDepart();
+        GNC_APP_Data.Phase = GNC_PHASE_DEPART;
+        return;
+    }
+
+    if (GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_COASTING)
+    {
+        if (GNC_APP_Data.UndockTime_s >= p->UndockCoastTime_s)
+        {
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_INF_EID, CFE_EVS_EventType_INFORMATION,
+                              "GNC_APP: backing away to %.0f m", (double)p->UndockRange_m);
+            GNC_APP_SetUndockStep(GNC_APP_UNDOCK_BACKING);
+        }
+    }
+    else if (GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_BACKING)
+    {
+        if (tlm->RelNavValid && tlm->Range_m >= p->UndockRange_m)
+        {
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_INF_EID, CFE_EVS_EventType_INFORMATION,
+                              "GNC_APP: departure burn at %.1f m", (double)tlm->Range_m);
+            GNC_APP_Data.CamDv_ms      = 0.0f;
+            GNC_APP_Data.CamCycles     = 0;
+            GNC_APP_Data.CamLastCmd_ms = 0.0f;
+            GNC_APP_SetUndockStep(GNC_APP_UNDOCK_BURN);
+        }
+    }
+    else
+    {
+        GNC_APP_CountRetreat(tlm, p);
+        if ((GNC_APP_Data.CamDv_ms >= p->UndockBurnDv_ms && GNC_APP_Data.DriftSafe) ||
+            GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || GNC_APP_Data.CamCycles >= p->CamMaxCycles)
+        {
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_INF_EID,
+                              GNC_APP_Data.DriftSafe ? CFE_EVS_EventType_INFORMATION : CFE_EVS_EventType_ERROR,
+                              "GNC_APP: undocking complete — burn %.2f m/s, free drift %s (closest %.1f m); coasting",
+                              (double)GNC_APP_Data.CamDv_ms, GNC_APP_Data.DriftSafe ? "passively safe" : "NOT SAFE",
+                              (double)GNC_APP_Data.DriftSafeRange_m);
+            GNC_APP_SetUndockStep(GNC_APP_UNDOCK_DEPARTED);
+            GNC_APP_Data.AbortLatch = true; /* IDLE must not promote itself */
+            GNC_APP_Data.Phase      = GNC_PHASE_IDLE;
+        }
+    }
+}
+
 /* Body of the control cycle; GNC_APP_Data.ParamTblPtr is valid throughout */
 static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
 {
-    static const char *const PHASE_NAMES[] = {"IDLE", "CORRECT", "APPROACH", "DOCKED", "HOLD", "MANUAL", "DEPART"};
+    static const char *const PHASE_NAMES[] = {"IDLE", "CORRECT", "APPROACH", "DOCKED", "HOLD", "MANUAL", "DEPART", "UNDOCK"};
 
     GNC_APP_Input_t tlm;
     GNC_Control_t   ctrl = {0};
@@ -1493,30 +1731,11 @@ static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
 
     /* Abort manoeuvre bookkeeping: Δv delivered along the retreat direction
     ** (IMU-measured over the cycle that just ended), and the end condition. */
+    GNC_APP_RunUndock(&tlm, dt);
     if (GNC_APP_Data.Phase == GNC_PHASE_DEPART)
     {
         const GNC_ParamTbl_t *p = GNC_APP_Data.ParamTblPtr;
-        float                 dir_B[3];
-        GNC_APP_CamDirection(&tlm, dir_B);
-        GNC_APP_Data.CamCycles++;
-        if (tlm.DvValid)
-        {
-            float along = tlm.DeltaV_B[0] * dir_B[0] + tlm.DeltaV_B[1] * dir_B[1] + tlm.DeltaV_B[2] * dir_B[2];
-            if (along > 0.0f)
-                GNC_APP_Data.CamDv_ms += along;
-        }
-        else if (GNC_APP_Data.PrevBurnValid)
-        {
-            /* No accelerometer: count what RCS could actually command along the
-            ** retreat direction (after saturation and pulse limits). Counting the
-            ** request instead credited 0.30 m/s after two cycles, when one cycle
-            ** of the brake group delivers ~0.04 m/s. */
-            float along = (GNC_APP_Data.PrevAchievedP_Ns[0] * dir_B[0] + GNC_APP_Data.PrevAchievedP_Ns[1] * dir_B[1] +
-                           GNC_APP_Data.PrevAchievedP_Ns[2] * dir_B[2]) /
-                          p->VehicleMass;
-            if (along > 0.0f)
-                GNC_APP_Data.CamDv_ms += along;
-        }
+        GNC_APP_CountRetreat(&tlm, p);
         if ((tlm.RelNavValid && GNC_APP_Data.CamDv_ms >= p->CamDeltaV_ms && GNC_APP_Data.DriftSafe) ||
             GNC_APP_Data.CamDv_ms >= p->CamMaxDeltaV_ms || GNC_APP_Data.CamCycles >= p->CamMaxCycles)
         {
@@ -1535,7 +1754,8 @@ static void GNC_APP_ControlCycle(const NAV_SolutionMsg_t *Msg)
     {
         const GNC_ParamTbl_t *p     = GNC_APP_Data.ParamTblPtr;
         GNC_Phase_t           ph    = GNC_APP_Data.Phase;
-        bool                  auto_ = ph == GNC_PHASE_CORRECT || ph == GNC_PHASE_APPROACH || ph == GNC_PHASE_HOLD;
+        bool                  auto_ = ph == GNC_PHASE_CORRECT || ph == GNC_PHASE_APPROACH || ph == GNC_PHASE_HOLD ||
+                                      (ph == GNC_PHASE_UNDOCK && GNC_APP_Data.UndockStep >= GNC_APP_UNDOCK_BACKING);
 
         if (tlm.RelNavValid && (ph == GNC_PHASE_APPROACH || ph == GNC_PHASE_HOLD) &&
             tlm.ClosingSpeed_ms > GNC_APP_ProfileLimit(tlm.Range_m, p))
@@ -1643,8 +1863,9 @@ void GNC_APP_SendHk(void)
         GNC_APP_Data.HkTlm.TlmStaleSec++;
     GNC_APP_Data.TlmSinceLastHk = false;
 
-    GNC_APP_Data.HkTlm.Phase = (uint8)GNC_APP_Data.Phase;
-    GNC_APP_Data.HkTlm.Flags = GNC_APP_Flags();
+    GNC_APP_Data.HkTlm.Phase      = (uint8)GNC_APP_Data.Phase;
+    GNC_APP_Data.HkTlm.Flags      = GNC_APP_Flags();
+    GNC_APP_Data.HkTlm.UndockStep = GNC_APP_Data.UndockStep;
 
     /* Publish HK telemetry to the SB (TO_LAB forwards it to the ground, LC watches it) */
     CFE_SB_TimeStampMsg(CFE_MSG_PTR(GNC_APP_Data.HkTlm.TelemetryHeader));
@@ -1664,6 +1885,9 @@ void GNC_APP_PublishCommand(const GNC_Control_t *ctrl, uint32 Seq)
     m->AngImpulse_Nms[0] = ctrl->Lx;
     m->AngImpulse_Nms[1] = ctrl->Ly;
     m->AngImpulse_Nms[2] = ctrl->Lz;
+    m->MechCmd           = 0;
+    if (GNC_APP_Data.Phase == GNC_PHASE_UNDOCK && GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_RELEASING)
+        m->MechCmd = SIMLINK_MECH_CMD_RELEASE;
 
     CFE_SB_TimeStampMsg(CFE_MSG_PTR(m->TelemetryHeader));
     CFE_SB_TransmitMsg(CFE_MSG_PTR(m->TelemetryHeader), true);
@@ -1684,6 +1908,18 @@ static bool GNC_APP_VerifyCmdLength(const CFE_MSG_Message_t *MsgPtr, size_t expe
     return true;
 }
 
+/* HOLD, GO and ABORT cancel an UNDOCK_ARM */
+static void GNC_APP_DisarmUndock(void)
+{
+    if (GNC_APP_Data.UndockStep == GNC_APP_UNDOCK_ARMED)
+        GNC_APP_SetUndockStep(GNC_APP_UNDOCK_NONE);
+}
+
+static bool GNC_APP_HardMated(void)
+{
+    return (GNC_APP_Data.HwMechFlags & SIMLINK_MECH_HARD_MATE) != 0;
+}
+
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 /*                                                                           */
 /* GNC_APP_ProcessCmd — ground command dispatcher                            */
@@ -1700,6 +1936,8 @@ static bool GNC_APP_VerifyCmdLength(const CFE_MSG_Message_t *MsgPtr, size_t expe
 /* ABORT — sets AbortLatch and starts the collision-avoidance manoeuvre    */
 /*         (DEPART, then IDLE); only latches when already stopped, leaving  */
 /*         or captured. Guidance stays inhibited until a subsequent GO.     */
+/* UNDOCK_ARM, UNDOCK — two steps to open the hooks (GNC_APP_RunUndock).    */
+/*         HOLD, GO and ABORT disarm.                                        */
 /*                                                                           */
 /* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
@@ -1733,12 +1971,16 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
         case GNC_APP_HOLD_CC:
         {
             if (!GNC_APP_VerifyCmdLength(&MsgBuf->Msg, sizeof(GNC_APP_HoldCmd_t))) break;
-            if (GNC_APP_Data.Phase == GNC_PHASE_DEPART || GNC_APP_Data.Phase == GNC_PHASE_DOCKED)
+            GNC_APP_DisarmUndock();
+            if (GNC_APP_Data.Phase == GNC_PHASE_DEPART || GNC_APP_Data.Phase == GNC_PHASE_DOCKED ||
+                GNC_APP_Data.Phase == GNC_PHASE_UNDOCK)
             {
                 GNC_APP_Data.HkTlm.CmdErrCount++;
                 CFE_EVS_SendEvent(GNC_APP_HOLD_INF_EID, CFE_EVS_EventType_ERROR,
                                   "GNC_APP: HOLD rejected — %s",
-                                  GNC_APP_Data.Phase == GNC_PHASE_DOCKED ? "docked" : "abort manoeuvre in progress");
+                                  GNC_APP_Data.Phase == GNC_PHASE_DOCKED   ? "docked"
+                                  : GNC_APP_Data.Phase == GNC_PHASE_UNDOCK ? "undocking in progress"
+                                                                           : "abort manoeuvre in progress");
                 break;
             }
             GNC_APP_Data.HkTlm.CmdCount++;
@@ -1777,6 +2019,7 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
         case GNC_APP_GO_CC:
         {
             if (!GNC_APP_VerifyCmdLength(&MsgBuf->Msg, sizeof(GNC_APP_GoCmd_t))) break;
+            GNC_APP_DisarmUndock();
 
             bool was_hold   = (GNC_APP_Data.Phase == GNC_PHASE_HOLD);
             bool was_manual = (GNC_APP_Data.Phase == GNC_PHASE_MANUAL);
@@ -1787,6 +2030,14 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
                 GNC_APP_Data.HkTlm.CmdErrCount++;
                 CFE_EVS_SendEvent(GNC_APP_GO_INF_EID, CFE_EVS_EventType_ERROR,
                                   "GNC_APP: GO rejected — abort manoeuvre in progress");
+                break;
+            }
+
+            if (GNC_APP_Data.ReleaseCommanded)
+            {
+                GNC_APP_Data.HkTlm.CmdErrCount++;
+                CFE_EVS_SendEvent(GNC_APP_GO_INF_EID, CFE_EVS_EventType_ERROR,
+                                  "GNC_APP: GO rejected — undocked: the docking ring is retracted, no second approach");
                 break;
             }
 
@@ -1828,6 +2079,7 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             if (was_abort)
             {
                 /* ABORT+GO implies a scenario reset — re-arm all autonomous hold points */
+                GNC_APP_Data.HoldPt0      = GNC_HOLDPT0_UNDECIDED;
                 GNC_APP_Data.HoldPt1Armed = true;
                 GNC_APP_Data.HoldPt2Armed = true;
             }
@@ -1841,8 +2093,14 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             if (!GNC_APP_VerifyCmdLength(&MsgBuf->Msg, sizeof(GNC_APP_AbortCmd_t))) break;
             GNC_APP_Data.HkTlm.CmdCount++;
             GNC_APP_Data.AbortLatch = true;
-            if (GNC_APP_Data.Phase == GNC_PHASE_DOCKED || GNC_APP_Data.LatestIn.Captured)
+            GNC_APP_DisarmUndock();
+            if (GNC_APP_Data.Phase == GNC_PHASE_DOCKED || GNC_APP_Data.LatestIn.Captured ||
+                (GNC_APP_Data.Phase == GNC_PHASE_UNDOCK && GNC_APP_Data.LatestIn.Attached))
             {
+                /* Hooks still closing or opening: stop asking for the release.
+                ** If they let go all the same, SelectPhase retreats. */
+                if (GNC_APP_Data.Phase == GNC_PHASE_UNDOCK)
+                    GNC_APP_Data.Phase = GNC_PHASE_DOCKED;
                 /* Captured: the mechanism holds the vehicle; nothing to fly away from */
                 CFE_EVS_SendEvent(GNC_APP_ABORT_INF_EID, CFE_EVS_EventType_CRITICAL,
                                   "GNC_APP: *** ABORT *** while captured — thrust inhibited");
@@ -1858,10 +2116,8 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             {
                 /* Collision-avoidance manoeuvre. In lock-step it starts on the
                 ** next cycle, at most one GNC period away. */
-                GNC_APP_Data.Phase     = GNC_PHASE_DEPART;
-                GNC_APP_Data.CamDv_ms      = 0.0f;
-                GNC_APP_Data.CamCycles     = 0;
-                GNC_APP_Data.CamLastCmd_ms = 0.0f;
+                GNC_APP_Data.Phase = GNC_PHASE_DEPART;
+                GNC_APP_StartDepart();
                 {
                     const GNC_ParamTbl_t *p = GNC_APP_AcquireParams();
                     if (p != NULL)
@@ -1882,6 +2138,53 @@ void GNC_APP_ProcessCmd(CFE_SB_Buffer_t *MsgBuf)
             }
             GNC_APP_Data.HkTlm.Phase = (uint8)GNC_APP_Data.Phase;
             break;
+
+        /* ---------------------------------------------------------------- */
+        case GNC_APP_UNDOCK_ARM_CC:
+        {
+            if (!GNC_APP_VerifyCmdLength(&MsgBuf->Msg, sizeof(GNC_APP_UndockArmCmd_t))) break;
+            const char *Why = GNC_APP_Data.Phase != GNC_PHASE_DOCKED ? "not docked"
+                              : !GNC_APP_HardMated()                 ? "hard mate not sensed"
+                                                                     : NULL;
+            if (Why != NULL)
+            {
+                GNC_APP_Data.HkTlm.CmdErrCount++;
+                CFE_EVS_SendEvent(GNC_APP_UNDOCK_ERR_EID, CFE_EVS_EventType_ERROR,
+                                  "GNC_APP: UNDOCK_ARM rejected — %s", Why);
+                break;
+            }
+            GNC_APP_Data.HkTlm.CmdCount++;
+            GNC_APP_SetUndockStep(GNC_APP_UNDOCK_ARMED);
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_INF_EID, CFE_EVS_EventType_INFORMATION,
+                              "GNC_APP: undocking ARMED — send UNDOCK to open the hooks");
+            break;
+        }
+
+        /* ---------------------------------------------------------------- */
+        case GNC_APP_UNDOCK_CC:
+        {
+            if (!GNC_APP_VerifyCmdLength(&MsgBuf->Msg, sizeof(GNC_APP_UndockCmd_t))) break;
+            const char *Why = GNC_APP_Data.UndockStep != GNC_APP_UNDOCK_ARMED ? "not armed (send UNDOCK_ARM first)"
+                              : GNC_APP_Data.Phase != GNC_PHASE_DOCKED        ? "not docked"
+                              : !GNC_APP_HardMated()                          ? "hard mate not sensed"
+                                                                              : NULL;
+            if (Why != NULL)
+            {
+                GNC_APP_Data.HkTlm.CmdErrCount++;
+                CFE_EVS_SendEvent(GNC_APP_UNDOCK_ERR_EID, CFE_EVS_EventType_ERROR,
+                                  "GNC_APP: UNDOCK rejected — %s", Why);
+                break;
+            }
+            GNC_APP_Data.HkTlm.CmdCount++;
+            GNC_APP_Data.AbortLatch       = false; /* the link-loss ABORT is masked while it is set */
+            GNC_APP_Data.ReleaseCommanded = true;
+            GNC_APP_SetUndockStep(GNC_APP_UNDOCK_RELEASING);
+            GNC_APP_Data.Phase       = GNC_PHASE_UNDOCK;
+            GNC_APP_Data.HkTlm.Phase = (uint8)GNC_PHASE_UNDOCK;
+            CFE_EVS_SendEvent(GNC_APP_UNDOCK_INF_EID, CFE_EVS_EventType_INFORMATION,
+                              "GNC_APP: UNDOCK — opening the hooks; ABORT to stop");
+            break;
+        }
 
         /* ---------------------------------------------------------------- */
         default:

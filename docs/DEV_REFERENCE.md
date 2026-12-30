@@ -21,7 +21,7 @@ RpodTruth     → TRUTH (viewer, logs only)
                       ←──────────────────────────────────
                          SIM_STATE (port 5005, every 0.2 s sim time, 260 B, raw sensors)
                       ──────────────────────────────────→
-                         THRUSTER_CMD (port 5006, answers each SIM_STATE — lock-step, 100 B)
+                         THRUSTER_CMD (port 5006, answers each SIM_STATE — lock-step, 104 B)
 ```
 
 **Each SIM_STATE (5 Hz of sim time; JEOD integrates at 200 Hz in between) runs one chain on the Software Bus: `nav` turns the raw sensor readings into a navigation solution, then GNC runs once on that solution. `GNC_APP_ComputeControl()` outputs the impulse it wants this cycle: P = m·Δv and L = I·Δω, body frame. The cFS `rcs` app allocates that across the thrusters with NNLS over its thruster table and converts it to per-valve on-times, honoring the minimum impulse bit and the per-cycle maximum. The sim's Draco model opens each valve for its on-time. See [SIMLINK_ICD.md](SIMLINK_ICD.md) and [RCS_THRUSTER_REFERENCE.md](RCS_THRUSTER_REFERENCE.md).**
@@ -121,8 +121,13 @@ Defined in `gnc_app.h` as `GNC_Phase_t`. Transitions are computed in `GNC_APP_Se
                │  docked flag set
                ▼
     ┌──────────────────────┐
-    │     DOCKED (3)        │  Contact confirmed. No thrust. Terminal state.
-    └──────────────────────┘
+    │     DOCKED (3)        │  Contact confirmed. No thrust.
+    └──────────┬───────────┘
+               │  UNDOCK_ARM, then UNDOCK
+               ▼
+    ┌──────────────────────┐
+    │     UNDOCK (7)        │  Hooks open, 10 s coast, back away to 20 m, burn ──► IDLE
+    └──────────────────────┘  (ABORT: DOCKED while attached, DEPART once free)
 
     Any undocked flying state ──ABORT──► DEPART (6) ──retreat done, drift safe──► IDLE
                                          (AbortLatch set; GO refused during DEPART, required after)
@@ -135,6 +140,7 @@ Defined in `gnc_app.h` as `GNC_Phase_t`. Transitions are computed in `GNC_APP_Se
 |----------|---------|------|
 | `LatApproachGate` | 1.00 m | CORRECT→APPROACH trigger |
 | `LatCorrectGate` | 1.50 m | APPROACH→CORRECT trigger (hysteresis) |
+| `HoldPoint0_m` | 220.0 m | Far autonomous HOLD range, only for approaches that start outside it (0 = disabled) |
 | `HoldPoint1_m` | 20.0 m | Outer autonomous HOLD range (0 = disabled) |
 | `HoldPoint2_m` | 3.0 m | Inner autonomous HOLD range (0 = disabled) |
 
@@ -215,6 +221,16 @@ ends (→ IDLE) when delivered ≥ CamDeltaV_ms and the drift is safe (or NAV ca
 
 **Passive safety** (`GNC_APP_DriftSafeRange`): every cycle GNC propagates NAV's CoM state with the closed-form Clohessy-Wiltshire (Hill) solution, attitude held. It reports the closest the port would come to the target port between `PassiveSafeStart_s` (120 s) and `PassiveSafeHorizon_s` (one orbit) if all thrusters stopped now. This goes out as STATE `DriftSafeRange_m`, and it's "safe" at ≥ `PassiveSafeRange_m`.
 
+**UNDOCK — undocking and departure** (`GNC_APP_RunUndock`; HK `UndockStep`)
+
+```
+2 RELEASING  MechCmd = release, no impulse       until capture and hard mate both clear (≤ UndockReleaseTime_s)
+3 COASTING   no impulse                          UndockCoastTime_s
+4 BACKING    v_axial = −(Min + (Max − Min) × range / UndockRange_m), Min/Max = UndockSpeedMin/Max_ms
+             lateral as APPROACH, attitude 1× deadband    until UndockRange_m
+5 BURN       as DEPART, with UndockBurnDv_ms     then IDLE, AbortLatch set (6 DEPARTED)
+```
+
 **MANUAL — crew hand controllers** (viewer keys → sim → `Thc`/`Rhc` in SIM_STATE)
 
 ```
@@ -227,7 +243,7 @@ Any stick deflection over 0.5 enters MANUAL from any undocked phase, including I
 
 ---
 
-## UDP Interface (SimLink v6)
+## UDP Interface (SimLink v7)
 
 The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SIMLINK_ICD.md](SIMLINK_ICD.md)**. Short version:
 
@@ -253,7 +269,7 @@ The byte-level layouts, framing, CRC and lock-step protocol are defined in **[SI
 | `LatVelDeadband_ms` / `_Approach_ms` | 0.00035 / 0.001 | m/s | Lateral velocity deadbands |
 | `AttKp` / `MaxAttRate` | 0.25 / 0.02 | (rad/s)/rad, rad/s | Attitude gain and slew-rate cap (0.20 before phase 5) |
 | `AttDeadband_deg` / `SpinThreshold_rads` | 1.0 / 0.003 | deg, rad/s | Attitude deadband and spin override |
-| `HoldPoint1_m` / `HoldPoint2_m` | 20 / 3 | m | Autonomous hold points (0 = off) |
+| `HoldPoint0_m` / `HoldPoint1_m` / `HoldPoint2_m` | 220 / 20 / 3 | m | Autonomous hold points (0 = off; the first only on long approaches) |
 | `AxialBrakeAccel_mss` | 0.189 | m/s² | Planning estimate for the hold-point braking lookahead only |
 | `ManualAccel_mss` / `ManualRate_rads` / `ManualRateDeadband_rads` | 0.02 / 0.0175 / 0.0008 | m/s², rad/s | Crew hand-controller authority |
 | `EntrySettleCycles` | 15 | cycles | CORRECT → APPROACH settle gate (integer since phase 3) |
@@ -415,6 +431,8 @@ Stop the sim and start it again (the dispersed start comes back with the same `R
 python3 ground/gnc_cmd.py go         # release the ABORT latch (boot) → CORRECT; also releases HOLD and MANUAL
 python3 ground/gnc_cmd.py hold       # station-keep at the current range (thrust only once guidance is enabled)
 python3 ground/gnc_cmd.py abort      # collision-avoidance retreat (DEPART), then IDLE with guidance inhibited
+python3 ground/gnc_cmd.py undock-arm # docked: allow undock for the next 30 s (simulated)
+python3 ground/gnc_cmd.py undock     # open the hooks, back away, burn onto a safe drift
 python3 ground/gnc_cmd.py noop       # heartbeat (verifies the command link)
 python3 ground/gnc_cmd.py reset      # zero GNC HK counters
 python3 ground/gnc_cmd.py rearm      # SC RTS 4: re-arm the LC fault responses after one fired
@@ -454,6 +472,9 @@ Sent to CI_LAB on port 1234. Every command is acknowledged by an EVS event in th
 | 29 | MANUAL_INF | Crew hand-controller takeover |
 | 30 | NAV_INF | NAV relative solution became unusable (translation coasts) or usable again |
 | 31 | CAM_INF | Abort manoeuvre complete (Δv delivered, free-drift closest approach) |
+| 32 | UNDOCK_INF | Undocking armed, disarmed, started, or a step reached; complete (ERROR severity if the drift is not safe) |
+| 33 | UNDOCK_ERR | UNDOCK_ARM or UNDOCK refused (with the reason), hooks not open in time, or given up and retreating |
+| 34 | HOLDPT0_INF | Hold point 0 (220 m) reached on a long approach |
 
 ---
 

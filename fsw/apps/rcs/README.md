@@ -60,7 +60,7 @@ thrust and `Isp_s`: the total since the link (re)started and the last
 event `RCS_PROP_EID` once and sets `PropAlert`, until use falls below 80 % of the
 limit. Dead thrusters count, because RCS cannot tell; nothing is commanded.
 
-## Weak thrusters (`fsw/src/rcs_health.c`)
+## Weak and stuck-open thrusters (`fsw/src/rcs_health.c`)
 
 A Kalman filter estimates the share of its commanded thrust each thruster
 delivers. Each cycle's IMU delta-v and change of body rate (SIM_STATE `Seq` n+1)
@@ -73,7 +73,15 @@ percent (`Thrust_pct`).
 
 It learns only while a thruster fires, and rests while the body turns faster than
 2 deg/s, without IMU data, when a cycle was missed, and from the first contact of
-the docking ring. A stuck-open thruster is not something it looks for.
+the docking ring.
+
+**Stuck open.** Thrust that nobody commanded cannot be explained by any share of
+the commanded thrust, and the filter would blame healthy thrusters for it. So
+each cycle's unexplained motion is first compared with every thruster firing
+through the time it was told to be shut. When the same one, at 70 to 130 % of
+full thrust, explains 90 % of it for 5 cycles, RCS sends `RCS_THR_OPEN_EID` and
+sets its bit in HK's `OpenMask`; from then on the filter counts it as always
+firing. One thruster at a time; RCS cannot shut it.
 
 ## Table
 

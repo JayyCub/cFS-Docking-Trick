@@ -83,6 +83,7 @@ void NAV_UT_TearDown(void);
 
 /* Queue a message for NAV_Main */
 void NAV_UT_QueueSimState(uint32 Seq, double SimTime, float CycleDt_s);
+void NAV_UT_QueueSimStateWithMech(uint32 Seq, uint32 MechFlags);
 void NAV_UT_QueueSimStateWithSize(uint32 Seq, size_t Size);
 void NAV_UT_QueueCmd(uint32 FcnCode, size_t Size);
 void NAV_UT_QueueHkRequest(void);

@@ -246,13 +246,13 @@ A small binary protocol with real-avionics framing. The full layout is in [SIMLI
 | Direction | Frame | Port | Payload |
 |---|---|---|---|
 | sim → cFS | `SIM_STATE` (type 1) | 5005 | 232 B: raw sensor readings and valid bits, mechanism switches, hand controllers, GPS state, ISS broadcast |
-| cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 72 B: GNC phase + 16 valve on-times (s) |
+| cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 76 B: GNC phase, 16 valve on-times (s), docking-mechanism command |
 
 **Integrity.** The receiver drops any frame with a bad sync word, version, type, length or CRC-16/CCITT. It counts the drop and never applies the frame.
 
 **Lock-step engagement.** The sim holds at t = 0 until cFS answers its first frame. Afterwards, if an answer takes more than 500 ms of real time, the bridge closes all valves, logs it, drops to free-running, and re-engages by itself when cFS catches up. Each `THRUSTER_CMD` echoes the `Seq` and `SimTime` it answers, so stale answers are detected and counted.
 
-**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches.
+**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches. **v7** the docking-mechanism command (hook release).
 
 ---
 
@@ -450,7 +450,7 @@ stateDiagram-v2
     IDLE --> CORRECT: GO
     CORRECT --> APPROACH: on axis (< 5 cm), still,<br/>NAV valid, 15 cycles
     APPROACH --> CORRECT: drifts out of 90 % of the cone<br/>or attitude > 6°
-    APPROACH --> HOLD: hold point 1 (20 m) / 2 (3 m)<br/>or ground / FDIR HOLD
+    APPROACH --> HOLD: hold point 0 (220 m) / 1 (20 m) / 2 (3 m)<br/>or ground / FDIR HOLD
     HOLD --> CORRECT: GO
     APPROACH --> DOCKED: soft-capture switch
     CORRECT --> DEPART: ABORT
@@ -459,7 +459,9 @@ stateDiagram-v2
     DEPART --> IDLE: retreat done +<br/>free drift passively safe
     IDLE --> CORRECT: GO (after abort)
     IDLE --> HOLD: HOLD (thrust inhibited<br/>until GO if ABORT is latched)
-    DOCKED --> [*]
+    DOCKED --> UNDOCK: UNDOCK_ARM, UNDOCK
+    UNDOCK --> IDLE: 20 m out, burn done,<br/>drift passively safe
+    UNDOCK --> DEPART: ABORT once released
     note right of DEPART: GO and HOLD are refused<br/>until the manoeuvre ends
     note left of IDLE: any undocked phase → MANUAL<br/>on a stick deflection; GO → CORRECT
 ```
@@ -472,6 +474,7 @@ stateDiagram-v2
 | **HOLD** | Station-keeps at the range where it stopped (position + velocity feedback). Released by GO. Commanded while the ABORT latch is set (after an abort, or at boot), HOLD is recorded but nothing fires until GO. Commanded without a usable relative solution, the hold range is captured when NAV becomes valid, and the vehicle only damps its velocity until then. |
 | **MANUAL** | Crew flies: translation stick = acceleration command; rotation stick = rate command with **rate hold** (released stick → damps to zero). |
 | **DEPART** | Abort: collision-avoidance manoeuvre (below). |
+| **UNDOCK** | Opens the hooks, backs away and burns onto a safe drift (below). |
 | **DOCKED** | Soft capture sensed. Nothing fires; the mechanism retracts and hard-mates on its own. |
 
 If NAV's relative solution isn't valid (still converging, or LIDAR lost long enough), GNC **coasts in translation**. It holds the phase, the gates wait, and attitude control continues on the star tracker and gyro alone.
@@ -496,6 +499,28 @@ The √(2αe) term is the braking curve: the fastest rate from which the vehicle
 - **Corridor.** Inside 20 m, being outside the 15° approach cone builds `CorridorStreak`.
 - **Attitude.** An error above 12° on any axis builds `AttLossStreak`, in CORRECT, APPROACH and HOLD. Flights start up to 24° off, so it counts only once the attitude has settled within 6° since GO. A turn rate above 2.5°/s counts from the start; no healthy flight turns faster than 1.2°/s.
 - **Propellant.** RCS adds up what the commanded on-times would burn. More than 9 kg in 60 s raises an event and nothing else: high use says something is wrong, not what to do about it.
+
+#### Hold points
+APPROACH stops in HOLD and waits for GO at 20 m and 3 m, and on a long approach at 220 m first. Each point stops Dragon once.
+
+- **Hold point 0 (220 m)** counts only if the approach starts outside it. GNC decides that once, on the first cycle with valid relative navigation after boot or after ABORT and GO, so a start from 25 m flies exactly as if it did not exist.
+- **On the docking axis, not the V-bar.** The station flies pitched -3.5° and yawed -2°, so at 220 m the docking axis is about 13 m below the V-bar and 8 m to port of it. Guidance holds on the axis.
+- **LIDAR limits.** It measures range and direction to 250 m but the port's attitude only within 30 m. Beyond that NAV has only the station's broadcast attitude for the direction of the docking axis, good to several centimetres at 220 m.
+
+#### Undocking (UNDOCK)
+Two commands: `UNDOCK_ARM`, accepted only at hard mate, then `UNDOCK` within 30 s. HOLD, GO or ABORT cancels the arming. The steps go out in HK as `UndockStep`:
+
+| Step | What happens | Ends |
+|---|---|---|
+| Releasing | GNC asks for the hooks to open (`MechCmd`, through RCS and SIM_IO). No thrust. | Both switches clear; after 60 s it gives up and is back in DOCKED |
+| Coasting | The springs carry Dragon off at 0.05 m/s. No thrust, attitude control included. | 10 s, about 0.5 m |
+| Backing | Axial, lateral and attitude control; opening speed 0.05 m/s at the port, rising to 0.15 m/s | 20 m |
+| Burn | As the abort manoeuvre: 0.10 m/s, then on until the drift is passively safe | Then IDLE, latch set |
+
+- **Nothing fires while attached.** `ComputeControl` returns zero whenever the capture or hard-mate switch is set, whatever the phase.
+- **ABORT** before release withdraws the request and stays docked; after it, DEPART, even inside the 10 s. If the hooks let go after an undocking was given up, GNC retreats: it never drifts in DOCKED.
+- **Navigation.** NAV restarts its translation filter as the capture switch clears, because docked it had only relative GPS. The LIDAR is back at 0.3 m, about 6 s later. Without relative navigation for 30 s, GNC starts DEPART; once it has been usable, LC's 10 s rule (AP 2) is quicker. The corridor and attitude monitors count from the Backing step on.
+- **GO is refused** from UNDOCK on: the ring is retracted, so there is no second docking.
 
 #### The abort manoeuvre (DEPART) and passive safety
 Real proximity operations never "just stop" near a station. A chaser coasting at 0.1 m/s, or merely drifting under orbital mechanics, can still hit it. Before phase 5, ABORT did exactly that: it cut thrust. The Monte Carlo showed **32 % of aborts hit the station**.
@@ -727,7 +752,7 @@ The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the 
 Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 391 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
-Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v6: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
+Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v7: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
 
 | # | Scenario | Expected |
 |---|---|---|
@@ -748,6 +773,7 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 15 | Rolling at 2°/s, thrusters dead | LC AP7 → ABORT |
 | 16 | GO while rolling; roll stopped; rolling at 3°/s | Refused; accepted; ABORT on the turn rate alone |
 | 17 | T08 out of use during the retreat, then T13 | T08 stays closed; T13 refused |
+| 18 | Docked: UNDOCK alone, then ARM and UNDOCK; hooks open | Refused; hooks asked for; no thrust for 10 s, backs away, burns, IDLE; GO refused |
 
 ```bash
 scripts/cfs-dev.sh bash -c 'make && cd build/exe/cpu1 && exec ./core-cpu1'   # in one terminal
@@ -849,7 +875,7 @@ The planned "phase 6, physics realism" (real contact, a real capture sequence, C
 | Thrusters | Ideal 400 N on/off | Rise/tail-off, per-unit thrust and pointing errors, propellant drain that moves the CoM |
 | Docking | Envelope check, scripted alignment funnel, joint snap | Ring body on attenuators, petal/rim contact physics, physical latches, retraction, JEOD mass attach |
 | Viewer | Unity scene, HUD, cameras | three.js page on the Trick variable server; truth vs flight-software HUD |
-| Testing | Python stand-in + C harnesses with their own worlds | Smoke test on v6, closed loop and Monte Carlo on the real world model |
+| Testing | Python stand-in + C harnesses with their own worlds | Smoke test, closed loop and Monte Carlo on the real world model |
 
 ### 14.3 Its own project (December 2026)
 With Trick and JEOD settled, the flight software moved out of a fork of NASA's cFS bundle into this repository (`fsw/`), with cFE, OSAL, PSP and each NASA app as its own pinned submodule and the mission's configuration in `fsw/rpod_defs`. The remaining NASA apps (CS, HK, MD, MM, CF, FM) were put to work, the ground tools were rebuilt around one mission database, and CI was added. See [CHANGELOG.md](../CHANGELOG.md).
@@ -944,6 +970,7 @@ cFS-Docking-Trick/
 │   ├── mc_verify.py, nav_accuracy.py   mission requirements over a Monte Carlo; NAV against truth
 │   ├── trace_matrix.py           requirements → evidence matrix (docs/VERIFICATION_MATRIX.md)
 │   ├── check_world.py            world-model checks (dynamics, momentum, sensor statistics)
+│   ├── check_undocking.py        undocking without flight software: detach, springs, drift
 │   ├── check_consistency.py      flight tables vs the sim's as-built values
 │   ├── check_docs_links.py       Markdown link check
 │   ├── lint_sim.sh               sim C++ lint
@@ -969,7 +996,7 @@ Full detail is in [OPERATIONS.md](OPERATIONS.md).
 
 ## 17. What's next
 
-- **Undocking and departure.** DOCKED is still terminal: add hook release, separation springs, a departure burn and its keep-out checks.
+- **After an undocking:** a second docking (the ring would have to extend again), and undockings in the Monte Carlo.
 - **Plume impingement** loads on the station, and thruster failure injection from the console.
 - **Navigation after capture.** Once the LIDAR is inside its minimum range, NAV falls back to relative GPS and goes invalid. Harmless when docked (GNC is in DOCKED, FDIR doesn't monitor it), but untidy; the mechanism switches could gate it.
 - **Mechanism trade studies** with the Monte Carlo: approach speed, attenuator tuning and latch windows against capture margin.

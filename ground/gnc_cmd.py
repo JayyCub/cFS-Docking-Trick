@@ -11,6 +11,8 @@ Usage:
     python3 ground/gnc_cmd.py hold
     python3 ground/gnc_cmd.py go
     python3 ground/gnc_cmd.py abort
+    python3 ground/gnc_cmd.py undock-arm  # docked: allow undock for 30 s
+    python3 ground/gnc_cmd.py undock      # open the hooks and leave
     python3 ground/gnc_cmd.py rearm       # SC RTS 4: re-arm the LC FDIR actionpoints
     python3 ground/gnc_cmd.py trace-on    # show the per-cycle "GNC #" line in the cFS console
     python3 ground/gnc_cmd.py trace-off

@@ -12,6 +12,7 @@
 #   RPOD_SEED=<n>      Monte Carlo case: disperse start pose, mass properties,
 #                      orbit geometry and hardware errors (Modified_data/dispersions.py)
 #   RPOD_FAILURES=1    with RPOD_SEED: one random hardware failure as well
+#   RPOD_DOCKED=1      start docked, for an undocking
 #   RPOD_SCENARIO=<name>  start pose and failures (Modified_data/scenarios.py;
 #                      default nominal)
 ################################################################################
@@ -39,6 +40,11 @@ if _seed:
     _rng = random.Random(int(_seed))
     disperse_geometry(_rng)
     disperse_ports(dispersion_rng("ports", int(_seed)))
+
+if os.environ.get("RPOD_DOCKED") == "1" or SCENARIOS[_scenario].get("docked"):
+    DOCKED_START = True
+    DRAGON_CM_FROM_PORT_L, T_L_B_START = docked_pose()
+    DRAGON_VEL_L = [0.0, 0.0, 0.0]
 
 _exec("Modified_data/vehicles.py")
 _exec("Modified_data/hardware.py")

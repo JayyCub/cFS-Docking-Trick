@@ -41,6 +41,9 @@
 **   - the ISS broadcasts its navigated state vector and attitude over the
 **     proximity link, which is how FSW knows where LVLH is.
 ** All frames are right-handed (the v5 Unity frames were left-handed).
+**
+** v7: THRUSTER_CMD carries MechCmd, flight software's command to the docking
+** mechanism, so that a docked vehicle can be released.
 */
 
 #include <stddef.h> /* offsetof */
@@ -48,7 +51,7 @@
 #include "common_types.h"
 
 #define SIMLINK_SYNC_WORD 0x324B4C53u /* bytes 'S','L','K','2' on the wire (LE) */
-#define SIMLINK_VERSION   6u
+#define SIMLINK_VERSION   7u
 
 #define SIMLINK_TYPE_SIM_STATE    1u /* sim -> cFS, once per GNC cycle              */
 #define SIMLINK_TYPE_THRUSTER_CMD 3u /* cFS -> sim, echoes the SIM_STATE Seq        */
@@ -86,6 +89,12 @@ typedef struct
 #define SIMLINK_MECH_CAPTURE      0x1u /* soft capture: all three capture latches engaged          */
 #define SIMLINK_MECH_RING_CONTACT 0x2u /* soft-capture ring deflected off its stowed pose (v6)     */
 #define SIMLINK_MECH_HARD_MATE    0x4u /* hard capture: ring retracted and structural hooks closed (v6) */
+
+/* MechCmd bits in SIMLINK_ThrusterCmd_t: commands to the docking mechanism (v7) */
+#define SIMLINK_MECH_CMD_RELEASE 0x1u /* open the hooks and push off. The sim acts after
+                                      ** SIMLINK_RELEASE_FRAMES answers in a row that ask for it;
+                                      ** one that does not, or a lost link, takes it back        */
+#define SIMLINK_RELEASE_FRAMES   5u
 
 /*
 ** SIM_STATE payload — raw sensor readings, sampled at the cycle boundary.
@@ -151,6 +160,7 @@ typedef struct
     uint32 NumThrusters;                     /* SIMLINK_NUM_THRUSTERS             */
     int32  GncPhase;                         /* GNC_Phase_t, for HUD display      */
     float  OnTime_s[SIMLINK_NUM_THRUSTERS];  /* 0 = closed this cycle             */
+    uint32 MechCmd;                          /* SIMLINK_MECH_CMD_* (v7)           */
 } SIMLINK_ThrusterCmd_t;
 
 #define SIMLINK_SIM_STATE_FRAME_BYTES \
@@ -163,7 +173,7 @@ CompileTimeAssert(sizeof(SIMLINK_Trailer_t) == 4, SimLink_TrailerLayoutChanged);
 CompileTimeAssert(sizeof(SIMLINK_SimState_t) == 232, SimLink_SimStateLayoutChanged);
 CompileTimeAssert(offsetof(SIMLINK_SimState_t, GpsTime_s) == 104, SimLink_GpsBlockMoved);
 CompileTimeAssert(offsetof(SIMLINK_SimState_t, IssQuat) == 216, SimLink_IssBlockMoved);
-CompileTimeAssert(sizeof(SIMLINK_ThrusterCmd_t) == 72, SimLink_ThrusterCmdLayoutChanged);
+CompileTimeAssert(sizeof(SIMLINK_ThrusterCmd_t) == 76, SimLink_ThrusterCmdLayoutChanged);
 
 /* CRC-16/CCITT-FALSE: poly 0x1021, init 0xFFFF, no reflection, no final XOR. */
 static inline uint16 SIMLINK_Crc16(const uint8 *Data, uint32 Len)

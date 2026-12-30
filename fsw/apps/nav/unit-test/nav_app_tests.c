@@ -612,6 +612,26 @@ static void Test_NAV_Cmd_ResetFilterDropsTranslationFilter(void)
     UtAssert_UINT32_EQ(UT_GetStubCount(UT_KEY(CFE_EVS_ResetAllFilters)), 0);
 }
 
+/* Release from the station restarts the translation filter, once per release
+** and at no other change of the switches */
+/* Verifies: FSW-NAV-015 */
+static void Test_NAV_Release_RestartsTranslationFilterOnce(void)
+{
+    static const uint32 mech[] = {0, SIMLINK_MECH_RING_CONTACT, SIMLINK_MECH_CAPTURE, /* docking */
+                                  SIMLINK_MECH_CAPTURE | SIMLINK_MECH_HARD_MATE,
+                                  SIMLINK_MECH_CAPTURE, 0, 0};
+    uint32 i;
+
+    for (i = 0; i < sizeof(mech) / sizeof(mech[0]); i++)
+        NAV_UT_QueueSimStateWithMech(i + 1, mech[i]);
+    NAV_Main();
+
+    UtAssert_UINT32_EQ(UT_GetStubCount(UT_KEY(NAV_ResetFilter)), 1);
+    UtAssert_UINT32_EQ(UT_GetStubCount(UT_KEY(NAV_Reset)), 1); /* only NAV_Init's: attitude is kept */
+    UtAssert_UINT32_EQ(NAV_UT_CountEvents(NAV_RELEASE_INF_EID), 1);
+    UtAssert_BOOL_TRUE(NAV_UT_TextHas(NAV_UT_FindEvent(NAV_RELEASE_INF_EID, 0), "(Seq 6)"));
+}
+
 /* README "Commands": an unknown function code is an error */
 /* Verifies: */
 static void Test_NAV_Cmd_InvalidFunctionCodeIsRejected(void)
@@ -912,6 +932,7 @@ void UtTest_Setup(void)
     ADD(Test_NAV_Cmd_NoopReportsVersion);
     ADD(Test_NAV_Cmd_ResetCountersClearsCountersAndRearmsEvents);
     ADD(Test_NAV_Cmd_ResetFilterDropsTranslationFilter);
+    ADD(Test_NAV_Release_RestartsTranslationFilterOnce);
     ADD(Test_NAV_Cmd_InvalidFunctionCodeIsRejected);
     ADD(Test_NAV_Cmd_WrongLengthIsRejectedWithoutAction);
 

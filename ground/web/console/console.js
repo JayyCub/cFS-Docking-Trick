@@ -253,9 +253,20 @@ function newFlight() {
 // ---------------------------------------------------------------------------
 // GNC update
 // ---------------------------------------------------------------------------
+// Where an undocking is (GNC HK), under its two buttons
+const UNDOCK_STEP = {
+  ARMED: 'Armed: UNDOCK opens the hooks',
+  RELEASING: 'Hooks opening; ABORT stops it',
+  COASTING: 'Released; no thrust yet',
+  BACKING: 'Backing away',
+  BURN: 'Departure burn',
+  DEPARTED: 'Departed, coasting',
+};
+
 function updateGnc(d) {
   const phase = d.phase || '---';
   tile('phase', phase, PHASE_SEV[phase] || 'gray');
+  setText(document.getElementById('undock-step'), UNDOCK_STEP[d.undock_step] ?? '');
   updateTimeline(phase, d.last_rx);
 
   updateFdir(d);
@@ -392,7 +403,7 @@ function updateFdir(d) {
     tile('attstreak', String(d.att_loss), d.att_loss >= L.att_loss_cycles ? 'red' : d.att_loss > 0 ? 'yellow' : 'green');
     tile('drift', d.drift_safe_m > 0 ? d.drift_safe_m.toFixed(1) : '---',
          d.drift_safe_m >= L.passive_safe_range_m ? 'green' : d.drift_safe_m > 0 ? 'yellow' : 'gray');
-    const showCam = d.phase === 'DEPART' || d.cam_dv > 0;
+    const showCam = d.phase === 'DEPART' || d.undock_step === 'BURN' || d.cam_dv > 0;
     tile('cam', showCam ? d.cam_dv.toFixed(3) : '---', d.phase === 'DEPART' ? 'red' : 'gray');
   }
 }
@@ -415,7 +426,7 @@ function updateSubsystems(d) {
     tile('rcsmin', `${r.min_impulse_drops} / ${r.min_impulse_rounds}`);
     tile('rcsres', r.last_residual_norm.toFixed(3));
     tile('rcson', (r.last_max_on_time_s * 1000).toFixed(0));
-    thrusters.reported({ outOfUse: r.out_of_use, weak: r.weak, percent: r.thrust_pct });
+    thrusters.reported({ outOfUse: r.out_of_use, weak: r.weak, stuckOpen: r.stuck_open, percent: r.thrust_pct });
     tile('prop', r.prop_used_kg.toFixed(1));
     tile('propwin', r.prop_window_kg.toFixed(1), r.prop_alert ? 'red' : 'green');
   }

@@ -107,6 +107,18 @@ DRAGON_VEL_L = [0.0, 0.0, 0.0]                                   # m/s, rel. LVL
 T_L_B_START = [[-0.227316226, 0.268583203, -0.936050427],
                [0.945689524, -0.16848432, -0.278000653],
                [-0.232376122, -0.948407139, -0.215697104]]
+DOCKED_START = False
+
+
+def docked_pose():
+    """(CoM from the station's port, body-to-LVLH axes) of a docked Dragon, with
+    the station in the attitude it starts in."""
+    T_L_T = transpose(ypr_T_T_L(ISS_TEA_YAW, ISS_TEA_PITCH, ISS_TEA_ROLL))
+    facing = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]     # port to port
+    T_L_B = mat_mul(T_L_T, mat_mul(ISS_PORT_T, mat_mul(facing, transpose(DRAGON_PORT_T))))
+    m = DRAGON_DRY_MASS + DRAGON_PROP_MASS
+    cm = [(DRAGON_DRY_MASS * DRAGON_DRY_CM[i] + DRAGON_PROP_MASS * DRAGON_PROP_CM[i]) / m for i in range(3)]
+    return mat_vec(T_L_B, [cm[i] - DRAGON_PORT_POS[i] for i in range(3)]), T_L_B
 
 
 # ---- docking interface (IDSS-style), soft-capture ring ---------------------------

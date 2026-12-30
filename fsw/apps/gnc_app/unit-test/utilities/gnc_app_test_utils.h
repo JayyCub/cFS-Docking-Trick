@@ -172,5 +172,6 @@ void GNC_T_AddPhaseTests(void);
 void GNC_T_AddControlTests(void);
 void GNC_T_AddMonitorTests(void);
 void GNC_T_AddCommandTests(void);
+void GNC_T_AddUndockTests(void);
 
 #endif /* GNC_APP_TEST_UTILS_H */

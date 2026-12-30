@@ -30,6 +30,14 @@ class Verify(unittest.TestCase):
         self.assertEqual({k: x[0] for k, x in v.items() if x[0] != "PASS"}, {})
         self.assertEqual(len(v), len(mc_verify.LIMITS) + 3)
 
+    def test_a_longer_scenario_has_its_own_propellant_limit(self):
+        rows = [case(prop_used_kg=60.0)]
+        self.assertEqual(verdicts(rows)["MSN-010"][0], "FAIL")
+        out = {req: v for req, _, v, _ in mc_verify.verify(rows, mc_verify.limits("long_approach"))}
+        self.assertEqual(out["MSN-012"], "PASS")
+        self.assertNotIn("MSN-010", out)
+        self.assertEqual(mc_verify.limits("nominal"), mc_verify.LIMITS)
+
     def test_every_limit_has_a_requirement_id(self):
         for req, _, field, lo, hi, _ in mc_verify.LIMITS:
             self.assertRegex(req, r"^MSN-\d{3}$")

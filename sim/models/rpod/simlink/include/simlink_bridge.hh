@@ -63,6 +63,7 @@ public:
     unsigned int seq;            //!< trick_units(--) last Seq sent
     int engaged;                 //!< trick_units(--) 1 = lock-stepped with cFS
     int gnc_phase;               //!< trick_units(--) GncPhase from the last command
+    int release_cmd;             //!< trick_units(--) 1 = flight software has asked the hooks to open, long enough
     double on_time_s[RPOD_RCS_MAX_THRUSTERS]; //!< trick_units(s) last applied command
     unsigned int tx_frames;      //!< trick_units(--)
     unsigned int rx_frames;      //!< trick_units(--) good commands applied
@@ -78,6 +79,7 @@ public:
     void cycle(double t, double cycle_dt, const ChaserSensors & sensors, DracoRcs & rcs);
 
 private:
+    unsigned int release_frames; //!< trick_io(**) answers in a row that asked for the hooks to open
     int sock;                    //!< trick_io(**)
     unsigned int cfs_addr;       //!< trick_io(**) cfs_host's IPv4 address, network byte order
     std::string resolved_host;   //!< trick_io(**) the cfs_host cfs_addr was resolved from ("" = none)

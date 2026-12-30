@@ -60,6 +60,11 @@ typedef struct
     double P[RCS_MAX_THRUSTERS][RCS_MAX_THRUSTERS];    /* its covariance                        */
     uint32 Streak[RCS_MAX_THRUSTERS];                  /* cycles in a row that would change ... */
     uint16 Suspect;                                    /* ... this: bit i = thruster i is weak   */
+
+    /* Stuck open */
+    uint32 LeakBest;                                   /* the thruster that explains it best    */
+    uint32 LeakStreak;                                 /* cycles in a row that would change ... */
+    uint16 Open;                                       /* ... this: bit i = i fires uncommanded */
 } RCS_Health_t;
 
 typedef struct
@@ -99,6 +104,6 @@ int32 RCS_ValidateThrTbl(void *TblPtr);
 /* rcs_health.c */
 void RCS_HealthReset(RCS_Health_t *H);
 void RCS_HealthUpdate(RCS_Health_t *H, const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUSTERS],
-                      const float DeltaV[3], const float Before[3], const float After[3]);
+                      float CycleDt_s, const float DeltaV[3], const float Before[3], const float After[3]);
 
 #endif /* RCS_H */

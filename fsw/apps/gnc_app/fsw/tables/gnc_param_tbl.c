@@ -74,6 +74,7 @@ GNC_ParamTbl_t GNC_ParamTbl =
     .AttRevertThreshold_deg = 6.0f, /* deg */
 
     /* Autonomous hold-point waypoints — set to 0.0 to disable */
+    .HoldPoint0_m    = 220.0f,  /* m — long approaches only; GNC pauses here for GO */
     .HoldPoint1_m    = 20.0f,   /* m — outer waypoint; GNC pauses here for GO    */
     .HoldPoint2_m    =  3.0f,   /* m — inner waypoint; GNC pauses here for GO    */
 
@@ -178,6 +179,20 @@ GNC_ParamTbl_t GNC_ParamTbl =
     .CamMaxCycles = 300,
     .CamStep_ms   = 0.02f,
     .DriftStep_s  = 20.0f,
+
+    /* Undocking. The springs give about 0.05 m/s, so the 10 s without thrust
+       (attitude control included) put about 0.5 m between the ports before any
+       plume; the first speed asked for is the one it already has. NAV has the
+       LIDAR back about 6 s after release (0.3 m), so 30 s without it is a
+       fault. 20 m is hold point 1 and the corridor check's range. */
+    .UndockArmTime_s     = 30.0f,
+    .UndockReleaseTime_s = 60.0f,
+    .UndockCoastTime_s   = 10.0f,
+    .UndockNavTime_s     = 30.0f,
+    .UndockSpeedMin_ms   = 0.05f,
+    .UndockSpeedMax_ms   = 0.15f,
+    .UndockRange_m       = 20.0f,
+    .UndockBurnDv_ms     = 0.10f,
 };
 
 /*

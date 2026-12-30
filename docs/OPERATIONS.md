@@ -116,14 +116,16 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 |---|---|---|
 | `nominal` | 25 m, everything working (the default) | Docks |
 | `far_start` | Starts 55 m out and about 7 m off the docking axis | Docks |
+| `long_approach` | Starts 235 m out on the docking axis; one more stop, at 220 m, needs GO. About 25 minutes | Docks |
 | `thruster_out` | One of the four forward-pushing Dracos stops firing at 300 s, on the approach | Fault protection holds and waits for you |
-| `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | Aborts and retreats |
+| `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | RCS names it (event 12); Dragon hovers off the port, burning about 0.7 kg/s, until you send `abort` |
 | `thruster_slow` | One of the forward-pushing Dracos opens and closes 0.1 s late, from 60 s | Docks |
 | `lidar_dropout` | LIDAR blind for 15 s from 300 s, on the approach | Docks |
 | `lidar_loss` | The LIDAR dies for good at 300 s, on the approach | Aborts and retreats |
 | `gps_outage` | Dragon's GPS receiver off from 60 s | Docks |
 | `star_tracker_outage` | No star tracker from 250 s to 370 s, on the approach | Docks |
 | `imu_failure` | The inertial unit dies at 300 s, on the approach | Aborts and retreats |
+| `undock` | Starts docked; you arm and undock | Backs away and coasts clear of the station |
 
 `./run.sh --list-scenarios` prints this list. A console started by `run.sh` can also pick one ([below](#the-console-page)): `run.sh` restarts the flight software and the simulation with it, and the console stays up. Each restart gets its own logs (`run_<stamp>_2_cfs.log` and so on).
 
@@ -176,7 +178,7 @@ GNC mode: CORRECT → APPROACH (lat=0.05m rng=24.31m ...)
 
 GNC will:
 1. Enter **CORRECT**: drive the docking port onto the approach axis, holding range.
-2. Go to **APPROACH** once on the axis and steady; close at up to 0.3 m/s (0.1 m/s after the 20 m hold point).
+2. Go to **APPROACH** once on the axis and steady; close at up to 0.3 m/s (0.1 m/s after the 20 m hold point). A start beyond 220 m also stops there and waits for GO.
 3. **HOLD** automatically at 20 m and 3 m and wait for `go`.
 4. Close to contact at about 0.08 m/s. The capture ring takes the load, the three latches catch (**soft capture**), and GNC goes **DOCKED** and stops firing.
 5. The mechanism then settles, retracts the ring and closes the hooks (**hard mate**) on its own, about 80 s later. Watch it in the viewer: the `dock` badge goes CONTACT → SOFT CAPTURE → RETRACTING → HARD MATED.
@@ -297,6 +299,8 @@ python3 ground/gnc_cmd.py <command>
 | `hold` | Freeze at the current range: GNC station-keeps, no axial closure. Refused while docked or during the abort manoeuvre. Sent while guidance is inhibited (at boot or after an abort) it is recorded, but nothing fires until `go`. Sent while NAV has no usable relative solution, the hold range is set once NAV becomes valid. |
 | `go` | Release a `hold`, a hold point, MANUAL, or the ABORT latch (set at boot and by `abort`). Resumes guidance from CORRECT. |
 | `abort` | **Collision-avoidance manoeuvre.** GNC enters DEPART: it backs away along the docking axis (at least 0.1 m/s, more if needed so the free drift stays clear of the station; the full 0.3 m/s if navigation can't check that), then coasts in IDLE. `go` is refused until the manoeuvre finishes; after that, nothing fires until you send `go`. |
+| `undock-arm` | Docked at hard mate: allows `undock` for the next 30 s of simulated time. `hold`, `go` or `abort` cancels it. |
+| `undock` | Opens the docking hooks. Springs push Dragon off; after 10 s without thrust it backs away to 20 m, burns, and coasts in IDLE. `abort` stops it: still docked before the hooks open, a retreat after. `go` is refused from then on, because the docking ring is retracted. |
 | `rearm` | Re-arm fault protection (SC RTS 4) after an automatic ABORT or HOLD. See [Fault Protection](#fault-protection). |
 | `trace-on` / `trace-off` | Show / hide the per-cycle `GNC #` line in the cFS console (EVS DEBUG events for GNC_APP). |
 | `nav-reset` | Drop NAV's translation filter; it re-initialises from the next LIDAR fix (or relative GPS). NAV also does this by itself after 2 s of LIDAR fixes it disagrees with. |
@@ -304,6 +308,16 @@ python3 ground/gnc_cmd.py <command>
 | `tlm-enable` | Tell TO_LAB where to send telemetry (the console does this at start). |
 
 The console verifies each command it sends: it watches for the matching event or counter change and marks the command accepted, rejected or unverified.
+
+### Undocking
+
+After a hard mate, or from the start with `./run.sh --scenario undock`:
+
+1. Press **ARM** on the console (or `gnc_cmd.py undock-arm`). The line under the buttons says it is armed.
+2. Press **UNDOCK** within 30 s. The hooks take 10 s to open; **ABORT** still stops it.
+3. Watch it leave: released, no thrust for 10 s, backing away (about 4 minutes to 20 m), a short burn, IDLE. *Free-Drift Closest* shows it stays clear.
+
+There is no second docking in the same flight.
 
 ### Typical Sequence
 
@@ -358,6 +372,9 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `GNC_APP: GO — guidance ENABLED` | 15 | GO accepted. |
 | `GNC_APP: *** ABORT *** collision-avoidance manoeuvre …` | 16 | ABORT accepted: DEPART phase, retreating. Severity = CRITICAL. |
 | `GNC_APP: abort manoeuvre complete — X m/s …, free drift passively safe` | 31 | The retreat is done and the predicted free drift stays at least 10 m from the port for an orbit. GNC is now IDLE; send `go` to start over. |
+| `GNC_APP: undocking ARMED`, `UNDOCK — opening the hooks`, `released`, `backing away`, `departure burn`, `undocking complete` | 32 | The steps of an undocking, in order. |
+| `GNC_APP: HOLD POINT 0 — braking to ...` | 34 | Far hold point (220 m), only on an approach that started outside it. |
+| `GNC_APP: UNDOCK rejected — …`, `hooks not open after 60 s`, `released after the undocking was given up` | 33 | The undocking was refused, timed out, or ended in a retreat. |
 | `GNC_APP: cmd len err` | 17 | Command packet had wrong byte count. |
 | `GNC_APP: invalid command code` | 18 | Unknown function code received. |
 | `GNC_APP: parameter table updated` | 19 | An uplinked table image was activated — new gains are live. |
@@ -385,6 +402,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `RCS: high propellant use — X kg in the last 300 cycles …` | RCS 9 | More than 9 kg commanded in 60 s; healthy flights stay under 6.4 kg. An alert only: nothing is commanded. Usually the thrusters are fighting a failed one. A second event 9 says when use is back to normal. If you know which one failed, take it out of use. |
 | `RCS: T08 out of use (out of use: 0x0100)` | RCS 10 | `thruster-out` accepted. `RCS: T05 not changed — the rest could not control the vehicle` is a refusal. |
 | `RCS: T08 looks weak — delivers about 3 % of its commanded thrust` | RCS 11 | Flight software's own finding, from the IMU. An alert only. Take the thruster out of use with `thruster-out 8`, then GO if Dragon is holding. It cannot judge a thruster that does not fire, while Dragon turns faster than 2°/s, or during contact, and may miss one at 70 % or more. `RCS: T08 delivers its thrust again` clears it. |
+| `RCS: T08 looks stuck open — it fires without being commanded` | RCS 12 | Found from the IMU, usually within 3 s. An alert only, and `thruster-out` cannot shut the valve. Guidance fights it and may hold off the station until the tank is empty: decide on `abort` early. |
 | `LC 60: AP failed while passive` | LC 60 | The fault is still present but the response already ran. Run `rearm` once recovered. For AP = 6 this is the table-checksum alert, which is always passive. |
 | `CS 29: Checksum Failure: Table T, Expected …, Calculated …` | CS 29 | Table T changed in memory without a table load (corruption). LC AP6 reports it. If you loaded T on purpose, send CS "Recompute Table" for it: CS keeps the old reference until then. |
 | `HS …: App Monitor Failure: APP:(NAME): Action: Event Only` | HS | A flight app stopped running (hung), not just a paused sim. |
@@ -423,7 +441,7 @@ cFS does its own navigation. The sim sends raw sensor readings (gyro, accelerome
 - **GNC needs a few seconds after start.** NAV initialises attitude from the star tracker and position from the first LIDAR fix, and reports relative nav VALID once its velocity estimate has converged (a few seconds at 25 m). Until then a GO only holds attitude.
 - **The viewer shows both sides.** Its truth column is the simulation; its flight-software column is what NAV believes. They agree to 1–3 cm on approach.
 - **Star tracker heads get blinded.** Depending on where the station is in its orbit, the Sun can fall inside a head's 26° exclusion cone. The sensor switches heads; if both are blind, NAV carries attitude on the gyro with its estimated bias. The viewer shows which head is in use.
-- **After capture** the LIDAR is inside its 0.3 m minimum range, so NAV falls back to relative GPS and goes invalid. That's expected once docked.
+- **After capture** the LIDAR is inside its 0.3 m minimum range, so NAV falls back to relative GPS and goes invalid. That's expected once docked. It restarts its filter at an undocking.
 
 The ground console's NAV panel shows validity, the σ's, LIDAR fixes used/rejected, the last innovation (under about 3 σ is normal), and NAV's bias estimates. The sim's true biases are about 0.3–0.4 °/h and 2–3 µg; NAV's estimates drift toward them over a few minutes. To test degraded modes, fail a sensor in the running sim (see [Fault injection](#fault-injection)).
 
@@ -457,6 +475,7 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | Markdown link check | `python3 tools/check_docs_links.py` | seconds |
 | Flight vs sim table consistency | `python3 tools/check_consistency.py` | seconds |
 | World-model checks (no cFS): free drift vs closed-form CW, angular momentum vs predicted tidal torque, every sensor's bias and noise vs spec | `tools/check_world.py` | ~1 min |
+| Undocking model checks (no cFS): nothing jumps at release, momentum kept, separation speed, petal clearance, drift vs CW | `tools/check_undocking.py` | under a minute |
 | SimLink smoke test (cFS + Python world stand-in, 14 FDIR / mode steps) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
 | Table integrity (CS → LC AP 6, with an MM poke into a live table) | start cFS, then `python3 tools/table_integrity_check.py` | ~1 min |
 | File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |

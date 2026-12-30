@@ -34,7 +34,8 @@ const ZENITH = new THREE.Vector3(0, 0, -1);
 // served by the console as /defs.json), so they match the flight software.
 let PHASES = {};
 if (!REPLAY) fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
-const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED'];
+const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED',
+  'UNLATCHING', 'SEPARATING', 'SEPARATED'];
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, lights
@@ -158,7 +159,7 @@ function buildFromGeometry(g) {
   marks = buildThrusterMarks(g.DRACO);
   dragon.add(...marks.objects);
 
-  // Approach corridor: 15 deg cone out of the ISS port, 30 m long.
+  // Approach corridor: 15 deg cone out of the ISS port, 30 m long; updateCamera() grows it for a longer approach.
   {
     const len = 30, half = THREE.MathUtils.degToRad(15);
     const geo = new THREE.ConeGeometry(len * Math.tan(half), len, 48, 1, true);
@@ -349,6 +350,10 @@ document.querySelectorAll('#cams button').forEach(b => b.addEventListener('click
 const local = (obj, p) => v3(p).applyMatrix4(obj.matrixWorld);
 const localDir = (obj, d) => v3(d).transformDirection(obj.matrixWorld);
 function updateCamera() {
+  if (corridor) {
+    const range = dragon.position.distanceTo(local(iss, G.ISS_PORT_POS));
+    corridor.scale.setScalar(Math.max(corridor.scale.x, range / 30));
+  }
   dragon.updateMatrixWorld(); iss.updateMatrixWorld();
   if (!G) return;
   const port = G.DRAGON_PORT_POS;
@@ -368,8 +373,9 @@ function updateCamera() {
     camera.up.copy(localDir(iss, [T[0][1], T[1][1], T[2][1]]));
     camera.lookAt(local(iss, at([0, 0, 5])));
   } else if (camMode === 'wide') {
-    const mid = dragon.position.clone().lerp(local(iss, G.ISS_PORT_POS), 0.5);
-    camera.position.copy(mid).add(new THREE.Vector3(10, 45, -18));
+    const port = local(iss, G.ISS_PORT_POS), mid = dragon.position.clone().lerp(port, 0.5);
+    const back = Math.max(1, dragon.position.distanceTo(port) / 45);      // keep both in the picture
+    camera.position.copy(mid).addScaledVector(new THREE.Vector3(10, 45, -18), back);
     camera.up.copy(ZENITH);
     camera.lookAt(mid);
   } else {
@@ -416,7 +422,7 @@ function updateHud() {
   const d = truth;
   setText('simt', f(d.t, 1, ' s'));
   setText('phase', PHASES[d.phase] ?? '?', d.phase === 6 ? 'bad' : d.phase === 3 ? 'ok' : '');
-  setText('mech', MECH[d.mech] ?? '?', d.mech >= 2 ? 'ok' : d.mech === 1 ? 'warn' : '');
+  setText('mech', MECH[d.mech] ?? '?', d.mech >= 2 && d.mech <= 4 ? 'ok' : d.mech === 1 || d.mech === 5 ? 'warn' : '');
   setText('link', d.engaged ? `lock-step ${f(d.rtt, 1)} ms` : 'free-running', d.engaged ? 'ok' : 'warn');
   setText('t_axial', f(d.axial, 3, ' m'));
   setText('t_lat', f(d.lateral, 3, ' m'));

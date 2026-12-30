@@ -29,7 +29,7 @@ class ScenarioData(unittest.TestCase):
             with self.subTest(name):
                 self.assertRegex(name, r"^[a-z][a-z0-9_]*$")
                 self.assertTrue(s["title"] and s["summary"])
-                self.assertIn(s["expect"], ("dock", "hold", "abort"))
+                self.assertIn(s["expect"], ("dock", "hold", "abort", "hover", "depart"))
 
     def test_faults_name_real_hardware_switches(self):
         for name, s in scenarios.load().items():
@@ -47,6 +47,19 @@ class ScenarioData(unittest.TestCase):
         self.assertEqual(ns["scenario_start"]("nominal", [28.3, -0.6, 0.1], [0.0, 0.0, 0.0]),
                          ([28.3, -0.6, 0.1], [0.0, 0.0, 0.0]))
         self.assertEqual(ns["scenario_events"]("nominal"), [])
+
+    def test_long_approach_starts_on_the_docking_axis_in_lidar_range(self):
+        g = {}
+        exec((ROOT / "sim/SIM_rpod/Modified_data/geometry.py").read_text(), g)
+        start = namespace()["scenario_start"]("long_approach", g["DRAGON_CM_FROM_PORT_L"], [0.0] * 3)[0]
+        docked = g["docked_pose"]()[0]
+        axis = g["mat_vec"](g["transpose"](g["ypr_T_T_L"](g["ISS_TEA_YAW"], g["ISS_TEA_PITCH"], g["ISS_TEA_ROLL"])),
+                            [1.0, 0.0, 0.0])
+        d = [s - c for s, c in zip(start, docked)]
+        along = sum(a * b for a, b in zip(d, axis))
+        off = sum((a - along * b) ** 2 for a, b in zip(d, axis)) ** 0.5
+        self.assertAlmostEqual(along, 235.0, delta=1.0)
+        self.assertLess(off, 1.0)
 
     def test_events_fail_then_recover(self):
         ns = namespace()

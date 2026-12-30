@@ -545,9 +545,10 @@ static void FillCmd(SIM_IO_ThrusterCmdMsg_t *Msg, uint32 Seq)
     Msg->Cmd.GncPhase     = 4;
     for (i = 0; i < SIMLINK_NUM_THRUSTERS; i++)
         Msg->Cmd.OnTime_s[i] = 0.011f * (float)i;
+    Msg->Cmd.MechCmd = SIMLINK_MECH_CMD_RELEASE;
 }
 
-/* ICD: THRUSTER_CMD frame is header | payload | trailer; sync "SLK2", v6, type 3, Seq and SimTime echoed,
+/* ICD: THRUSTER_CMD frame is header | payload | trailer; sync "SLK2", v7, type 3, Seq and SimTime echoed,
  * on-times as sent by RCS, valid CRC, sent to the configured destination */
 /* Verifies: FSW-SIO-004 */
 void Test_Send_FrameMatchesIcd(void)
@@ -564,15 +565,15 @@ void Test_Send_FrameMatchesIcd(void)
     UtAssert_UINT32_EQ(SIO_UT_NumSent, 1);
     S = &SIO_UT_Sent[0];
     UtAssert_UINT32_EQ(S->Len, SIMLINK_THRUSTER_CMD_FRAME_BYTES);
-    UtAssert_UINT32_EQ(S->Len, 100);
+    UtAssert_UINT32_EQ(S->Len, 104);
     UtAssert_MemCmp(S->Bytes, IcdSyncBytes, 4, "sync word is 'SLK2' on the wire");
 
     memcpy(&Hdr, S->Bytes, sizeof(Hdr));
     UtAssert_UINT32_EQ(Hdr.Sync, SIMLINK_SYNC_WORD);
-    UtAssert_UINT32_EQ(Hdr.Version, 6);
+    UtAssert_UINT32_EQ(Hdr.Version, 7);
     UtAssert_UINT32_EQ(Hdr.Type, SIMLINK_TYPE_THRUSTER_CMD);
     UtAssert_UINT32_EQ(Hdr.Seq, 42);
-    UtAssert_UINT32_EQ(Hdr.Length, 100);
+    UtAssert_UINT32_EQ(Hdr.Length, 104);
     UtAssert_DoubleCmpAbs(Hdr.SimTime_s, 8.4, 0.0, "SimTime_s echoed");
 
     UtAssert_MemCmp(S->Bytes + sizeof(Hdr), &Msg.Cmd, sizeof(Msg.Cmd), "payload is RCS's valve command");

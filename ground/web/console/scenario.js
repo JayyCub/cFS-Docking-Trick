@@ -4,7 +4,9 @@
 // current flight and so takes two presses. The functions above "Page" have no
 // DOM in them (tests/viewer/console_ui.test.mjs).
 
-export const ENDING = { dock: 'expected to dock', hold: 'expected to stop and hold', abort: 'expected to abort' };
+export const ENDING = { dock: 'expected to dock', hold: 'expected to stop and hold', abort: 'expected to abort',
+                        hover: 'expected to stay off the port until you abort',
+                        depart: 'starts docked, expected to undock and leave' };
 export const CANNOT_RESTART = 'This console cannot restart the simulation. Start everything with ./run.sh to ' +
   'change scenario from here, or use ./run.sh --scenario <name>.';
 

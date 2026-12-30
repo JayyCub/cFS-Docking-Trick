@@ -9,12 +9,17 @@
 #   title, summary   for people
 #   expect           what tools/run_scenarios.py requires of an unattended run:
 #                    "dock" (hard mate, no abort), "hold" (fault protection
-#                    stops the approach and waits for the operator) or "abort"
-#                    (guidance retreats)
+#                    stops the approach and waits for the operator), "abort"
+#                    (guidance retreats), "hover" (stays off the port until
+#                    the operator ends it) or "depart" (undocks and leaves on
+#                    a passively safe drift)
+#   docked           True: start hard mated instead of on the approach
 #   start            optional overrides of geometry.py's start pose: offset_m,
 #                    added to Dragon's CoM position in ISS LVLH (x is away from
 #                    the port along +V-bar, y to starboard, z down), and
 #                    velocity_mps relative to LVLH
+#   stop_s           how long an unattended run flies, s (default: the tool's)
+#   max_prop_kg      propellant allowed for a docking (default: MSN-010's 30)
 #   faults           [(variable, start s, duration s or None for good), ...]:
 #                    the variable is a fault switch of the hardware models. The
 #                    failed value is 1, except for a thruster's "enabled" (0)
@@ -41,6 +46,15 @@ SCENARIOS = {
         "expect": "dock",
         "start": {"offset_m": [30.0, 4.0, -2.0]},
     },
+    "long_approach": {
+        "title": "Long approach",
+        "summary": "Starts 235 m out on the docking axis, near the LIDAR's limit, and stops at 220 m "
+                   "as well as 20 m and 3 m. About 25 minutes in real time.",
+        "expect": "dock",
+        "start": {"offset_m": [210.0, -7.7, 14.6]},
+        "stop_s": 1900.0,
+        "max_prop_kg": 75.0,
+    },
     "thruster_out": {
         "title": "Stuck-closed thruster",
         "summary": "One of the four Dracos that push Dragon forward stops firing during the "
@@ -51,8 +65,9 @@ SCENARIOS = {
     "thruster_stuck_open": {
         "title": "Stuck-open thruster",
         "summary": "One of the Dracos that brake Dragon jams open during the approach and fires "
-                   "until its propellant is gone. Flight software cannot shut it.",
-        "expect": "abort",
+                   "until its propellant is gone. Flight software names it but cannot shut it, and hovers: "
+                   "end it with ABORT.",
+        "expect": "hover",
         "faults": [("hw.rcs.stuck_open[8]", 300.0, None)],
     },
     "thruster_slow": {
@@ -93,6 +108,13 @@ SCENARIOS = {
                    "and retreat.",
         "expect": "abort",
         "faults": [("hw.sensors.imu_fail", 300.0, None)],
+    },
+    "undock": {
+        "title": "Undocking",
+        "summary": "Starts docked. Arm, then undock: the hooks open, springs push Dragon off, and "
+                   "it backs away onto a drift that stays clear of the station.",
+        "expect": "depart",
+        "docked": True,
     },
 }
 

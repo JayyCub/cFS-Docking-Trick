@@ -5,7 +5,9 @@ Flies each scenario (sim/SIM_rpod/Modified_data/scenarios.py) once, unattended,
 through tools/closed_loop.sh, and checks that it ended as the scenario expects:
 "dock" is a hard mate with no abort, "hold" is fault protection's HOLD (LC's
 under-delivery, LIDAR or overspeed response) still in force at the end, "abort"
-is an abort with no contact.
+is an abort with no contact, "depart" is an undocking that stays inside the
+corridor and ends coasting away, "hover" means no contact and no docking: flight
+software cannot finish, and the operator would have to end it.
 
     tools/run_scenarios.py                   all of them, about two minutes each
     tools/run_scenarios.py gps_outage ...    only these
@@ -33,7 +35,8 @@ import mission_db as db  # noqa: E402
 import scenarios  # noqa: E402
 from run_summary import summarize  # noqa: E402
 
-PHASE_HOLD = next(k for k, v in db.PHASES.items() if v == "HOLD")
+PHASE_IDLE, PHASE_HOLD = (next(k for k, v in db.PHASES.items() if v == n) for n in ("IDLE", "HOLD"))
+CORRIDOR_DEG = 15.0     # GNC's approach cone (ConeHalfAngle_deg)
 RUN_DIR = ROOT / "sim" / "SIM_rpod" / "RUN_nominal"
 
 
@@ -41,7 +44,7 @@ RUN_DIR = ROOT / "sim" / "SIM_rpod" / "RUN_nominal"
 FDIR_HOLD = re.compile(r"LC \d+: [^\n]*: HOLD : AP = \d+")
 
 
-def verdict(expect, row):
+def verdict(expect, row, max_prop_kg=None):
     """None if the run ended as expected, else what was wrong."""
     if row.get("error"):
         return row["error"]
@@ -52,7 +55,11 @@ def verdict(expect, row):
     if expect == "dock":
         if row.get("aborted"):
             return "aborted"
-        return None if row.get("docked") else "did not reach hard mate"
+        if not row.get("docked"):
+            return "did not reach hard mate"
+        if max_prop_kg is not None and row["prop_used_kg"] > max_prop_kg:
+            return "used more than %.0f kg of propellant" % max_prop_kg
+        return None
     if expect == "hold":
         if "contact_t" in row or row.get("aborted"):
             return "touched the ISS" if "contact_t" in row else "aborted"
@@ -63,6 +70,16 @@ def verdict(expect, row):
         if "contact_t" in row:
             return "touched the ISS"
         return None if row.get("aborted") else "did not abort"
+    if expect == "hover":
+        return "touched the ISS" if "contact_t" in row else "aborted" if row.get("aborted") else None
+    if expect == "depart":
+        if "release_t" not in row or "departed_t" not in row:
+            return "did not undock"
+        if row.get("aborted") or row.get("final_phase") != PHASE_IDLE:
+            return "aborted" if row.get("aborted") else "did not end coasting"
+        if row["undock_cone_deg"] > CORRIDOR_DEG:
+            return "left the corridor (%.0f deg off the axis)" % row["undock_cone_deg"]
+        return None if row["drift_closest_m"] >= 0.9 * row["departed_axial_m"] else "drifted back toward the station"
     return "unknown expectation %r" % expect
 
 
@@ -90,7 +107,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("names", nargs="*", help="scenarios to fly (default: all)")
     ap.add_argument("--list", action="store_true", help="list the scenarios and stop")
-    ap.add_argument("--stop", type=float, default=1300.0, help="sim stop time, s (default %(default)s)")
+    ap.add_argument("--stop", type=float, help="sim stop time, s (default: the scenario's own, else 1300)")
     a = ap.parse_args()
     known = scenarios.load()
     if a.list:
@@ -106,8 +123,8 @@ def main():
     failed = []
     for name in a.names or known:
         print(f"{name:<20} ", end="", flush=True)
-        row = fly(name, out, a.stop)
-        why = verdict(known[name]["expect"], row)
+        row = fly(name, out, a.stop or known[name].get("stop_s", 1300.0))
+        why = verdict(known[name]["expect"], row, known[name].get("max_prop_kg"))
         row.update(scenario=name, expect=known[name]["expect"], failure=why)
         with open(out / "results.jsonl", "a") as f:
             f.write(json.dumps(row) + "\n")
@@ -115,6 +132,9 @@ def main():
         if "contact_t" in row:
             detail = "  contact %.3f m/s, %.1f cm, %.2f deg at t=%.0f" % (
                 row["contact_speed_mps"], 100 * row["contact_lateral_m"], row["contact_angle_deg"], row["contact_t"])
+        if "departed_t" in row:
+            detail = "  left at %.3f m/s, burn done at %.1f m (t=%.0f), at most %.1f deg off the axis" % (
+                row["separation_speed_mps"], row["departed_axial_m"], row["departed_t"], row["undock_cone_deg"])
         print(("PASS" if why is None else "FAIL: " + why) + f"  ({known[name]['expect']})" + detail
               + "  prop %.1f kg" % row.get("prop_used_kg", float("nan")), flush=True)
         if why:

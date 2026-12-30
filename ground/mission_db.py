@@ -149,6 +149,8 @@ GNC_APP_RESET_COUNTERS_CC = 1
 GNC_APP_HOLD_CC = 2
 GNC_APP_GO_CC = 3
 GNC_APP_ABORT_CC = 4
+GNC_APP_UNDOCK_ARM_CC = 5
+GNC_APP_UNDOCK_CC = 6
 
 # nav_msg.h
 NAV_NOOP_CC = 0
@@ -253,6 +255,14 @@ COMMANDS = (
             "Collision avoidance: retreat burn (DEPART) until the free drift is passively safe, "
             "then IDLE; latched until GO", CRITICAL, "GNC_APP", aliases=("abort", "gnc_abort"),
             group="Guidance", label="\u26a0 ABORT", key="a", tone="danger"),
+    Command("GNC_UNDOCK_ARM", GNC_APP_CMD_MID, GNC_APP_UNDOCK_ARM_CC,
+            "Docked at hard mate only: allow UNDOCK for the next 30 s; HOLD, GO or ABORT cancels", CAUTION,
+            "GNC_APP", aliases=("undock-arm", "undock_arm"),
+            group="Undocking", label="ARM"),
+    Command("GNC_UNDOCK", GNC_APP_CMD_MID, GNC_APP_UNDOCK_CC,
+            "Once armed: open the docking hooks, back away and burn onto a passively safe drift. "
+            "There is no second docking", CRITICAL, "GNC_APP", aliases=("undock",),
+            group="Undocking", label="UNDOCK", tone="danger"),
     Command("GNC_NOOP", GNC_APP_CMD_MID, GNC_APP_NOOP_CC,
             "GNC no-op: confirms the command path; bumps GNC's command counter", ROUTINE, "GNC_APP",
             aliases=("noop", "gnc_noop"),
@@ -350,7 +360,7 @@ class TlmPacket:
 # GNC_APP_HkTlm_t (gnc_app_msg.h), 1 Hz
 GNC_HK = TlmPacket(
     "GNC_HK", GNC_APP_HK_TLM_MID, "<IIIIBBHI",
-    ["cmd_count", "cmd_err_count", "cycle_count", "sim_state_count", "phase", "flags", "spare",
+    ["cmd_count", "cmd_err_count", "cycle_count", "sim_state_count", "phase", "flags", "undock_step",
      "tlm_stale_sec"],
     total_size=40)
 
@@ -390,11 +400,11 @@ NAV_SOLUTION = TlmPacket(
 # SIM_IO_ThrusterCmdMsg_t (sim_io_msg.h): Seq, Spare, SIMLINK_ThrusterCmd_t, achieved impulse
 N_THRUSTERS = 16    # SIMLINK_NUM_THRUSTERS (simlink_icd.h)
 THRUSTER_CMD = TlmPacket(
-    "THRUSTER_CMD", SIM_IO_THRUSTER_CMD_MID, f"<IIIi{N_THRUSTERS}f3f3f",
+    "THRUSTER_CMD", SIM_IO_THRUSTER_CMD_MID, f"<IIIi{N_THRUSTERS}fI3f3f",
     ["seq", "spare", "num_thrusters", "gnc_phase"]
     + [f"on_T{i:02d}" for i in range(N_THRUSTERS)]
-    + ["ach_px_ns", "ach_py_ns", "ach_pz_ns", "ach_lx_nms", "ach_ly_nms", "ach_lz_nms"],
-    total_size=120)
+    + ["mech_cmd", "ach_px_ns", "ach_py_ns", "ach_pz_ns", "ach_lx_nms", "ach_ly_nms", "ach_lz_nms"],
+    total_size=124)
 
 # CFE_EVS_LongEventTlm_t: AppName[20] EventID EventType SpacecraftID ProcessorID Message[122]
 EVS_LONG = TlmPacket(
@@ -435,12 +445,13 @@ SIM_IO_HK = TlmPacket(
 
 # RCS_HkTlm_t (rcs_msg.h), 1 Hz: thruster allocation and the propellant estimate
 RCS_HK = TlmPacket(
-    "RCS_HK", RCS_HK_TLM_MID, "<6I2f2H2f2H16B",
+    "RCS_HK", RCS_HK_TLM_MID, "<6I2f2H2f2H16B2H",
     ["cmd_count", "cmd_err_count", "request_count", "saturated_count", "min_impulse_drops",
      "min_impulse_rounds", "last_residual_norm", "last_max_on_time_s", "last_fired_mask", "prop_alert",
      "prop_used_kg", "prop_window_kg", "out_of_use_mask", "weak_mask"]
-    + [f"thrust_pct_T{i:02d}" for i in range(N_THRUSTERS)],
-    total_size=80)
+    + [f"thrust_pct_T{i:02d}" for i in range(N_THRUSTERS)]
+    + ["open_mask", "spare"],
+    total_size=84)
 
 # SC_HkTlm_Payload_t (default_sc_msgdefs.h) with SC_NUMBER_OF_RTS = 4 and
 # SC_NUMBER_OF_ATS = 2 (sc_interface_cfg.h): the status bit arrays are one byte each
@@ -534,7 +545,11 @@ PACKETS_BY_MID = {p.mid: p for p in PACKETS}
 # ---------------------------------------------------------------------------
 
 # GNC_APP_PHASE_* (gnc_app_msg.h)
-PHASES = {0: "IDLE", 1: "CORRECT", 2: "APPROACH", 3: "DOCKED", 4: "HOLD", 5: "MANUAL", 6: "DEPART"}
+PHASES = {0: "IDLE", 1: "CORRECT", 2: "APPROACH", 3: "DOCKED", 4: "HOLD", 5: "MANUAL", 6: "DEPART",
+          7: "UNDOCK"}
+
+# GNC_APP_UNDOCK_* (gnc_app_msg.h): GNC HK's undock_step
+UNDOCK_STEPS = {0: "NONE", 1: "ARMED", 2: "RELEASING", 3: "COASTING", 4: "BACKING", 5: "BURN", 6: "DEPARTED"}
 
 # GNC_APP_FLAG_* (gnc_app_msg.h)
 GNC_FLAGS = {

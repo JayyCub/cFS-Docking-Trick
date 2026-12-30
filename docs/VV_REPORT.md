@@ -53,7 +53,7 @@ for independent review.
 |---|---|---|
 | Flight software | NASA cFS with four mission apps (`sim_io`, `nav`, `gnc_app`, `rcs`) and ten NASA apps configured for this mission (LC, SC, DS, HS, CS, HK, MD, MM, CF, FM) | `fsw/` |
 | World model | NASA Trick with JEOD: ISS and Dragon rigid bodies, GGM05C gravity, Sun and Moon, ISS drag and attitude control, Draco thrusters, sensors, a docking mechanism with contact, latches and retraction | `sim/` |
-| Interface | SimLink v6, lock-step UDP between the two | [SIMLINK_ICD.md](SIMLINK_ICD.md) |
+| Interface | SimLink v7, lock-step UDP between the two | [SIMLINK_ICD.md](SIMLINK_ICD.md) |
 | Ground system | Mission database, console, command and file tools | `ground/`, `tools/` |
 
 The world model and the flight software hold separate copies of the vehicle
@@ -636,6 +636,25 @@ ABORT 58 s after the failure, never closer than 12.7 m, 80 m away at the end. Of
 that, 32 s is the design; the rest is probably SC's 1 Hz wake-up at some 25 times
 real time (see F-9). The 15 s
 dropout still docks.
+
+### F-12 A stuck-open thruster blamed on healthy ones
+
+**Status:** detection fixed on 24 December 2026, replayed but not flown again; the response is open.
+
+First flight with a thruster jammed open (`thruster_stuck_open`, T08 from 300 s).
+Guidance held Dragon off the port against it, 3 to 7 m out and up to 24° off in
+attitude, and burned 0.7 kg/s: 728 kg by the end of the run at 1300 s. Nothing
+stopped it but the propellant alert, which commands nothing. The weak-thruster
+monitor named seven healthy thrusters and never T08, so an operator following it
+would have switched off good ones.
+
+**Fix.** RCS first looks for one thruster that explains what the commands do not
+(FSW-RCS-009). Replayed over this flight it names T08 after 1 s and nothing else;
+over 126 other recordings (failure campaigns, scenarios and dispersed healthy
+flights) it names none open, and its weak-thruster findings are unchanged.
+
+**Open.** Whether flight software should ABORT by itself when a thruster is stuck
+open. Today the operator has to. `ABORT` with a thruster stuck open has not been flown.
 
 ## 8. Credibility assessment
 

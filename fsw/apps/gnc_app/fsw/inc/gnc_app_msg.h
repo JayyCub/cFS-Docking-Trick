@@ -25,6 +25,10 @@
 ** GO              — release HOLD, MANUAL or the ABORT latch; resume at CORRECT.
 ** ABORT           — collision-avoidance manoeuvre (DEPART: retreat until the
 **                   free drift is passively safe), then IDLE; latched until GO.
+** UNDOCK_ARM      — docked at hard mate only: allow UNDOCK for UndockArmTime_s.
+** UNDOCK          — armed only: open the hooks and leave the station (UNDOCK
+**                   phase), then IDLE. GO is refused from then on: the docking
+**                   ring is retracted, so there is no second docking.
 **
 ** HOLD and ABORT are also what the SC fault-response RTSs send
 ** (fsw/rpod_defs/cpu1/tables/sc_rts00N.c), so FDIR and ground drive the same paths.
@@ -34,6 +38,8 @@
 #define GNC_APP_HOLD_CC           2
 #define GNC_APP_GO_CC             3
 #define GNC_APP_ABORT_CC          4
+#define GNC_APP_UNDOCK_ARM_CC     5
+#define GNC_APP_UNDOCK_CC         6
 
 typedef struct
 {
@@ -48,6 +54,16 @@ typedef struct
 #define GNC_APP_PHASE_HOLD     4
 #define GNC_APP_PHASE_MANUAL   5
 #define GNC_APP_PHASE_DEPART   6 /* abort: collision-avoidance manoeuvre in progress */
+#define GNC_APP_PHASE_UNDOCK   7 /* undocking and departure                      */
+
+/* UndockStep values in HK. Thrust is allowed from BACKING on. */
+#define GNC_APP_UNDOCK_NONE      0
+#define GNC_APP_UNDOCK_ARMED     1 /* docked, UNDOCK will be accepted               */
+#define GNC_APP_UNDOCK_RELEASING 2 /* hooks commanded open, still attached          */
+#define GNC_APP_UNDOCK_COASTING  3 /* free, pushed off by the springs, no thrust    */
+#define GNC_APP_UNDOCK_BACKING   4 /* backing away along the docking axis           */
+#define GNC_APP_UNDOCK_BURN      5 /* departure burn onto a passively safe drift    */
+#define GNC_APP_UNDOCK_DEPARTED  6 /* done: coasting in IDLE                        */
 
 /* Flags bits in HK and STATE */
 #define GNC_APP_FLAG_ABORT_LATCH   0x01u /* ABORT latched — guidance inhibited until GO    */
@@ -74,7 +90,7 @@ typedef struct
     uint32                    SimStateCount; /* SIM_STATE messages received                        */
     uint8                     Phase;         /* GNC_APP_PHASE_*                                    */
     uint8                     Flags;         /* GNC_APP_FLAG_*                                     */
-    uint16                    Spare;
+    uint16                    UndockStep;    /* GNC_APP_UNDOCK_*                                   */
     uint32                    TlmStaleSec;   /* consecutive 1 Hz HK periods with no SIM_STATE,
                                              ** counted only once the link has been up — LC
                                              ** watchpoint input for the link-loss abort        */
@@ -118,7 +134,7 @@ typedef struct
     float                     DriftSafeRange_m;    /* closest the port would come to the target port in
                                                    ** free drift, PassiveSafeStart_s..Horizon_s from
                                                    ** now (CW prediction; 0 if NAV invalid)           */
-    float                     CamDv_ms;            /* DEPART: retreat Δv delivered so far             */
+    float                     CamDv_ms;            /* DEPART, UNDOCK burn: retreat Δv delivered so far */
     uint16                    NavLostStreak;       /* cycles without a usable relative solution under
                                                    ** guidance, once it has been usable (LC -> ABORT) */
     uint16                    Spare2;

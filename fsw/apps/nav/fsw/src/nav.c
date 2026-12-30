@@ -103,8 +103,22 @@ static void NAV_ProcessSimState(const SIM_IO_SimStateMsg_t *Msg)
     CFE_Status_t       Status;
     float              dt = Msg->State.CycleDt_s;
 
+    bool               Captured = (Msg->State.MechFlags & SIMLINK_MECH_CAPTURE) != 0;
+
     memset(&Out, 0, sizeof(Out));
     NAV_Data.HkTlm.CycleCount++;
+
+    /* Released from the station. Docked, the port is inside the LIDAR's minimum
+    ** range and the filter ran on relative GPS alone: its position may be off by
+    ** more than it admits, and would reject the first good LIDAR fixes. */
+    if (NAV_Data.PrevCaptured && !Captured)
+    {
+        NAV_ResetFilter(&NAV_Data.State);
+        CFE_EVS_SendEvent(NAV_RELEASE_INF_EID, CFE_EVS_EventType_INFORMATION,
+                          "NAV: released from the station — translation filter restarted (Seq %lu)",
+                          (unsigned long)Msg->Seq);
+    }
+    NAV_Data.PrevCaptured = Captured;
 
     Status = CFE_TBL_GetAddress((void **)&Cfg, NAV_Data.CfgTblHandle);
     if (Status != CFE_SUCCESS && Status != CFE_TBL_INFO_UPDATED)

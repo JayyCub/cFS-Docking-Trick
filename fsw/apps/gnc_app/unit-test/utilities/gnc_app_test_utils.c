@@ -451,6 +451,7 @@ bool GNC_T_ActIsFinite(const RCS_ActReqMsg_t *a)
 
 void GNC_T_NoHoldPoints(void)
 {
+    GNC_T_Tbl.HoldPoint0_m = 0.0f;
     GNC_T_Tbl.HoldPoint1_m = 0.0f;
     GNC_T_Tbl.HoldPoint2_m = 0.0f;
 }

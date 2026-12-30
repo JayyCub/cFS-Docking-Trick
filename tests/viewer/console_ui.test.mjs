@@ -151,13 +151,16 @@ describe('the thruster-failure panel', () => {
       await page.settle();
       const use = page.row('T08').children[4];
       assert.ok(use.disabled);                                     // no RCS telemetry yet
-      const report = (outOfUse, weak = []) => panel.reported({ outOfUse, weak, percent: Array.from({ length: 16 }, (_, i) => (i === 8 ? 3 : 100)) });
+      const report = (outOfUse, weak = [], stuckOpen = []) => panel.reported({ outOfUse, weak, stuckOpen, percent: Array.from({ length: 16 }, (_, i) => (i === 8 ? 3 : 100)) });
       report([]);
       assert.ok(!use.disabled && use.textContent === 'Stop using');
       use.on.click();
       assert.equal(use.textContent, 'Stop using');                 // changes only when reported
       report([], [8]);
       assert.equal(page.ids['thr-degraded'].textContent, 'Flight software found weak: T08 (3 %)');
+      report([], [8], [9]);
+      assert.equal(page.ids['thr-degraded'].textContent, 'Flight software found stuck open: T09; weak: T08 (3 %)');
+      report([], [8]);
       assert.equal(page.row('T08').dataset.found, 'weak');
       report([8]);
       assert.equal(use.textContent, 'Use again');

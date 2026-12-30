@@ -9,7 +9,9 @@ truth recording:
 Fields: docked (hard mate reached), first-contact conditions (closing speed,
 lateral miss, angle; and lateral rate, pitch/yaw and roll misalignment and
 rates, the rest of the IDSS initial contact conditions), soft-capture and hard-mate times, hard-mate alignment,
-propellant used, peak ring load, aborts seen, lock-step timeouts, link and
+undocking (release_t; separation_speed_mps; undock_cone_deg, the widest angle
+off the docking axis from 1 m out until the departure burn is done;
+drift_closest_m, the nearest the ports came after it), propellant used, peak ring load, aborts seen, lock-step timeouts, link and
 actuator health (rx_bad: corrupt frames from cFS, rx_stale: answers to an
 older cycle, commands_rejected: invalid valve on-times; link_ok is false if
 rx_bad or commands_rejected is nonzero), and the Monte Carlo dispersions if
@@ -31,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from trk import read_trk  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+UNDOCK = 7      # GNC_APP_PHASE_UNDOCK
 FLOAT = r"(-?[\d.]+(?:e-?\d+)?)"
 
 
@@ -90,6 +93,24 @@ def _contact_state(d, out):
                contact_roll_rate_dps=math.degrees(abs(w[2])))
 
 
+def _undocking(d, phases, out):
+    """How an undocking went, port to port: inside the corridor on the way out,
+    and never back near the port afterwards."""
+    release = max(d.get("docking.mech.release_t", [-1.0]))
+    if release < 0.0:
+        return
+    out.update(release_t=release, separation_speed_mps=max(d["docking.mech.separation_speed_mps"]))
+    t, axial, lateral = d["sys.exec.out.time"], d["hw.truth.axial_m"], d["hw.truth.lateral_m"]
+    done = next((k for k in range(1, len(t)) if phases[k - 1] == UNDOCK and phases[k] != UNDOCK), None)
+    if done is None:
+        return
+    out["undock_cone_deg"] = max((math.degrees(math.atan2(lateral[k], axial[k])) for k in range(done)
+                                  if t[k] > release and axial[k] > 1.0), default=0.0)
+    out["departed_t"] = t[done]
+    out["departed_axial_m"] = axial[done]
+    out["drift_closest_m"] = min(math.hypot(axial[k], lateral[k]) for k in range(done, len(t)))
+
+
 def summarize(sim_log, trk_path):
     text = Path(sim_log).read_text(errors="replace")
     out = {"docked": False}
@@ -117,6 +138,7 @@ def summarize(sim_log, trk_path):
         phases = d.get("hw.simlink.gnc_phase", [])
         out["aborted"] = 6 in phases
         out["final_phase"] = phases[-1] if phases else None
+        _undocking(d, phases, out)
         out["prop_used_kg"] = round(max(d.get("hw.rcs.prop_used_kg", [0])), 3)
         out["timeouts"] = max(d.get("hw.simlink.timeouts", [0]))
         out["sim_end_t"] = d["sys.exec.out.time"][-1]
