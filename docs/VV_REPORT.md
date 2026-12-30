@@ -234,7 +234,7 @@ flights of five earlier runs, before the port errors, give 0.146°.
 
 Each mission app has NASA UT-Assert unit tests against stubbed cFE and OSAL.
 They run in CI with NASA's own tests for cFE, OSAL, PSP and the NASA apps
-(194 test programs in all). The tests drive the apps through their public
+(195 test programs in all). The tests drive the apps through their public
 entry points: the main loop with scripted Software Bus messages, `NAV_Step`,
 and the SimLink receive task with scripted sockets. Flight code is never
 changed to make it testable. Fixtures `#include` the real flight tables, so
@@ -242,10 +242,13 @@ the tests check the configuration that flies.
 
 | File | Tests | Lines covered | Branches taken |
 |---|---|---|---|
-| `gnc_app.c` | 163 | 99.9 % | 97.1 % |
-| `nav_filter.c`, `nav.c` | 94 | 100 %, 100 % | 97.7 %, 100 % |
-| `rcs_alloc.c`, `rcs.c` | 57 | 97.8 %, 100 % | 95.7 %, 97.7 % |
-| `sim_io_link.c`, `sim_io.c` | 67 | 100 %, 100 % | 95.7 %, 100 % |
+| `gnc_app.c` | 192 | 99.9 % | 97.2 % |
+| `nav_filter.c`, `nav.c` | 115 | 99.9 %, 100 % | 96.9 %, 96.4 % |
+| `rcs_alloc.c`, `rcs_health.c`, `rcs.c` | 90 | 98.2 %, 97.5 %, 99.3 % | 89.3 %, 95.8 %, 93.4 % |
+| `sim_io_link.c`, `sim_io.c` | 67 | 100 %, 100 % | 96.0 %, 100 % |
+
+Measured on 30 December 2026 with gcov, over every test program that compiles the
+file.
 
 The lines not covered are defensive code that no input can reach. Examples:
 the 6×6 solve's singular branch, which regularisation keeps positive
