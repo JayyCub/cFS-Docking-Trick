@@ -86,12 +86,13 @@ typedef struct
     float  QuatNormTol;          /* reject an ISS-broadcast, star-tracker or LIDAR-pose
                                  ** quaternion whose norm is off 1 by more than this     */
 
-    /* Slowly drifting error of the broadcast ISS attitude, estimated from the LIDAR
-    ** pose against the star tracker (first-order Gauss-Markov, per axis). With
+    /* Error of the broadcast ISS attitude, estimated from the LIDAR pose against the
+    ** star tracker (first-order Gauss-Markov, per axis). It also takes up how far the
+    ** LIDAR and the station's port are from their drawings, which looks the same. With
     ** QuatNormTol these are four 32-bit words: the double below stays aligned. */
     float IssAttErrSigma_rad; /* its steady-state 1-sigma; 0 trusts the broadcast as it is */
     float IssAttErrTau_s;     /* its correlation time                                     */
-    float IssAttErrMax_rad;   /* largest correction applied, so a misaligned LIDAR cannot
+    float IssAttErrMax_rad;   /* largest correction applied, so a LIDAR out of line cannot
                               ** pull a good broadcast further off than this              */
 
     /* Docking camera (SimLink v8), used on cycles without a LIDAR fix. 34 words:

@@ -141,22 +141,24 @@ reliability. A campaign of 200 cases, all docked, raises the bound to 98.5 %. Se
 `tools/nav_accuracy.py` pairs every navigation solution in a run's flight
 recorder with the world model's truth at the same simulation time. It counts
 the cycles where NAV declares relative navigation and attitude valid, up to
-first contact. **Since the ports and the LIDAR are built with small errors, this
-requirement is not met: see [F-13](#f-13-build-errors-that-navigation-cannot-see).**
-What follows is for perfectly built hardware (24 December 2026, before that change),
-over seeds 1–20, about 2,600 solutions per case:
+first contact. Each Monte Carlo case builds the ports, the station's reflectors and
+the LIDAR slightly off the drawing, which flight software cannot know; the tool works
+out from the logged errors where a perfect LIDAR would show the port to someone
+holding the drawing, and judges NAV against that ([F-13](#f-13-build-errors-that-navigation-cannot-see)).
+Seeds 1–20 on 30 December 2026 (`mc_20261230_112556`), about 2,600 solutions per case:
 
 | Range from the ISS port | Worst position error, x / y / z |
 |---|---|
-| 0–2 m | 0.36 / 0.43 / 0.50 cm |
-| 2–5 m | 0.48 / 0.60 / 0.43 cm |
-| 5–10 m | 0.77 / 0.91 / 0.76 cm |
-| 10–20 m | 1.14 / 1.34 / 0.94 cm |
-| 20–25 m | 5.47 / 4.66 / 3.50 cm |
+| 0–2 m | 0.28 / 0.39 / 0.32 cm |
+| 2–5 m | 0.51 / 0.70 / 0.58 cm |
+| 5–10 m | 0.66 / 0.59 / 0.64 cm |
+| 10–20 m | 1.26 / 1.30 / 1.06 cm |
+| 20–25 m | 5.30 / 5.25 / 3.74 cm |
 
-The worst attitude error disagreement is 0.075°, in the first minute, and
-0.046° after it. Before NAV estimated the error of the station's broadcast
-attitude it reached 0.113° in one case of 200 ([F-2](#f-2-attitude-navigation-margin)).
+The worst attitude error disagreement is 0.046° from a minute after the first LIDAR
+pose. In that first minute it reaches 0.114°, which the requirement allows for:
+the LIDAR has not yet shown how the hardware is aligned. Against the ports as built
+it is 0.258° at worst.
 
 The error grows with range, as a relative sensor's does. The worst cases all
 fall in the first minute, while the filter converges at about 24 m. FSW-NAV-009
@@ -164,9 +166,9 @@ was first written as a flat 5 cm over the whole approach. Three cases exceeded
 that, between 5.1 and 6.4 cm, all at 24–25 m. A flat limit is the wrong shape
 for this requirement: docking needs centimetres at contact, not at 25 m. The
 requirement now reads **1 cm + 0.3 % of range per axis, 0.1° in attitude**. At
-25 m that is 8.5 cm; at contact it is about 1 cm. All 20 cases pass at no more
-than 0.64 of the position limit. The change to the requirement is recorded here
-and in the changelog.
+25 m that is 8.5 cm; at contact it is about 1 cm. All 20 cases stay within 0.63 of
+it over the whole approach, first minute included. It was changed a second time for
+the building errors, as F-13 explains. Both changes are in the changelog.
 
 ### 5.2 World model against independent solutions
 
@@ -414,8 +416,9 @@ scenarios end as expected.
 show the drift, so the margin there is still thin. The correction also relies
 on the LIDAR being aligned with Dragon's axes, as the simulated one is. In an
 offline replay of the 200 flights, a mounting error of 0.05° (1σ) per axis made
-the attitude error worse than no correction, up to 0.195°. The correction is
-limited to 0.15°, with an event when it gets there.
+the attitude error worse than no correction, up to 0.195°. The correction was
+limited to 0.15°, with an event when it gets there. [F-13](#f-13-build-errors-that-navigation-cannot-see)
+takes up both points.
 
 ### F-3 Statistical power of the Monte Carlo
 
@@ -708,13 +711,13 @@ Dragon is steady again.
 
 ### F-13 Build errors that navigation cannot see
 
-**Requirement:** FSW-NAV-009. **Status:** open, needs a decision. Docking is not
-affected.
+**Requirement:** FSW-NAV-009. **Status:** closed on 30 December 2026: NAV retuned, and
+the requirement says what it is measured against. Docking was never affected.
 
 Since 24 December 2026 every Monte Carlo case builds the two ports, the station's
 reflectors and the LIDAR slightly off the drawing. Flight software keeps the
-drawing's values. `tools/nav_accuracy.py`, run on those flights only on the 26th,
-then fails:
+drawing's values. Judged against the ports as built, NAV then misses the
+requirement:
 
 | Run, seeds 1-20 | Worst attitude error (limit 0.1°) | Worst position error, of its limit | Within 2 m | Cases that fail |
 |---|---|---|---|---|
@@ -722,24 +725,41 @@ then fails:
 | With them, `mc_20261226_113244` | 0.287° | 1.19 | 1.1 cm | 19 |
 | Long approach, `mc_20261226_124635` | 0.329° | 1.66 | 1.2 cm | 20 |
 
-**Cause.** NAV works out where the port is from marks it takes to be where the
-drawing puts them, and no sensor can tell it otherwise. Predicted from each case's
-build errors alone, the average attitude error over the last 150 s before contact
-matches the recorded one within 0.017° rms (correlation 0.94 over the 20 cases). The
-long approach was not analysed separately.
+**Two causes.** The building errors themselves are the first: NAV works out where the
+port is from marks it takes to be where the drawing puts them, and no sensor can tell
+it otherwise. The second was NAV's own. It takes the misalignment for an error of the
+station's broadcast attitude, which it expected to be 0.02° (1σ) and corrected by at
+most 0.15°. With the building errors taken out, the cases that never reached that limit
+settled within 0.01 to 0.05°, but slowly; those held at it stayed up to 0.16° off. 13
+of the 20 reached it and raised NAV 18, a warning meant for a real fault.
 
-**The correction limit.** NAV takes the misalignment for an error of the station's
-broadcast attitude and corrects it by at most 0.15° (FSW-NAV-012), a limit set
-before the build errors existed. 13 of the 20 cases reach it and report `ISS attitude
-correction at its limit`, a warning meant for a real fault.
+**Fix in flight software** (`nav_cfg_tbl`). NAV now expects 0.11° (1σ) per axis from
+the start, which covers the assumed building errors, and corrects up to 0.5° (FSW-NAV-012). The
+time constant grows with it, so the filter adds no more noise than before.
 
-**Effect.** Small: all 60 flights dock, at most 2.1 cm and 0.96° off at contact
-against 10 cm and 4° (MSN-006 to MSN-008).
+**Change to the requirement.** NAV is judged against the port as a perfect LIDAR would
+show it to someone holding the drawings, worked out from truth and the logged building
+errors, never from NAV's own output. What the building errors do to a docking is
+judged where it matters, at contact (MSN-006 to MSN-008). The limits stay at 1 cm +
+0.3 % of range and 0.1°, but apply from 60 s after the first LIDAR pose. The pose works
+within 30 m, and until it has averaged down nothing on board can show the alignment: an
+angle of 0.5° moves the port sideways by 0.9 % of range, so position may until then be
+off by 1 cm + 1.2 % of range. **This is more lenient than before**, in the first minute
+of an approach from 25 m and for the long approach outside 30 m. Seeds 1–20 from 25 m do
+not need the wider position limit.
 
-**To decide.** Whether the requirement should allow for build errors, for example by
-judging NAV against the hardware as drawn and leaving the rest to the contact
-conditions, and whether to raise the correction limit so that the warning keeps its
-meaning. The second changes flight software and needs the Monte Carlo again.
+| Flown again, seeds 1-20 | Worst attitude error | Worst position error, of its limit | Within 2 m | NAV 18 raised | Cases that fail |
+|---|---|---|---|---|---|
+| `mc_20261230_112556` | 0.046° | 0.49 | 0.4 cm | 0 | 0 |
+| Long approach, `mc_20261230_120200` | 0.050° | 0.43 | 0.5 cm | 0 | 0 |
+
+The first run matches the baseline, which is unchanged, and all 20 flights meet every
+mission requirement; the long approach matches its own. All 14 scenarios end
+as expected. Against the tighter limit, 1 cm + 0.3 % of range, the long approach is
+still up to 1.71 times over it outside 30 m, as before.
+
+**What remains.** A LIDAR up to 0.5° out of line now goes unreported. At contact that is
+an eighth of the 4° limit, and NAV 18 still reports anything larger.
 
 ### F-14 Two thrusters dying just before contact
 

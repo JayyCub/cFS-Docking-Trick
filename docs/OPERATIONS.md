@@ -423,7 +423,7 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `LC 1002: Relative navigation lost: ABORT …` | LC 1002 | NAV's relative solution was good, then unusable for 2 s in APPROACH or 10 s in CORRECT or HOLD; RTS 2 (GNC ABORT). 30 s without a LIDAR or camera fix has this effect. |
 | `LC 1003: LIDAR fixes rejected: HOLD …` | LC 1003 | 5 LIDAR fixes in a row failed NAV's gate during APPROACH; RTS 3 (GNC HOLD). |
 | `NAV: no LIDAR fix — navigating on the docking camera …` / `NAV: back on the LIDAR` | NAV 20 | The LIDAR gave no usable fix, so the camera supplies the position; or the LIDAR is back. The console shows it as Position Source. |
-| `NAV: ISS attitude correction at its limit …` | NAV 18 | The LIDAR and the station's broadcast attitude disagree by more than the 0.15° NAV will correct. Should not happen in a nominal run; look for a misaligned LIDAR or a bad ISS broadcast. |
+| `NAV: ISS attitude correction at its limit …` | NAV 18 | The LIDAR and the station's broadcast attitude disagree by more than the 0.5° NAV will correct. Drift and building errors do not reach it; look for a misaligned LIDAR or a bad ISS broadcast. |
 | `NAV: attitude filter initialised from the star tracker` | NAV 16 | First attitude fix. The gyro bias estimate settles over the first minute or two. |
 | `LC 1004: Approach overspeed: HOLD …` | LC 1004 | Closing faster than the approach envelope for 5 cycles; RTS 3 (GNC HOLD). |
 | `LC 1005: Out of corridor: ABORT …` | LC 1005 | Outside the approach cone for 5 cycles while inside 20 m; RTS 2 (GNC ABORT → retreat). |
