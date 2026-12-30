@@ -89,9 +89,13 @@ void RCS_UT_QueueActReq(uint32 Seq, int32 Phase, const float Lin[3], const float
 void RCS_UT_QueueActReqSized(size_t Size);
 void RCS_UT_QueueCmd(uint16 FcnCode, size_t Size);
 void RCS_UT_QueueThrusterUse(uint8 Thruster, uint8 InUse);
+void RCS_UT_QueueIsolation(uint8 Thruster, uint8 Closed);
 void RCS_UT_QueueSimState(uint32 Seq, uint32 SensorValid, uint32 MechFlags, const float DeltaV[3], const float Rate[3]);
 void RCS_UT_QueueMsg(uint32 MsgIdValue, size_t Size);
 void RCS_UT_QueueRecvError(int32 Status);
+
+/* If set, called as each SIM_STATE is received, to fill it from what RCS has commanded so far (a closed loop) */
+extern void (*RCS_UT_Plant)(SIM_IO_SimStateMsg_t *Msg);
 
 /* Physics checks from the table geometry, independent of the allocator */
 void RCS_UT_Achieved(const RCS_ThrTbl_t *Tbl, const float OnTime_s[RCS_MAX_THRUSTERS], double Force[3],

@@ -27,12 +27,13 @@ three.js viewer draws the scene.
 | Task | Command | Time |
 |---|---|---|
 | Build flight software (`-Werror`) | `CFS_NO_PORTS=1 CFS_CONTAINER=fsw-build scripts/cfs-dev.sh make` | 2-5 min |
-| FSW unit tests (UT-Assert, 188) | `CFS_NO_PORTS=1 CFS_CONTAINER=fsw-ut scripts/cfs-dev.sh make unit-test` | ~10 min |
+| FSW unit tests (UT-Assert, 195) | `CFS_NO_PORTS=1 CFS_CONTAINER=fsw-ut scripts/cfs-dev.sh make unit-test` | ~10 min |
 | One app's unit tests, rebuilt | `CFS_NO_PORTS=1 CFS_CONTAINER=fsw-ut scripts/cfs-dev.sh bash -c 'make O=build-ut UT=TRUE install && cd build-ut/native/default_cpu1 && ctest -R coverage-<app>-'` | 1-3 min |
 | Run cFS alone, ports published | `CFS_CONTAINER=fsw-tooltest scripts/cfs-dev.sh bash -c 'cd build/exe/cpu1 && exec ./core-cpu1'` | - |
 | SimLink smoke test (cFS running) | `python3 tools/simlink_smoke.py` | 1 min |
 | Table integrity (cFS running) | `python3 tools/table_integrity_check.py` | 30 s |
 | Ground + tool tests | `python3 -m unittest discover -s tests/ground` and `-s tests/tools` | seconds |
+| Viewer, console and score tests | `node --test tests/viewer/*.test.mjs` | seconds |
 | Markdown links | `python3 tools/check_docs_links.py` | seconds |
 | Sim vs FSW model check | `python3 tools/check_consistency.py` | seconds |
 | shellcheck, as CI's 0.9.0 | `docker run --rm -v "$PWD":/mnt -w /mnt --entrypoint sh koalaman/shellcheck-alpine:v0.9.0 -c 'shellcheck -x run.sh scripts/*.sh tools/*.sh sim/build.sh ground/viewer/tools/*.sh fsw/rpod_defs/cpu1/container-start'` | seconds |
@@ -49,9 +50,10 @@ three.js viewer draws the scene.
 | Everything, interactively | `./run.sh` | - |
 | Everything in one container (no Trick needed) | `docker compose up`; `docker compose run --rm rpod tools/closed_loop.sh` | first build 30+ min |
 
-CI (`.github/workflows/ci.yml`) runs the ground tests on Python 3.10 and 3.12,
-the link check and shellcheck; builds the FSW and runs the smoke test, table
-integrity, MM/FM tools and a CFDP downlink inside an Ubuntu 22.04 container;
+CI (`.github/workflows/ci.yml`) runs the ground and tool tests on Python 3.10 and
+3.12, the viewer tests, the link check, the verification matrix check and
+shellcheck; builds the FSW and runs the smoke test, table integrity, MM/FM tools
+and a CFDP downlink inside an Ubuntu 22.04 container; the FSW unit tests;
 cppcheck; and CodeQL. `closed-loop.yml` builds the all-in-one image and flies one
 docking in it. The Monte Carlo runs locally.
 

@@ -12,6 +12,7 @@ hw.rcs.thrust_N = 400.0
 hw.rcs.isp_s = 300.0
 hw.rcs.rise_time_s = 0.004
 hw.rcs.tail_off_s = 0.008
+hw.rcs.isol_travel_s = 0.05                 # isolation valves (assumed)
 for _i, (_pos, _dir, _en) in enumerate(DRACO):
     hw.rcs.pos_struct[_i] = _pos
     hw.rcs.dir_struct[_i] = _dir

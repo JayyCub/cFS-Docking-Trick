@@ -27,7 +27,10 @@ ASSUMPTIONS AND LIMITATIONS:
      (Plume impingement on the target is not modelled.)
      (Thrust does not depend on tank pressure / blowdown.)
      (A thruster stuck open fires at its full thrust times its health until the
-      fault is removed. There is no isolation valve to shut it off with.)
+      fault is removed or its isolation valve closes.)
+     (Each thruster has an isolation valve of its own. It latches: it stays where
+      it was last sent, also without commands. It cuts the flow at once after its
+      travel time; the propellant between the two valves is neglected.)
      (A slow valve is a pure delay on opening and on closing.)
      (A thruster with health below 1 keeps the nominal specific impulse, so its
       propellant flow drops in proportion to its thrust. A real weak thruster
@@ -66,6 +69,9 @@ public:
     double open_delay_s[RPOD_RCS_MAX_THRUSTERS];   //!< trick_units(s) slow valve: opens this late, 0 to 0.1; update() limits it
     double close_delay_s[RPOD_RCS_MAX_THRUSTERS];  //!< trick_units(s) slow valve: closes this late, 0 to 0.1; update() limits it
 
+    int isol_stuck[RPOD_RCS_MAX_THRUSTERS];        //!< trick_units(--) 1 = the isolation valve does not move
+    double isol_travel_s;                          //!< trick_units(s) from the command until an isolation valve has moved
+
     /* Hardware dispersions (1-sigma), drawn once at initialization */
     unsigned int seed;              //!< trick_units(--)
     double thrust_scale_sigma;      //!< trick_units(--) fractional thrust error per thruster
@@ -76,6 +82,8 @@ public:
     double dir_actual[RPOD_RCS_MAX_THRUSTERS][3]; //!< trick_units(--) misaligned unit vectors
     double valve_open_t[RPOD_RCS_MAX_THRUSTERS];  //!< trick_units(s) sim time valve opened
     double valve_close_t[RPOD_RCS_MAX_THRUSTERS]; //!< trick_units(s) sim time valve closes
+    int isol_closed[RPOD_RCS_MAX_THRUSTERS];      //!< trick_units(--) isolation valve: 1 = closed, or closing
+    double isol_move_t[RPOD_RCS_MAX_THRUSTERS];   //!< trick_units(s) sim time it gets there
     unsigned int commands_received;               //!< trick_units(--)
     unsigned int commands_rejected;               //!< trick_units(--) negative / non-finite on-times
 
@@ -93,7 +101,10 @@ public:
     /* Apply a THRUSTER_CMD: valve i opens at t_now for on_time_s[i] seconds. */
     void command(const double on_time_s[RPOD_RCS_MAX_THRUSTERS], double t_now);
 
-    /* Close every valve now (link lost, safing). */
+    /* Send the isolation valves to where the mask says: bit i set = closed. */
+    void isolate(unsigned int mask, double t_now);
+
+    /* Close every thruster valve now (link lost, safing). The isolation valves stay. */
     void close_all(double t_now);
 
     /* Compute the step-average force/torque/flow over [t, t + dt] about the given
@@ -105,6 +116,7 @@ private:
     double prev_open_t[RPOD_RCS_MAX_THRUSTERS];  //!< trick_units(s)
     double prev_close_t[RPOD_RCS_MAX_THRUSTERS]; //!< trick_units(s)
 
+    bool isolated(int i, double t) const;
     double average_level(double t_open, double t_close, double t0, double t1) const;
 };
 

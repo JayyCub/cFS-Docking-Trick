@@ -125,6 +125,23 @@ void Test_Validate_BadPropellantFieldsRejected(void)
     }
 }
 
+/* README Table: AutoIsolate is 0 or 1 */
+/* Verifies: FSW-RCS-010 */
+void Test_Validate_AutoIsolateRange(void)
+{
+    uint32 v;
+
+    for (v = 0; v < 2; v++)
+    {
+        RCS_UT_Tbl.AutoIsolate = v;
+        UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), CFE_SUCCESS);
+    }
+    UtAssert_UINT32_EQ(RCS_UT_NumEvents, 0);
+    RCS_UT_Tbl.AutoIsolate = 2;
+    UtAssert_INT32_EQ(RCS_ValidateThrTbl(&RCS_UT_Tbl), RCS_TBL_VALIDATE_ERR);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_TBL_VAL_ERR_EID), 1);
+}
+
 /* README Table: the flight table is accepted */
 /* Verifies: FSW-RCS-005, FSW-GEN-004 */
 void Test_Validate_FlightTableAccepted(void)
@@ -603,6 +620,7 @@ void UtTest_Setup(void)
     UtTest_Add(Test_Validate_FlightTableAccepted, RCS_UT_Setup, RCS_UT_Teardown, "Validate_FlightTableAccepted");
     UtTest_Add(Test_Validate_BadPropellantFieldsRejected, RCS_UT_Setup, RCS_UT_Teardown,
                "Validate_BadPropellantFieldsRejected");
+    UtTest_Add(Test_Validate_AutoIsolateRange, RCS_UT_Setup, RCS_UT_Teardown, "Validate_AutoIsolateRange");
     UtTest_Add(Test_Validate_ZeroThrustersRejected, RCS_UT_Setup, RCS_UT_Teardown, "Validate_ZeroThrustersRejected");
     UtTest_Add(Test_Validate_TooManyThrustersRejected, RCS_UT_Setup, RCS_UT_Teardown,
                "Validate_TooManyThrustersRejected");

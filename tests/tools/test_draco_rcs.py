@@ -4,6 +4,7 @@
 compiled by itself: what a thruster's health does to its thrust."""
 
 import math
+import os
 import shutil
 import subprocess
 import tempfile
@@ -99,6 +100,8 @@ class ThrusterHealth(unittest.TestCase):
 
 # One thruster, commanded every 0.2 s with the on-times given. Arguments: opening
 # delay, closing delay, stuck open from step 20 to step 60, enabled, on-times.
+# ISOL (environment) = "close open stuck": the steps at which the isolation valve
+# is told to close and to open again, and whether it is jammed.
 VALVE_MAIN = r"""
 #include "rcs/include/draco_rcs.hh"
 #include <cstdio>
@@ -111,6 +114,8 @@ int main(int argc, char ** argv)
     r.open_delay_s[0] = std::strtod(argv[1], nullptr);
     r.close_delay_s[0] = std::strtod(argv[2], nullptr);
     r.enabled[0] = std::atoi(argv[4]);
+    int shut = -1, reopen = -1;
+    if(const char * e = std::getenv("ISOL")) std::sscanf(e, "%d %d %d", &shut, &reopen, &r.isol_stuck[0]);
     const double com[3] = {0.0, 0.0, 0.0};
     for(int k = 0; k < 40 * (argc - 5) + 40; ++k)
     {
@@ -119,6 +124,8 @@ int main(int argc, char ** argv)
             const double on[RPOD_RCS_MAX_THRUSTERS] = {std::strtod(argv[5 + k / 40], nullptr)};
             r.command(on, 0.005 * k);
         }
+        if(k == shut) r.isolate(1u, 0.005 * k);
+        if(k == reopen) r.isolate(0u, 0.005 * k);
         r.stuck_open[0] = std::atoi(argv[3]) && k >= 20 && k < 60;
         r.update(0.005 * k, 0.005, com);
         std::printf("%.17g %.17g\n", r.level[0], r.prop_used_kg);
@@ -142,11 +149,12 @@ class ValveFaults(unittest.TestCase):
         subprocess.run([CXX, "-std=c++11", "-O1", "-Wall", "-Wextra", "-I", MODELS, "-o", cls.exe, src,
                         MODELS / "rcs/src/draco_rcs.cc"], check=True)
 
-    def fly(self, *on, opening=0, closing=0, stuck=0, enabled=1):
+    def fly(self, *on, opening=0, closing=0, stuck=0, enabled=1, isol=None):
         """(level each 5 ms step, propellant used, the delays as limited)"""
         rows = [[float(x) for x in line.split()] for line in subprocess.run(
             [self.exe, *map(str, (opening, closing, stuck, enabled, *on))],
-            capture_output=True, text=True, check=True).stdout.splitlines()]
+            capture_output=True, text=True, check=True,
+            env=dict(os.environ, ISOL=isol) if isol else None).stdout.splitlines()]
         return [r[0] for r in rows[:-1]], rows[-2][1], rows[-1]
 
     def seconds(self, levels):
@@ -188,6 +196,23 @@ class ValveFaults(unittest.TestCase):
 
     def test_a_disabled_thruster_cannot_stick_open(self):
         self.assertEqual(self.seconds(self.fly(0.1, stuck=1, enabled=0)[0]), 0.0)
+
+    # Verifies: SIM-013 (the four below)
+    def test_the_isolation_valve_stops_a_stuck_open_thruster(self):
+        """Told at step 30, shut 0.05 s later; no more propellant after that."""
+        levels, prop, _ = self.fly(0, stuck=1, isol="30 -1 0")
+        self.assertEqual(levels, [0.0] * 20 + [1.0] * 20 + [0.0] * 40)
+        self.assertAlmostEqual(prop, 400.0 * 0.1 / (300.0 * 9.80665), places=9)
+
+    def test_an_isolated_thruster_ignores_its_commands(self):
+        self.assertEqual(self.seconds(self.fly(0, 0.1, 0.1, isol="0 -1 0")[0]), 0.0)
+
+    def test_the_isolation_valve_opens_again(self):
+        levels = self.fly(0, stuck=1, isol="22 40 0")[0]
+        self.assertEqual(levels, [0.0] * 20 + [1.0] * 12 + [0.0] * 18 + [1.0] * 10 + [0.0] * 20)
+
+    def test_a_jammed_isolation_valve_does_not_move(self):
+        self.assertEqual(self.fly(0, stuck=1, isol="30 -1 1"), self.fly(0, stuck=1))
 
     def test_delays_that_make_no_sense_are_limited(self):
         for value, limited in ((-1, 0.0), (5, 0.1), ("nan", 0.0), ("inf", 0.0)):

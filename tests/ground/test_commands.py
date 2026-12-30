@@ -78,6 +78,13 @@ class GoldenBytes(unittest.TestCase):
             with self.assertRaises(ValueError):
                 db.command("thruster-out").build(bad)
 
+    # Verifies: FSW-RCS-010 (command bytes)
+    def test_isolation_golden(self):
+        self.assertEqual(db.command("isolate").build(8).hex(), "1899c000000503b108010000")
+        self.assertEqual(db.command("deisolate").build("15").hex(), "1899c000000503b70f000000")
+        with self.assertRaises(ValueError):
+            db.command("isolate").build(16)
+
     def test_legacy_names(self):
         for alias, mnemonic in LEGACY_NAMES.items():
             with self.subTest(alias):

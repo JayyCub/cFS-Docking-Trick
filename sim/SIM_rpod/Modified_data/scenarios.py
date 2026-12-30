@@ -64,11 +64,17 @@ SCENARIOS = {
     },
     "thruster_stuck_open": {
         "title": "Stuck-open thruster",
-        "summary": "One of the Dracos that brake Dragon jams open during the approach and fires "
-                   "until its propellant is gone. Flight software names it but cannot shut it, and hovers: "
-                   "end it with ABORT.",
-        "expect": "hover",
+        "summary": "One of the Dracos that brake Dragon jams open during the approach. "
+                   "Flight software closes its isolation valve and flies on without it.",
+        "expect": "dock",
         "faults": [("hw.rcs.stuck_open[8]", 300.0, None)],
+    },
+    "thruster_no_shutoff": {
+        "title": "Stuck-open thruster, no shutoff",
+        "summary": "The same Draco jams open and its isolation valve is jammed as well, so it fires "
+                   "until its propellant is gone. Dragon hovers against it: end it with ABORT.",
+        "expect": "hover",
+        "faults": [("hw.rcs.isol_stuck[8]", 1.0, None), ("hw.rcs.stuck_open[8]", 300.0, None)],
     },
     "thruster_slow": {
         "title": "Slow thruster valve",

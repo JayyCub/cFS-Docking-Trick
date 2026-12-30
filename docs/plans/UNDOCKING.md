@@ -1,6 +1,6 @@
 # Plan: undocking and departure
 
-Status: being built on the branch `sim/undocking` (24 December 2026). Where this plan and the code differ, the code and [ARCHITECTURE.md](../ARCHITECTURE.md) are right: opening speeds, step numbers and the rule for lost navigation changed while it was built. Written so that a new session can build it without other context. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
+Status: built, and flown on 25 and 26 December 2026. Where this plan and the code differ, the code and [ARCHITECTURE.md](../ARCHITECTURE.md) are right: opening speeds, step numbers and the rule for lost navigation changed while it was built. Written so that a new session can build it without other context. Read [CLAUDE.md](../../CLAUDE.md) first: its rules on the Monte Carlo gate, ports, commits and pushing apply here.
 
 **Evidence.** File and line references are to commit `b18bc72`. On 24 December another session had uncommitted changes in `gnc_app` and `rcs` (turn-rate limits, propellant estimate), which shift `gnc_app.c` by about 10 lines. Search by function name, and rebase on that work first. JEOD paths are relative to the local JEOD source that `scripts/env.sh` points at.
 
@@ -220,6 +220,18 @@ The first `update()` then takes the **existing** hard-mate path (`cc:356`), so t
 `auto_go.py` exits successfully as soon as it sees DOCKED, so it needs an `--undock` mode that sends ARM and UNDOCK and waits for the end. A docked start skips the roughly 600 s of simulated approach.
 
 Also fly by hand, not automated at first: ABORT while the hooks drive, ABORT 2 s after release, LIDAR failed at release, link cut in step 1 and in step 3, a stick deflection in step 3.
+
+**Flown on 25 December 2026**, one flight each, critical seconds in real time. Dragon never came closer to the station than when the fault struck.
+
+| Case | Result |
+|---|---|
+| ABORT while the hooks drive | Release withdrawn; stays docked, no propellant used |
+| ABORT 2 s after release | Retreats, drift passively safe |
+| LIDAR dead at release | Goes on with the docking camera and completes the undocking |
+| LIDAR and camera dead at release | Retreats after 30 s without relative navigation (event 33) |
+| Link cut while backing away | LC ABORT; retreat completed when the link is back |
+| Stick deflected while backing away | MANUAL at once |
+| Link cut while the hooks open | Hooks close again; undocking given up after 60 s, still docked |
 
 ### The Monte Carlo gate
 

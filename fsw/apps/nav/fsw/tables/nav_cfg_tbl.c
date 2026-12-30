@@ -68,11 +68,15 @@ NAV_CfgTbl_t NAV_CfgTbl = {
        attitude invalid, rather than trusting a held attitude indefinitely. */
     .QuatNormTol          = 0.01f,
 
-    /* The broadcast ISS attitude drifts by ~0.02 deg over ~10 min. The limit is
-       about 7 sigma: no real drift reaches it, a misaligned LIDAR does. */
-    .IssAttErrSigma_rad = 3.5e-4f,
-    .IssAttErrTau_s     = 600.0f,
-    .IssAttErrMax_rad   = 2.6e-3f, /* 0.15 deg */
+    /* What the LIDAR pose shows against the broadcast is mostly fixed: how far the
+       LIDAR, the station's port and its reflectors are from their drawings, ~0.12 deg
+       per axis together. On top the broadcast drifts, by ~0.02 deg over ~10 min.
+       Sigma covers the fixed part from the start; tau is set so that the noise added
+       per second (2 sigma^2 / tau) is that of the drift alone. The limit is about
+       4 sigma: sound hardware does not reach it, a LIDAR knocked out of line does. */
+    .IssAttErrSigma_rad = 2.0e-3f,
+    .IssAttErrTau_s     = 20000.0f,
+    .IssAttErrMax_rad   = 8.7e-3f, /* 0.5 deg */
 
     /* Docking camera: behind the hatch window, 0.4 m inside the port */
     .CamPos_B       = {0.05f, 0.0f, 3.53f},

@@ -18,6 +18,7 @@ Usage:
     python3 ground/gnc_cmd.py trace-off
     python3 ground/gnc_cmd.py nav-reset   # NAV: drop the filter, re-initialise on the next LIDAR fix
     python3 ground/gnc_cmd.py thruster-out 8   # RCS: stop using T08 (thruster-in 8: use it again)
+    python3 ground/gnc_cmd.py isolate 8        # RCS: close T08's isolation valve (deisolate 8: open it)
     python3 ground/gnc_cmd.py tlm-enable [--dest HOST]   # TO_LAB: downlink to HOST
     python3 ground/gnc_cmd.py --list      # every command in the dictionary
 
@@ -46,7 +47,7 @@ CI_LAB_HOST = "127.0.0.1"
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Send one command from the RPOD command dictionary to CI_LAB.")
     ap.add_argument("command", nargs="?", help="mnemonic or alias, e.g. go, GNC_GO, rearm")
-    ap.add_argument("arg", nargs="?", help="thruster-out, thruster-in: the thruster number, 4-15")
+    ap.add_argument("arg", nargs="?", help="thruster-out, thruster-in, isolate, deisolate: the thruster number")
     ap.add_argument("--host", default=CI_LAB_HOST, help=f"CI_LAB address (default {CI_LAB_HOST})")
     ap.add_argument("--port", type=int, default=db.CI_LAB_PORT, help=f"CI_LAB UDP port (default {db.CI_LAB_PORT})")
     ap.add_argument("--dest", help="tlm-enable: where TO_LAB sends telemetry (default "

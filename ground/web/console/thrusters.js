@@ -66,15 +66,15 @@ const LOCKED = 'Locked. Unlock to make thrusters weak or dead.';
 const ARMED = 'FAILURES ARMED: changes act on the flying vehicle at once. Flight software is not told.';
 
 // sendCmd(mnemonic, argument) sends a command to flight software. Returns
-// { reported({ outOfUse, weak, stuckOpen, percent }) }: what flight software reports, from its
-// telemetry: the thrusters out of use, the ones it has found weak, and the thrust
+// { reported({ outOfUse, weak, stuckOpen, isolated, percent }) }: what flight software reports, from its
+// telemetry: the thrusters out of use, the ones it has found weak, the isolation valves closed, and the thrust
 // it estimates each one delivers. Those buttons are commands, not failures, so the lock does not
 // hold them back; flight software refuses to give up control.
 export function initThrusters(sendCmd = () => {}) {
   const $ = (id) => document.getElementById(id);
   const panel = $('thr-panel'), open = $('thr-open'), lock = $('thr-lock'), restore = $('thr-restore');
   const rows = {};
-  let out = null, weak = [], stuckOpen = [], percent = [];     // out: unknown until RCS telemetry arrives
+  let out = null, isolated = null, weak = [], stuckOpen = [], percent = [];     // out: unknown until RCS telemetry arrives
   let sim = null, unlocked = false, polling = false;
   const dragging = new Set();      // sliders being moved: the reports must not pull them back
 
@@ -96,8 +96,10 @@ export function initThrusters(sendCmd = () => {}) {
         kill.addEventListener('click', () => send(setBody(i, 0), i));
         const use = Object.assign(document.createElement('button'), { type: 'button', className: 'cmd-btn' });
         use.addEventListener('click', () => sendCmd(out?.includes(i) ? 'RCS_THRUSTER_IN' : 'RCS_THRUSTER_OUT', i));
-        row.append(slider, text, kill, use);
-        rows[i] = { row, text, slider, kill, use };
+        const valve = Object.assign(document.createElement('button'), { type: 'button', className: 'cmd-btn' });
+        valve.addEventListener('click', () => sendCmd(isolated?.includes(i) ? 'RCS_DEISOLATE' : 'RCS_ISOLATE', i));
+        row.append(slider, text, kill, use, valve);
+        rows[i] = { row, text, slider, kill, use, valve };
       } else {
         row.append(text);
         rows[i] = { row, text };
@@ -109,7 +111,8 @@ export function initThrusters(sendCmd = () => {}) {
 
   function render() {
     const why = unavailable(sim), can = unlocked && !why;
-    const degraded = [degradedText(sim), foundText(weak, percent, stuckOpen), out?.length ? `Out of use: ${out.map(thrName).join(', ')}` : ''].filter(Boolean).join('. ');
+    const degraded = [degradedText(sim), foundText(weak, percent, stuckOpen), out?.length ? `Out of use: ${out.map(thrName).join(', ')}` : '',
+      isolated?.length ? `Isolation valve closed: ${isolated.map(thrName).join(', ')}` : ''].filter(Boolean).join('. ');
     if ($('thr-degraded').textContent !== degraded) $('thr-degraded').textContent = degraded;
     lock.textContent = unlocked ? 'Lock' : 'Unlock';
     lock.setAttribute('aria-pressed', String(unlocked));
@@ -127,7 +130,13 @@ export function initThrusters(sendCmd = () => {}) {
           r.use.textContent = label;
           r.use.setAttribute('aria-label', `${label} ${thrName(i)} (flight software)`);
         }
-        r.row.dataset.use = out?.includes(i) ? 'out' : 'in';
+        r.row.dataset.use = out?.includes(i) || isolated?.includes(i) ? 'out' : 'in';
+        const move = isolated?.includes(i) ? 'Open valve' : 'Close valve';
+        r.valve.disabled = isolated === null;
+        if (r.valve.textContent !== move) {
+          r.valve.textContent = move;
+          r.valve.setAttribute('aria-label', `${move} upstream of ${thrName(i)} (flight software)`);
+        }
       }
       r.row.dataset.found = stuckOpen.includes(i) || weak.includes(i) ? 'weak' : '';
       if (r.slider) {
@@ -187,5 +196,5 @@ export function initThrusters(sendCmd = () => {}) {
   render();
   poll();
   setInterval(poll, POLL_MS);
-  return { reported(r) { out = r.outOfUse; weak = r.weak; stuckOpen = r.stuckOpen || []; percent = r.percent; render(); } };
+  return { reported(r) { out = r.outOfUse; isolated = r.isolated || []; weak = r.weak; stuckOpen = r.stuckOpen || []; percent = r.percent; render(); } };
 }

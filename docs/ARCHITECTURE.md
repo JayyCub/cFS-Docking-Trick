@@ -246,13 +246,13 @@ A small binary protocol with real-avionics framing. The full layout is in [SIMLI
 | Direction | Frame | Port | Payload |
 |---|---|---|---|
 | sim → cFS | `SIM_STATE` (type 1) | 5005 | 304 B: raw sensor readings and valid bits, docking-camera feature directions, mechanism switches, hand controllers, GPS state, ISS broadcast |
-| cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 76 B: GNC phase, 16 valve on-times (s), docking-mechanism command |
+| cFS → sim | `THRUSTER_CMD` (type 3) | 5006 | 80 B: GNC phase, 16 valve on-times (s), docking-mechanism command, isolation valves |
 
 **Integrity.** The receiver drops any frame with a bad sync word, version, type, length or CRC-16/CCITT. It counts the drop and never applies the frame.
 
 **Lock-step engagement.** The sim holds at t = 0 until cFS answers its first frame. Afterwards, if an answer takes more than 500 ms of real time, the bridge closes all valves, logs it, drops to free-running, and re-engages by itself when cFS catches up. Each `THRUSTER_CMD` echoes the `Seq` and `SimTime` it answers, so stale answers are detected and counted.
 
-**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches. **v7** the docking-mechanism command (hook release). **v8** the docking camera's feature directions.
+**Version history:** v2 lock-step and framing; v3 valve on-times and hand controllers; v4 raw sensors; v5 LIDAR pose; **v6** the Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS and ISS-broadcast blocks, ring-contact and hard-mate switches. **v7** the docking-mechanism command (hook release). **v8** the docking camera's feature directions. **v9** the thrusters' isolation valves.
 
 ---
 
@@ -287,6 +287,8 @@ The ISS is placed with orbital elements (418 km, 51.64°, e = 0.0004). Dragon st
 `health[i]` (0 dead to 1, the default) is for failures injected in flight: it scales a thruster's force, torque and propellant flow from the next 5 ms step, even in the middle of a pulse, and the model limits whatever is written to it. It is separate from `enabled` (configuration, and what scenarios switch off) and from the unit-to-unit thrust error. A weak thruster keeps its nominal specific impulse, a simplification. Flight software is not told.
 
 Two more failures can be injected the same way. `stuck_open[i]` jams a valve open: the thruster fires at full thrust (times its health) whatever is commanded, and burns propellant all the while. `open_delay_s[i]` and `close_delay_s[i]` (0 to 0.1 s, limited by the model) make a valve open or close late; a pulse that runs past the end of its cycle is finished in the next one. With neither set, the thrust is bit for bit what it was without them.
+
+Upstream of each thruster is an isolation valve that flight software commands through `IsolMask`. It takes 0.05 s to move (`isol_travel_s`), then stops the thrust and the propellant flow completely, and stays put until told otherwise. `isol_stuck[i]` jams it. Real Dracos are isolated in groups with their own propellant lines; one valve per thruster is an assumption.
 
 ### 7.4 ISS attitude control (`IssAttitudeControl`)
 The ISS isn't locked in place. A control-moment-gyro style controller holds it at the **gravity-gradient equilibrium of the current stack**: its principal axes on the LVLH axes, re-computed every 10 s from the root body's composite inertia. When Dragon hard-mates, the stack inertia changes and the station slowly re-trims, as the real one does. Output torque is limited to 500 N·m per axis and stored momentum to 19,000 N·m·s (four CMGs). Above 80 % of capacity, thrusters desaturate it. Contact loads during docking really move the station, and it really pushes back.
@@ -421,7 +423,7 @@ flowchart TB
 - *Propagation:* the bias-corrected gyro, integrated trapezoidally between this cycle's and the previous cycle's sample.
 - *Process noise:* gyro noise on the angle, random walk on the bias.
 - *Updates:* the star tracker, and the LIDAR pose. The pose becomes an inertial body-attitude measurement through the broadcast ISS attitude, LVLH, and the port and sensor geometry.
-- *ISS attitude error:* the station's broadcast attitude drifts by about 0.02° per axis over ten minutes, and everything relative to the port inherits it. The star tracker sees only δθ, while the LIDAR pose sees δθ and δc together, so the filter can tell them apart. δc is a first-order Gauss-Markov state, and the broadcast is corrected by the estimate before use. The correction assumes the LIDAR is aligned with Dragon's axes: a mounting error looks the same as a broadcast error, so the correction is limited to 0.15° and reaching the limit raises NAV event 18.
+- *ISS attitude error:* the station's broadcast attitude drifts by about 0.02° per axis over ten minutes, and everything relative to the port inherits it. The star tracker sees only δθ, while the LIDAR pose sees δθ and δc together, so the filter can tell them apart. δc is a first-order Gauss-Markov state, and the broadcast is corrected by the estimate before use. How far the LIDAR and the station's port are from their drawings looks the same as a broadcast error, so δc takes that up too: its σ of 0.11° per axis covers it from the start, and its 20,000 s time constant adds no more noise than the drift alone needs. The correction is limited to 0.5°, and reaching the limit raises NAV event 18: a LIDAR knocked out of line, or a bad broadcast.
 - *Outputs:* attitude in LVLH, q_L_B = conj(q_I_L) ⊗ q_I_B, and the body rate **relative to LVLH** (bias-corrected gyro minus the LVLH rate), which is what holding an LVLH-fixed docking attitude needs.
 - *Rejection:* every fix passes a chi-square gate (6σ). After 10 consecutive star-tracker rejections the filter re-initialises from the star tracker.
 - *Validity:* attitude is **valid** while its 1σ ≤ 0.005 rad. If the star tracker drops out, the gyro (with estimated bias) carries it; a 60 s outage drifts only about 0.003°.
@@ -443,7 +445,7 @@ flowchart TB
 
 **Outputs, in the docking frame D.** Chaser-port position, **port point velocity** (v + ω×r, which matters because the port is 3.9 m from the CoM), range, closing speed, lateral offset, and the **quaternion attitude error** to the docking attitude. Also the measured Δv, σ's, consecutive LIDAR rejections, and the docking-frame quaternion so GNC can rotate its commands.
 
-**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within about 0.5 cm on every axis inside 2 m, growing with range to 6.5 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude error matches truth to within 0.1° (0.083° worst in the current baseline, 0.095° in earlier runs). `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
+**Accuracy against truth** (closed loop against the Trick/JEOD world, docking-port position in the docking frame): within 0.4 cm on every axis inside 2 m, growing with range to 5.3 cm worst at the 25 m start (20-seed Monte Carlo; requirement FSW-NAV-009 is 1 cm + 0.3 % of range); attitude within 0.046° from a minute after the first LIDAR pose, against a limit of 0.1°. Truth is the port as the drawings show it: against the port as built, attitude is up to 0.26° off, which no sensor can see ([VV_REPORT.md F-13](VV_REPORT.md#f-13-build-errors-that-navigation-cannot-see)). `tools/nav_accuracy.py` measures it from a run's flight recorder and truth log.
 
 ### 9.5 `gnc_app`: guidance, navigation-use and control
 
@@ -523,7 +525,7 @@ Two commands: `UNDOCK_ARM`, accepted only at hard mate, then `UNDOCK` within 30 
 
 - **Nothing fires while attached.** `ComputeControl` returns zero whenever the capture or hard-mate switch is set, whatever the phase.
 - **ABORT** before release withdraws the request and stays docked; after it, DEPART, even inside the 10 s. If the hooks let go after an undocking was given up, GNC retreats: it never drifts in DOCKED.
-- **Navigation.** NAV restarts its translation filter as the capture switch clears, because docked it had only relative GPS. The LIDAR is back at 0.3 m, about 6 s later. Without relative navigation for 30 s, GNC starts DEPART; once it has been usable, LC's 10 s rule (AP 2) is quicker. The corridor and attitude monitors count from the Backing step on.
+- **Navigation.** NAV restarts its translation filter as the capture switch clears, because docked it had no LIDAR, and with the camera off only relative GPS. The LIDAR is back at 0.3 m, about 6 s later. Without relative navigation for 30 s, GNC starts DEPART; once it has been usable, LC's 10 s rule (AP 2) is quicker. The corridor and attitude monitors count from the Backing step on.
 - **GO is refused** from UNDOCK on: the ring is retracted, so there is no second docking.
 
 #### The abort manoeuvre (DEPART) and passive safety
@@ -754,10 +756,10 @@ The momentum check earned its keep: it showed that giving the ring a coarser gra
 ### 13.1 Compile gates, static analysis and unit tests
 The cFS build uses `-std=c99 -pedantic -Wall -Werror`, so any warning fails the build. Every interface struct has size asserts, and the Trick sim compiles the cFS SimLink header (the v6 GPS and ISS blocks also have offset asserts), so a mismatched layout can't build on either side. Mission tables that copy fields by offset (HK, MD, LC) are checked with `CompileTimeAssert`s on the structures they name. cppcheck and CodeQL run over the mission apps and tables in CI.
 
-Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 391 tests over the four apps, with 98–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 194 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
+Each mission app has NASA UT-Assert unit tests in `fsw/apps/<app>/unit-test/`: 464 tests over the four apps, with 97–100 % line coverage. They drive the apps through their public entry points with cFE and OSAL stubbed, using the real flight tables as fixtures. They run with NASA's own tests (`make -C fsw unit-test`, 195 test programs), and [VV_REPORT.md §5.4](VV_REPORT.md#54-flight-software-unit-tests) lists the defects they found.
 
 ### 13.2 SimLink smoke test: `tools/simlink_smoke.py`
-Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v8: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
+Runs against the **real cFS executable**: all apps, LC, SC and the real table files. A small Python world stands in for Trick, speaking SimLink v9: the ISS on a circular orbit (so the star tracker, gyro, GPS and ISS broadcast are all consistent), Dragon held at the docking attitude on the approach axis, CW gravity in NASA LVLH, thruster Δv from the RCS table directions. It can freeze the thrusters, kill the IMU or teleport the chaser on demand. Fast and deterministic, it's the first check after any flight-software change.
 
 | # | Scenario | Expected |
 |---|---|---|
@@ -778,6 +780,7 @@ Runs against the **real cFS executable**: all apps, LC, SC and the real table fi
 | 15 | Rolling at 2°/s, thrusters dead | LC AP7 → ABORT |
 | 16 | GO while rolling; roll stopped; rolling at 3°/s | Refused; accepted; ABORT on the turn rate alone |
 | 17 | T08 out of use during the retreat, then T13 | T08 stays closed; T13 refused |
+| 17b | T09's isolation valve closed by command, then opened | `IsolMask` follows; T09 gets no on-time while closed |
 | 18 | LIDAR dies in APPROACH; 38 s later the camera too | Approach goes on with the camera; then LC AP2 → ABORT |
 | 19 | Docked: UNDOCK alone, then ARM and UNDOCK; hooks open | Refused; hooks asked for; no thrust for 10 s, backs away, burns, IDLE; GO refused |
 
@@ -1004,7 +1007,7 @@ Full detail is in [OPERATIONS.md](OPERATIONS.md).
 
 - **After an undocking:** a second docking (the ring would have to extend again), and undockings in the Monte Carlo.
 - **Plume impingement** loads on the station, and thruster failure injection from the console.
-- **Navigation after capture.** Once the LIDAR is inside its minimum range, NAV falls back to relative GPS and goes invalid. Harmless when docked (GNC is in DOCKED, FDIR doesn't monitor it), but untidy; the mechanism switches could gate it.
+- **Navigation after capture.** Inside the LIDAR's minimum range the docking camera carries on, so navigation stays valid while docked. After an approach flown on the camera alone, NAV can restart its filter once or twice while the ring draws Dragon in. Harmless (guidance has ended), but untidy.
 - **Mechanism trade studies** with the Monte Carlo: approach speed, attenuator tuning and latch windows against capture margin.
 - **UT-Assert unit tests** for the four mission apps, and requirements traceability with a verification report.
 - **Console panels** for the files onboard (FM), the vehicle summary (HK) and the GNC internals (MD).

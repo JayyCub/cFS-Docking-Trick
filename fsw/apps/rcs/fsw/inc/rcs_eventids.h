@@ -22,5 +22,6 @@
 #define RCS_THR_USE_EID     10 /* thruster taken out of use or returned (INFO), or refused (ERROR) */
 #define RCS_THR_WEAK_EID    11 /* thruster found weak (ERROR), or delivering its thrust again (INFO) */
 #define RCS_THR_OPEN_EID    12 /* thruster firing without being commanded (ERROR), or shut again (INFO) */
+#define RCS_THR_ISOL_EID    13 /* isolation valve closed by RCS (ERROR) or by command, opened (INFO), or refused (ERROR) */
 
 #endif /* RCS_EVENTIDS_H */

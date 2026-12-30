@@ -394,9 +394,9 @@ def analyse(case):
         row.update(summarize(log, trk))
         row.update(measure(read_trk(trk), meta["done"]))
         events = cfs.read_text(errors="replace")
-        # RCS 9 (propellant) and 11 (weak thruster) only tell the ground
+        # RCS 9 (propellant), 11 (weak), 12 (stuck open) and 13 (isolation valve)
         row["rcs_alerts"] = list(dict.fromkeys(
-            re.findall(r"/RCS (?:9|11): RCS: (high propellant use|[^\n]*?weak[^\n]*)", events)))
+            re.findall(r"/RCS (?:9|1[123]): RCS: (high propellant use|[^\n]*?(?:weak|stuck open|isolation valve)[^\n]*)", events)))
         row["alerts"] = list(dict.fromkeys(
             re.findall(r"LC 10\d\d: ([^\n]*?) : AP = \d+", events))) + row["rcs_alerts"]
     row["verdict"], row["reasons"] = judge(row)

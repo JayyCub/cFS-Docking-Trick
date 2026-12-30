@@ -44,6 +44,8 @@ typedef struct
     float             ImuPos_m[3];    /* IMU position relative to the CoM, body axes (m)       */
     float             WeakLimit;      /* a thruster surely delivering less than this share of
                                       ** its commanded thrust is reported                      */
+    uint32            AutoIsolate;    /* 1 = close the isolation valve of a thruster found
+                                      ** stuck open; 0 = only report it                        */
     RCS_ThrusterDef_t Thruster[RCS_MAX_THRUSTERS];
 } RCS_ThrTbl_t;
 

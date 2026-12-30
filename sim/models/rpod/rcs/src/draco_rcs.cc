@@ -30,6 +30,7 @@ DracoRcs::DracoRcs()
       isp_s(300.0),
       rise_time_s(0.004),
       tail_off_s(0.008),
+      isol_travel_s(0.05),
       seed(1),
       thrust_scale_sigma(0.0),
       misalign_sigma_rad(0.0),
@@ -50,6 +51,8 @@ DracoRcs::DracoRcs()
         dir_actual[i][0] = dir_actual[i][1] = 0.0;
         dir_actual[i][2] = 1.0;
         stuck_open[i] = 0;
+        isol_stuck[i] = isol_closed[i] = 0;
+        isol_move_t[i] = LONG_AGO;
         open_delay_s[i] = close_delay_s[i] = 0.0;
         valve_open_t[i] = valve_close_t[i] = LONG_AGO;
         prev_open_t[i] = prev_close_t[i] = LONG_AGO;
@@ -126,6 +129,24 @@ void DracoRcs::command(const double on_time_s[RPOD_RCS_MAX_THRUSTERS], double t_
         valve_open_t[i] = t_open;
         valve_close_t[i] = t_close;
     }
+}
+
+void DracoRcs::isolate(unsigned int mask, double t_now)
+{
+    for(int i = 0; i < num_thrusters; ++i)
+    {
+        const int closed = static_cast<int>((mask >> i) & 1u);
+        if(closed != isol_closed[i] && !isol_stuck[i])
+        {
+            isol_closed[i] = closed;
+            isol_move_t[i] = t_now + std::max(0.0, isol_travel_s);
+        }
+    }
+}
+
+bool DracoRcs::isolated(int i, double t) const
+{
+    return (t >= isol_move_t[i]) ? isol_closed[i] != 0 : isol_closed[i] == 0;
 }
 
 void DracoRcs::close_all(double t_now)
@@ -216,7 +237,7 @@ void DracoRcs::update(double t, double dt, const double com_struct[3])
         open_delay_s[i] = limited(open_delay_s[i], MAX_VALVE_DELAY);
         close_delay_s[i] = limited(close_delay_s[i], MAX_VALVE_DELAY);
         double open = 0.0;
-        if(dt > 0.0 && enabled[i])
+        if(dt > 0.0 && enabled[i] && !isolated(i, t))
         {
             open = stuck_open[i] ? 1.0
                                  : std::min(1.0, average_level(prev_open_t[i], prev_close_t[i], t, t + dt) +

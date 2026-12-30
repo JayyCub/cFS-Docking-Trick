@@ -844,7 +844,7 @@ static void Test_NAV_Step_IssAttitudeErrorNeedsLidarPose(void)
 /* Verifies: FSW-NAV-012 */
 static void Test_NAV_Step_IssAttitudeCorrectionIsLimited(void)
 {
-    const float c[3] = {0.0f, 0.0080f, 0.0f}; /* 0.46 deg: not a broadcast drift */
+    const float c[3] = {0.0f, 0.0150f, 0.0f}; /* 0.86 deg: no drift, nor a building error */
     const float none[3] = {0.0f, 0.0f, 0.0f};
     float       est[3];
     int         i;

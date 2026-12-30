@@ -149,9 +149,9 @@ describe('the thruster-failure panel', () => {
     try {
       const panel = thr.initThrusters((...a) => sent.push(a));
       await page.settle();
-      const use = page.row('T08').children[4];
-      assert.ok(use.disabled);                                     // no RCS telemetry yet
-      const report = (outOfUse, weak = [], stuckOpen = []) => panel.reported({ outOfUse, weak, stuckOpen, percent: Array.from({ length: 16 }, (_, i) => (i === 8 ? 3 : 100)) });
+      const [use, valve] = page.row('T08').children.slice(4);
+      assert.ok(valve.disabled && use.disabled);                                     // no RCS telemetry yet
+      const report = (outOfUse, weak = [], stuckOpen = [], isolated = []) => panel.reported({ outOfUse, weak, stuckOpen, isolated, percent: Array.from({ length: 16 }, (_, i) => (i === 8 ? 3 : 100)) });
       report([]);
       assert.ok(!use.disabled && use.textContent === 'Stop using');
       use.on.click();
@@ -167,6 +167,15 @@ describe('the thruster-failure panel', () => {
       assert.equal(page.ids['thr-degraded'].textContent, 'Out of use: T08');
       use.on.click();
       assert.deepEqual(sent, [['RCS_THRUSTER_OUT', 8], ['RCS_THRUSTER_IN', 8]]);
+      sent.length = 0;
+      assert.ok(!valve.disabled && valve.textContent === 'Close valve');
+      valve.on.click();
+      report([], [], [], [8]);
+      assert.equal(page.ids['thr-degraded'].textContent, 'Isolation valve closed: T08');
+      assert.equal(page.row('T08').dataset.use, 'out');
+      assert.equal(valve.textContent, 'Open valve');
+      valve.on.click();
+      assert.deepEqual(sent, [['RCS_ISOLATE', 8], ['RCS_DEISOLATE', 8]]);
       assert.deepEqual(page.posts, []);                            // never the simulation
     } finally {
       page.restore();

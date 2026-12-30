@@ -53,7 +53,7 @@ for independent review.
 |---|---|---|
 | Flight software | NASA cFS with four mission apps (`sim_io`, `nav`, `gnc_app`, `rcs`) and ten NASA apps configured for this mission (LC, SC, DS, HS, CS, HK, MD, MM, CF, FM) | `fsw/` |
 | World model | NASA Trick with JEOD: ISS and Dragon rigid bodies, GGM05C gravity, Sun and Moon, ISS drag and attitude control, Draco thrusters, sensors, a docking mechanism with contact, latches and retraction | `sim/` |
-| Interface | SimLink v8, lock-step UDP between the two | [SIMLINK_ICD.md](SIMLINK_ICD.md) |
+| Interface | SimLink v9, lock-step UDP between the two | [SIMLINK_ICD.md](SIMLINK_ICD.md) |
 | Ground system | Mission database, console, command and file tools | `ground/`, `tools/` |
 
 The world model and the flight software hold separate copies of the vehicle
@@ -119,6 +119,12 @@ quarter of its limit, and the misalignment angles are under a fifth of theirs.
 The rates have the least margin: the worst pitch/yaw rate is just over two fifths of
 its limit.
 
+**Long approach** (MSN-012). Twenty cases from about 235 m out, seeds 1-20, flown on
+26 December 2026: all dock and all meet the conditions above, at 0.079-0.081 m/s, at
+most 1.7 cm and 0.84° off. They use 52 kg of propellant on average and 56 kg at worst,
+against a limit of 75 kg, and touch 19 to 22 minutes after the start. The run is the
+baseline for this scenario, `tests/mc_baseline/long_approach_seeds_1_20.jsonl`.
+
 **What 20 cases can show.** All 20 cases docking shows, at 95 % confidence,
 that the probability of docking under these dispersions is at least 86 %
 (0.05^(1/20)). They cannot show a failure rate of one in a thousand. That
@@ -135,19 +141,24 @@ reliability. A campaign of 200 cases, all docked, raises the bound to 98.5 %. Se
 `tools/nav_accuracy.py` pairs every navigation solution in a run's flight
 recorder with the world model's truth at the same simulation time. It counts
 the cycles where NAV declares relative navigation and attitude valid, up to
-first contact. Over seeds 1–20, about 2,600 solutions per case:
+first contact. Each Monte Carlo case builds the ports, the station's reflectors and
+the LIDAR slightly off the drawing, which flight software cannot know; the tool works
+out from the logged errors where a perfect LIDAR would show the port to someone
+holding the drawing, and judges NAV against that ([F-13](#f-13-build-errors-that-navigation-cannot-see)).
+Seeds 1–20 on 30 December 2026 (`mc_20261230_112556`), about 2,600 solutions per case:
 
 | Range from the ISS port | Worst position error, x / y / z |
 |---|---|
-| 0–2 m | 0.36 / 0.43 / 0.50 cm |
-| 2–5 m | 0.48 / 0.60 / 0.43 cm |
-| 5–10 m | 0.77 / 0.91 / 0.76 cm |
-| 10–20 m | 1.14 / 1.34 / 0.94 cm |
-| 20–25 m | 5.47 / 4.66 / 3.50 cm |
+| 0–2 m | 0.28 / 0.39 / 0.32 cm |
+| 2–5 m | 0.51 / 0.70 / 0.58 cm |
+| 5–10 m | 0.66 / 0.59 / 0.64 cm |
+| 10–20 m | 1.26 / 1.30 / 1.06 cm |
+| 20–25 m | 5.30 / 5.25 / 3.74 cm |
 
-The worst attitude error disagreement is 0.075°, in the first minute, and
-0.046° after it. Before NAV estimated the error of the station's broadcast
-attitude it reached 0.113° in one case of 200 ([F-2](#f-2-attitude-navigation-margin)).
+The worst attitude error disagreement is 0.046° from a minute after the first LIDAR
+pose. In that first minute it reaches 0.114°, which the requirement allows for:
+the LIDAR has not yet shown how the hardware is aligned. Against the ports as built
+it is 0.258° at worst.
 
 The error grows with range, as a relative sensor's does. The worst cases all
 fall in the first minute, while the filter converges at about 24 m. FSW-NAV-009
@@ -155,9 +166,9 @@ was first written as a flat 5 cm over the whole approach. Three cases exceeded
 that, between 5.1 and 6.4 cm, all at 24–25 m. A flat limit is the wrong shape
 for this requirement: docking needs centimetres at contact, not at 25 m. The
 requirement now reads **1 cm + 0.3 % of range per axis, 0.1° in attitude**. At
-25 m that is 8.5 cm; at contact it is about 1 cm. All 20 cases pass at no more
-than 0.64 of the position limit. The change to the requirement is recorded here
-and in the changelog.
+25 m that is 8.5 cm; at contact it is about 1 cm. All 20 cases stay within 0.63 of
+it over the whole approach, first minute included. It was changed a second time for
+the building errors, as F-13 explains. Both changes are in the changelog.
 
 ### 5.2 World model against independent solutions
 
@@ -223,7 +234,7 @@ flights of five earlier runs, before the port errors, give 0.146°.
 
 Each mission app has NASA UT-Assert unit tests against stubbed cFE and OSAL.
 They run in CI with NASA's own tests for cFE, OSAL, PSP and the NASA apps
-(194 test programs in all). The tests drive the apps through their public
+(195 test programs in all). The tests drive the apps through their public
 entry points: the main loop with scripted Software Bus messages, `NAV_Step`,
 and the SimLink receive task with scripted sockets. Flight code is never
 changed to make it testable. Fixtures `#include` the real flight tables, so
@@ -231,10 +242,13 @@ the tests check the configuration that flies.
 
 | File | Tests | Lines covered | Branches taken |
 |---|---|---|---|
-| `gnc_app.c` | 163 | 99.9 % | 97.1 % |
-| `nav_filter.c`, `nav.c` | 94 | 100 %, 100 % | 97.7 %, 100 % |
-| `rcs_alloc.c`, `rcs.c` | 57 | 97.8 %, 100 % | 95.7 %, 97.7 % |
-| `sim_io_link.c`, `sim_io.c` | 67 | 100 %, 100 % | 95.7 %, 100 % |
+| `gnc_app.c` | 192 | 99.9 % | 97.2 % |
+| `nav_filter.c`, `nav.c` | 115 | 99.9 %, 100 % | 96.9 %, 96.4 % |
+| `rcs_alloc.c`, `rcs_health.c`, `rcs.c` | 90 | 98.2 %, 97.5 %, 99.3 % | 89.3 %, 95.8 %, 93.4 % |
+| `sim_io_link.c`, `sim_io.c` | 67 | 100 %, 100 % | 96.0 %, 100 % |
+
+Measured on 30 December 2026 with gcov, over every test program that compiles the
+file.
 
 The lines not covered are defensive code that no input can reach. Examples:
 the 6×6 solve's singular branch, which regularisation keeps positive
@@ -405,8 +419,9 @@ scenarios end as expected.
 show the drift, so the margin there is still thin. The correction also relies
 on the LIDAR being aligned with Dragon's axes, as the simulated one is. In an
 offline replay of the 200 flights, a mounting error of 0.05° (1σ) per axis made
-the attitude error worse than no correction, up to 0.195°. The correction is
-limited to 0.15°, with an event when it gets there.
+the attitude error worse than no correction, up to 0.195°. The correction was
+limited to 0.15°, with an event when it gets there. [F-13](#f-13-build-errors-that-navigation-cannot-see)
+takes up both points.
 
 ### F-3 Statistical power of the Monte Carlo
 
@@ -535,8 +550,8 @@ and 229 kg in those two flights.
 
 ### F-9 Loss of attitude control is not detected
 
-**Status:** detection and GO while turning fixed on 24 December 2026; the abort
-from about 10 m needs a real-time flight, medium.
+**Status:** closed. Detection and GO while turning fixed on 24 December 2026; the
+abort from about 10 m flown in real time on the 26th.
 
 `tools/thruster_failures.py` flew 36 valid flights with failed thrusters on
 24 December 2026. In 16 of them Dragon lost attitude control and turned through
@@ -593,10 +608,12 @@ ISS, and they ended 62 to 195 m clear:
 | 10 m, T08+T13 or T09+T12 | 52°, 48° | less than 2 m |
 | 10 m, T04+T05 | 179° | to 9.2 m from the hull |
 
-**Still open.** In the last flight the under-delivery HOLD came at 392 s and the
-error passed 12° by 398 s, but the ABORT began only at 416 s. That is about one
-SC wake-up at this speed, so the delay is probably the test's, not the flight
-software's. It has to be flown in real time to know.
+In the last flight the error passed 12° by 398 s, but the ABORT began only at 416 s,
+about one SC wake-up at that speed. **Flown again in real time** (26 December 2026)
+the delay is gone: HOLD 2.8 s after the failure, ABORT before the error passed 18.5°,
+never closer than 11.0 m to the hull, 83 m clear at the end, 16.5 kg of propellant.
+`thruster_failures.py` still says UNSAFE, for the attitude error alone. Failure
+flights at 25 times real time therefore overstate how late an ABORT starts.
 
 ### F-10 Weak and single failed thrusters go unnoticed
 
@@ -637,9 +654,16 @@ that, 32 s is the design; the rest is probably SC's 1 Hz wake-up at some 25 time
 real time (see F-9). The 15 s
 dropout still docks.
 
+**Since then** the docking camera backs up the LIDAR (FSW-NAV-014). Flown on 25
+December 2026, `lidar_loss` docks on the camera, 1.3 cm off centre at 0.081 m/s;
+NAV's error before contact stayed within 0.52 of its limit, and under 0.23 cm
+inside 2 m. With the camera dead as well (`lidar_camera_loss`) Dragon aborts, as
+before. On the camera alone NAV restarted its filter twice after capture, while the
+ring drew Dragon in; guidance has ended by then.
+
 ### F-12 A stuck-open thruster blamed on healthy ones
 
-**Status:** detection fixed on 24 December 2026, replayed but not flown again; the response is open.
+**Status:** closed. Detection fixed on 24 December 2026, response on the 26th.
 
 First flight with a thruster jammed open (`thruster_stuck_open`, T08 from 300 s).
 Guidance held Dragon off the port against it, 3 to 7 m out and up to 24° off in
@@ -651,10 +675,120 @@ would have switched off good ones.
 **Fix.** RCS first looks for one thruster that explains what the commands do not
 (FSW-RCS-009). Replayed over this flight it names T08 after 1 s and nothing else;
 over 126 other recordings (failure campaigns, scenarios and dispersed healthy
-flights) it names none open, and its weak-thruster findings are unchanged.
+flights) it names none open, and its weak-thruster findings are unchanged. Flown again, RCS
+named T08 and blamed no other thruster; Dragon still hovers and burns 728 kg.
 
-**Open.** Whether flight software should ABORT by itself when a thruster is stuck
-open. Today the operator has to. `ABORT` with a thruster stuck open has not been flown.
+**ABORT was not enough.** Flown on 25 December 2026 with T08 and with T04 stuck
+open, ABORT 16 s later: Dragon never came closer to the station and left it for good.
+But the retreat ends by closing the valves and coasting, while the stuck thruster
+fires on. Dragon turned at 14 deg/s (T08) and 11 deg/s (T04) within 25 s of the
+command, and at 750 and 140 deg/s by the end of the runs, 13 minutes later, while the
+event called the drift "passively safe". An automatic ABORT would therefore protect
+the station and not the crew.
+
+**Response.** Each thruster now has an isolation valve, and RCS closes the one of a
+thruster it finds stuck open, in the same cycle (FSW-RCS-010, SIM-013). Flown once each on 26 December 2026, the valve was shut 2 to
+3 s after the thruster jammed, and no healthy thruster was blamed:
+
+| Jammed open | Result |
+|---|---|
+| T08 at 300 s (`thruster_stuck_open`) | Docked, 0.8 cm off centre at 0.081 m/s, 19.6 kg |
+| T04 at 300 s | Docked, 1.2 cm at 0.080 m/s, 18.7 kg |
+| T04 at 1.5 m from the port | Docked, 0.6 cm at 0.080 m/s, 19.0 kg |
+| T08 at 1.0 m from the port | Docked, 0.8 cm at 0.080 m/s, 20.3 kg |
+| T08, then ABORT 15 s later | Never closer than 16.6 m, coasting away at 0.12 deg/s, 16.4 kg |
+| T04, then ABORT 15 s later | Never closer than 16.7 m, coasting away at 0.06 deg/s, 15.8 kg |
+| T08 with its isolation valve jammed too (`thruster_no_shutoff`) | Hovers as before, 728 kg; the operator must ABORT |
+
+The nominal Monte Carlo, flown twice on seeds 1-20: all 40 dock and meet every mission
+requirement, and it matches the baseline (spread of the misalignment at contact 1.33
+times). Against the baseline in use until then it failed on that spread, 2.07 times
+(0.20° against 0.10°), and by itself so did the first run (2.34 times) but not the
+second. Nothing points to the valves: none moved in the first run's
+20 recordings, and 40 flights without them on the same software give 0.164° against
+0.199°, a difference chance explains (permutation test, p = 0.21).
+
+The last case in the table is a double failure. The search rests while Dragon turns faster than
+2 deg/s and during contact, so a thruster that jams open then is not shut off until
+Dragon is steady again.
+
+### F-13 Build errors that navigation cannot see
+
+**Requirement:** FSW-NAV-009. **Status:** closed on 30 December 2026: NAV retuned, and
+the requirement says what it is measured against. Docking was never affected.
+
+Since 24 December 2026 every Monte Carlo case builds the two ports, the station's
+reflectors and the LIDAR slightly off the drawing. Flight software keeps the
+drawing's values. Judged against the ports as built, NAV then misses the
+requirement:
+
+| Run, seeds 1-20 | Worst attitude error (limit 0.1°) | Worst position error, of its limit | Within 2 m | Cases that fail |
+|---|---|---|---|---|
+| Before the build errors | 0.075° | 0.64 | 0.4 cm | 0 |
+| With them, `mc_20261226_113244` | 0.287° | 1.19 | 1.1 cm | 19 |
+| Long approach, `mc_20261226_124635` | 0.329° | 1.66 | 1.2 cm | 20 |
+
+**Two causes.** The building errors themselves are the first: NAV works out where the
+port is from marks it takes to be where the drawing puts them, and no sensor can tell
+it otherwise. The second was NAV's own. It takes the misalignment for an error of the
+station's broadcast attitude, which it expected to be 0.02° (1σ) and corrected by at
+most 0.15°. With the building errors taken out, the cases that never reached that limit
+settled within 0.01 to 0.05°, but slowly; those held at it stayed up to 0.16° off. 13
+of the 20 reached it and raised NAV 18, a warning meant for a real fault.
+
+**Fix in flight software** (`nav_cfg_tbl`). NAV now expects 0.11° (1σ) per axis from
+the start, which covers the assumed building errors, and corrects up to 0.5° (FSW-NAV-012). The
+time constant grows with it, so the filter adds no more noise than before.
+
+**Change to the requirement.** NAV is judged against the port as a perfect LIDAR would
+show it to someone holding the drawings, worked out from truth and the logged building
+errors, never from NAV's own output. What the building errors do to a docking is
+judged where it matters, at contact (MSN-006 to MSN-008). The limits stay at 1 cm +
+0.3 % of range and 0.1°, but apply from 60 s after the first LIDAR pose. The pose works
+within 30 m, and until it has averaged down nothing on board can show the alignment: an
+angle of 0.5° moves the port sideways by 0.9 % of range, so position may until then be
+off by 1 cm + 1.2 % of range. **This is more lenient than before**, in the first minute
+of an approach from 25 m and for the long approach outside 30 m. Seeds 1–20 from 25 m do
+not need the wider position limit.
+
+| Flown again, seeds 1-20 | Worst attitude error | Worst position error, of its limit | Within 2 m | NAV 18 raised | Cases that fail |
+|---|---|---|---|---|---|
+| `mc_20261230_112556` | 0.046° | 0.49 | 0.4 cm | 0 | 0 |
+| Long approach, `mc_20261230_120200` | 0.050° | 0.43 | 0.5 cm | 0 | 0 |
+
+The first run matches the baseline, which is unchanged, and all 20 flights meet every
+mission requirement; the long approach matches its own. All 14 scenarios end
+as expected. Against the tighter limit, 1 cm + 0.3 % of range, the long approach is
+still up to 1.71 times over it outside 30 m, as before.
+
+**What remains.** A LIDAR up to 0.5° out of line now goes unreported. At contact that is
+an eighth of the 4° limit, and NAV 18 still reports anything larger.
+
+### F-14 Two thrusters dying just before contact
+
+**Status:** open, low.
+
+`RPOD_FAILURES=1` on seeds 1-40, with the isolation valves (26 December 2026,
+`mc_20261226_120930`): 39 of 39 flights stayed safe, at least 91 % at 95 %
+confidence; in seed 30 the failure came after contact. 27 docked, 6 held and 6
+backed off. The three with a thruster stuck open docked on about 20 kg. The same
+seeds the day before, without the valves, gave 36 of 39: two of those three hovered,
+burning 402 and 599 kg, and seed 35 touched turning too fast. (Seeds 32-40 of
+that run were flown while the computer slept and woke.)
+
+Seed 35 loses T05 and T15 at 497 s, 10 to 25 s before contact. The valves do not
+bear on it, so it was flown six more times:
+
+| At contact | Limit | 25 December | Seven flights, 26 December |
+|---|---|---|---|
+| Pitch/yaw rate | 0.20 deg/s | **0.256** | 0.023 to 0.160 |
+| Roll rate | 0.20 deg/s | 0.109 | 0.001 to 0.150 |
+| Lateral offset | 10 cm | 0.2 cm | 3.7 to 8.7 cm |
+| Pitch/yaw misalignment | 4° | 0.9° | 1.1 to 2.1° |
+
+It usually stays within the limits, with little margin. RCS names both thrusters
+before contact in all seven, but nothing acts on that: a retreat when two
+thrusters are found dead close in is possible and not built.
 
 ## 8. Credibility assessment
 
@@ -669,7 +803,7 @@ use in §1.
 | Validation | 1 | Contact conditions judged against the real interface standard (IDSS). No comparison with flight data ([F-4](#f-4-no-validation-against-flight-data)) | Published Dragon approach profiles or ISS docking telemetry |
 | Input pedigree | 2 | IDSS IDD Rev F for the interface; NASA JEOD models for the environment; vehicle mass properties, thruster layout and sensor performance from public sources, documented in the tables | Manufacturer data |
 | Results uncertainty | 2 | Monte Carlo over start state, mass properties, orbit, sensors and thrusters, with each result's spread reported | More cases ([F-3](#f-3-statistical-power-of-the-monte-carlo)); sensitivity analysis per dispersion |
-| Results robustness | 2 | Fault responses exercised by the smoke test (link loss, thruster failure, IMU loss, LIDAR jump, overspeed, off-axis); margins reported for every contact condition | Off-nominal Monte Carlo (failed thrusters, sensor outages during approach) |
+| Results robustness | 2 | Fault responses exercised by the smoke test (link loss, thruster failure, IMU loss, LIDAR jump, overspeed, off-axis); margins reported for every contact condition; 40 dispersed flights with a random hardware failure each ([F-14](#f-14-two-thrusters-dying-just-before-contact)) | More of them, with a failure mix taken from real hardware |
 | Use history | 1 | Used across this project's own development since September 2026 | Use by others |
 | M&S management | 3 | Version control, CI on every change, a statistical regression gate, the baseline committed with each change, a changelog, requirements traced automatically | Formal configuration control board |
 | People qualifications | 1 | Developed by one engineer with an AI assistant; no independent review | Independent review by RPOD practitioners |

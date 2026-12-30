@@ -536,7 +536,7 @@ void Test_Cmd_InvalidFunctionCodeRejected(void)
 {
     const RCS_UT_Event_t *E;
 
-    RCS_UT_QueueCmd(3, NoArgsCmdSize());
+    RCS_UT_QueueCmd(4, NoArgsCmdSize());
     RCS_Main();
 
     UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 1);
@@ -545,7 +545,7 @@ void Test_Cmd_InvalidFunctionCodeRejected(void)
     UtAssert_True(E != NULL, "error event sent");
     if (E != NULL)
     {
-        UtAssert_StrCmp(E->Text, "RCS: invalid command code 3", "event names the code");
+        UtAssert_StrCmp(E->Text, "RCS: invalid command code 4", "event names the code");
         UtAssert_UINT32_EQ(E->EventType, CFE_EVS_EventType_ERROR);
     }
 }
@@ -766,6 +766,354 @@ void Test_Weak_NewFlightStartsAfresh(void)
     UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 1u << 8);
 }
 
+/* ===================================================== isolation valves */
+
+static float  PlantRate[3];
+static uint32 PlantLate; /* cycles with a thruster named open whose valve THRUSTER_CMD did not yet close */
+
+/* The vehicle of the closed loop: it feels what RCS commanded for the cycle. Jammed fires all through it
+ * unless its isolation valve is told to close. */
+static void Plant(SIM_IO_SimStateMsg_t *Msg)
+{
+    double Share[RCS_MAX_THRUSTERS];
+    float  On[RCS_MAX_THRUSTERS], dv[3], dw[3];
+    int    i;
+
+    if (!(Msg->State.SensorValid & SIMLINK_SENSOR_IMU))
+    {
+        memset(PlantRate, 0, sizeof(PlantRate));
+        return;
+    }
+    if (RCS_Data.ThrCmdMsg.Seq == 0 || RCS_Data.ThrCmdMsg.Seq + 1 != Msg->Seq)
+        return; /* no command for this cycle */
+    if (RCS_Data.Health.Open & ~RCS_Data.ThrCmdMsg.Cmd.IsolMask)
+        PlantLate++;
+
+    for (i = 0; i < RCS_MAX_THRUSTERS; i++)
+    {
+        Share[i] = 1.0;
+        On[i]    = RCS_Data.ThrCmdMsg.Cmd.OnTime_s[i];
+    }
+    if (Jammed >= 0 && !(RCS_Data.ThrCmdMsg.Cmd.IsolMask & (1u << Jammed)))
+        On[Jammed] = 0.2f;
+    RCS_UT_Imu(&RCS_UT_FlightTbl, On, Share, dv, dw);
+    for (i = 0; i < 3; i++)
+        PlantRate[i] += dw[i];
+    memcpy(Msg->State.DeltaV_B, dv, sizeof(Msg->State.DeltaV_B));
+    memcpy(Msg->State.GyroRate_B, PlantRate, sizeof(Msg->State.GyroRate_B));
+}
+
+/* Queue Cycles closed-loop cycles of a +Z push, Seq counting up from First */
+static void QueueLoop(uint32 First, uint32 Cycles)
+{
+    const float Lin[3] = {0.0f, 0.0f, 100.0f};
+    uint32      k;
+
+    RCS_UT_Plant = Plant;
+    if (First == 1)
+    {
+        memset(PlantRate, 0, sizeof(PlantRate));
+        PlantLate = 0;
+        RCS_UT_QueueSimState(1, SIMLINK_SENSOR_IMU, 0, Zero3, Zero3);
+    }
+    for (k = 0; k < Cycles; k++)
+    {
+        RCS_UT_QueueActReq(First + k, 2, Lin, Zero3);
+        RCS_UT_QueueSimState(First + k + 1, SIMLINK_SENSOR_IMU, 0, Zero3, Zero3);
+    }
+}
+
+/* A request that is just what thruster T does in 0.1 s: a healthy allocation fires T for it */
+static void QueueRequestFor(uint32 Seq, uint32 T)
+{
+    float  On[RCS_MAX_THRUSTERS] = {0.0f};
+    float  Lin[3], Ang[3];
+    double F[3], Tq[3];
+    int    k;
+
+    On[T] = 0.1f;
+    RCS_UT_Achieved(&RCS_UT_FlightTbl, On, F, Tq);
+    for (k = 0; k < 3; k++)
+    {
+        Lin[k] = (float)F[k];
+        Ang[k] = (float)Tq[k];
+    }
+    RCS_UT_QueueActReq(Seq, 2, Lin, Ang);
+}
+
+static const SIM_IO_ThrusterCmdMsg_t *NthCmd(uint32 N)
+{
+    return &RCS_UT_NthPub(RCS_UT_PUB_THRUSTER_CMD, N)->Cmd;
+}
+
+static uint32 CountTyped(uint16 EventID, uint16 Type)
+{
+    uint32 i, n = 0;
+
+    for (i = 0; i < RCS_UT_NumEvents; i++)
+        if (RCS_UT_Events[i].EventID == EventID && RCS_UT_Events[i].EventType == Type)
+            n++;
+    return n;
+}
+
+/* README Stuck-open thrusters: its valve is closed in the cycle it is named, THRUSTER_CMD says so from then on,
+ * it is never allocated to again, one event says so, and the open finding then clears */
+/* Verifies: FSW-RCS-010 */
+void Test_Isol_StuckOpenClosedAtOnce(void)
+{
+    uint32 k, FirstClosed = 0;
+
+    QueueRequestFor(1000, 8); /* before anything is wrong this fires T08 */
+    Jammed = 8;
+    QueueLoop(1, 40);
+    QueueRequestFor(41, 8);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_Main();
+    Jammed = -1;
+
+    UtAssert_True(NthCmd(0)->Cmd.OnTime_s[8] > 0.0f, "the request fires T08 while it is healthy");
+    UtAssert_UINT32_EQ(RCS_UT_CountPubs(RCS_UT_PUB_THRUSTER_CMD), 42);
+    UtAssert_UINT32_EQ(PlantLate, 0);
+    for (k = 1; k < 42; k++)
+    {
+        if (NthCmd(k)->Cmd.IsolMask != 0 && FirstClosed == 0)
+            FirstClosed = k;
+        if (FirstClosed != 0)
+        {
+            UtAssert_UINT32_EQ(NthCmd(k)->Cmd.IsolMask, 1u << 8);
+            UtAssert_True(NthCmd(k)->Cmd.OnTime_s[8] == 0.0f, "T08 not commanded once isolated (cycle %u)",
+                          (unsigned)k);
+        }
+    }
+    UtAssert_True(FirstClosed > 0 && FirstClosed < 16, "closed within 3 s: command %u", (unsigned)FirstClosed);
+    UtAssert_UINT32_EQ(NthHk(0)->IsolMask, 1u << 8);
+    UtAssert_UINT32_EQ(NthHk(0)->OpenMask, 0);
+    UtAssert_UINT32_EQ(NthHk(0)->WeakMask, 0);
+    UtAssert_UINT32_EQ(NthHk(0)->OutOfUseMask, 0);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_ISOL_EID), 1);
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_ISOL_EID, CFE_EVS_EventType_ERROR), 1);
+    UtAssert_True(strstr(RCS_UT_FindEvent(RCS_THR_ISOL_EID)->Text, "T08") != NULL, "the event names T08");
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_OPEN_EID, CFE_EVS_EventType_ERROR), 1);
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_OPEN_EID, CFE_EVS_EventType_INFORMATION), 1);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_WEAK_EID), 0);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdCount, 0); /* nothing was commanded from the ground */
+}
+
+/* README Stuck-open thrusters: if it goes on firing with the valve told to close, that is said once, not every cycle */
+/* Verifies: FSW-RCS-010 */
+void Test_Isol_ValveThatDoesNotStopItSaidOnce(void)
+{
+    Jammed = 8;
+    QueueFlight(1, 60, -1, SIMLINK_SENSOR_IMU, 0); /* the readings never change */
+    Jammed = -1;
+    RCS_Main();
+
+    UtAssert_UINT32_EQ(NthHk(0)->IsolMask, 1u << 8);
+    UtAssert_UINT32_EQ(NthHk(0)->OpenMask, 1u << 8);
+    UtAssert_UINT32_EQ(NthHk(0)->WeakMask, 0);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_ISOL_EID), 1);
+}
+
+/* README Table: with AutoIsolate 0 a stuck-open thruster is only reported */
+/* Verifies: FSW-RCS-010 */
+void Test_Isol_AutoIsolateOffOnlyReports(void)
+{
+    uint32 k;
+
+    RCS_UT_Tbl.AutoIsolate = 0;
+    Jammed                 = 8;
+    QueueLoop(1, 20);
+    QueueRequestFor(21, 8);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_Main();
+    Jammed = -1;
+
+    UtAssert_UINT32_EQ(NthHk(0)->OpenMask, 1u << 8);
+    UtAssert_UINT32_EQ(NthHk(0)->IsolMask, 0);
+    for (k = 0; k < 21; k++)
+        UtAssert_UINT32_EQ(NthCmd(k)->Cmd.IsolMask, 0);
+    UtAssert_True(NthCmd(20)->Cmd.OnTime_s[8] > 0.0f, "T08 is still allocated to");
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_OPEN_EID), 1);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_ISOL_EID), 0);
+}
+
+/* README Commands: close and open by command: counted, reported, in HK and THRUSTER_CMD; a closed thruster is not
+ * fired and fires again once open */
+/* Verifies: FSW-RCS-010 */
+void Test_Cmd_IsolationCloseAndOpen(void)
+{
+    RCS_UT_QueueIsolation(8, 1);
+    QueueRequestFor(1, 8);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_UT_QueueIsolation(8, 0);
+    QueueRequestFor(2, 8);
+    RCS_Main();
+
+    UtAssert_UINT32_EQ(NthCmd(0)->Cmd.IsolMask, 1u << 8);
+    UtAssert_True(NthCmd(0)->Cmd.OnTime_s[8] == 0.0f, "T08 isolated");
+    UtAssert_UINT32_EQ(NthHk(0)->IsolMask, 1u << 8);
+    UtAssert_UINT32_EQ(NthCmd(1)->Cmd.IsolMask, 0);
+    UtAssert_True(NthCmd(1)->Cmd.OnTime_s[8] > 0.0f, "T08 fires again");
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 0);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdCount, 2);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 0);
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_ISOL_EID, CFE_EVS_EventType_INFORMATION), 2);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_ISOL_EID), 2);
+    UtAssert_UINT32_EQ(RCS_UT_Tbl.Thruster[8].Enabled, 1);
+}
+
+/* README Commands: closing is refused if the rest could not control the vehicle; opening is always accepted */
+/* Verifies: FSW-RCS-010 */
+void Test_Cmd_IsolationRefusedWithoutControl(void)
+{
+    RCS_UT_QueueIsolation(4, 1);
+    RCS_UT_QueueIsolation(5, 1); /* {4, 5} leaves no control */
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 1u << 4);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdCount, 1);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 1);
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_ISOL_EID, CFE_EVS_EventType_ERROR), 1);
+
+    /* opening needs no table */
+    RCS_UT_Setup();
+    UT_SetDefaultReturnValue(UT_KEY(CFE_TBL_GetAddress), CFE_TBL_ERR_UNREGISTERED);
+    RCS_UT_QueueIsolation(5, 0);
+    RCS_UT_QueueIsolation(5, 1); /* closing cannot be checked without one */
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdCount, 1);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 1);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 0);
+}
+
+/* README Commands: no such thruster, a setting other than 0 or 1, and a wrong length are refused */
+/* Verifies: FSW-RCS-010 */
+void Test_Cmd_IsolationBadRequests(void)
+{
+    RCS_UT_QueueIsolation(16, 1);
+    RCS_UT_QueueIsolation(255, 0);
+    RCS_UT_QueueIsolation(4, 2);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 3);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdCount, 0);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 0);
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_ISOL_EID, CFE_EVS_EventType_ERROR), 3);
+
+    RCS_UT_Setup();
+    RCS_UT_QueueCmd(RCS_SET_ISOLATION_CC, NoArgsCmdSize());
+    RCS_UT_QueueCmd(RCS_SET_ISOLATION_CC, sizeof(RCS_SetIsolationCmd_t) + 4);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 2);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_CMD_ERR_EID), 2);
+    UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_ISOL_EID), 0);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 0);
+}
+
+/* README Commands: a thruster stuck open may be isolated even if the rest cannot then control the vehicle */
+/* Verifies: FSW-RCS-010 */
+void Test_Cmd_IsolationStuckOpenNotRefused(void)
+{
+    RCS_UT_Tbl.AutoIsolate = 0;
+    RCS_UT_QueueIsolation(13, 1); /* {8, 13} leaves no control */
+    Jammed = 8;
+    QueueLoop(1, 20);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_UT_QueueIsolation(8, 1);
+    RCS_Main();
+    Jammed = -1;
+
+    UtAssert_UINT32_EQ(NthHk(0)->OpenMask, 1u << 8);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, (1u << 8) | (1u << 13));
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdCount, 2);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 0);
+}
+
+/* README Commands: thrusters out of use and isolated ones both count as gone, whichever command comes second */
+/* Verifies: FSW-RCS-010, FSW-RCS-007 */
+void Test_Cmd_IsolationAndOutOfUseCountTogether(void)
+{
+    const float Lin[3] = {0.0f, 0.0f, 100.0f};
+
+    RCS_UT_QueueThrusterUse(4, 0);
+    RCS_UT_QueueIsolation(5, 1);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 1u << 4);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 0);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 1);
+
+    RCS_UT_Setup();
+    RCS_UT_QueueIsolation(4, 1);
+    RCS_UT_QueueThrusterUse(5, 0);
+    RCS_Main();
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 1u << 4);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 0);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 1);
+
+    /* Both accepted: neither is fired; back "in use" does not open the valve */
+    RCS_UT_Setup();
+    RCS_UT_QueueIsolation(8, 1);
+    RCS_UT_QueueThrusterUse(5, 0);
+    RCS_UT_QueueActReq(1, 0, Lin, Zero3);
+    RCS_UT_QueueThrusterUse(8, 1);
+    QueueRequestFor(2, 8);
+    RCS_Main();
+    UtAssert_True(NthCmd(0)->Cmd.OnTime_s[8] == 0.0f && NthCmd(0)->Cmd.OnTime_s[5] == 0.0f, "neither fires");
+    UtAssert_UINT32_EQ(NthCmd(0)->Cmd.IsolMask, 1u << 8); /* out of use closes no valve */
+    UtAssert_True(NthCmd(1)->Cmd.OnTime_s[8] == 0.0f, "T08 still isolated");
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 1u << 8);
+    UtAssert_UINT32_EQ(RCS_Data.HkTlm.CmdErrCount, 0);
+}
+
+/* A restarted simulation is a new flight: every isolation valve is open again, said in one event */
+/* Verifies: FSW-RCS-010 */
+void Test_Cmd_IsolationClearedByNewFlight(void)
+{
+    uint32 Both;
+
+    for (Both = 0; Both < 2; Both++)
+    {
+        RCS_UT_Setup();
+        RCS_UT_QueueActReq(50, 0, Zero3, Zero3);
+        RCS_UT_QueueIsolation(8, 1);
+        if (Both)
+            RCS_UT_QueueThrusterUse(5, 0);
+        RCS_UT_QueueActReq(51, 0, Zero3, Zero3);
+        RCS_UT_QueueActReq(1, 0, Zero3, Zero3);
+        RCS_Main();
+        UtAssert_UINT32_EQ(NthCmd(1)->Cmd.IsolMask, 1u << 8);
+        UtAssert_UINT32_EQ(NthCmd(2)->Cmd.IsolMask, 0);
+        UtAssert_UINT32_EQ(RCS_Data.HkTlm.IsolMask, 0);
+        UtAssert_UINT32_EQ(RCS_Data.HkTlm.OutOfUseMask, 0);
+        UtAssert_UINT32_EQ(RCS_UT_CountEvents(RCS_THR_USE_EID), 1 + Both); /* the command's, and one restart */
+    }
+}
+
+/* README Stuck-open thrusters: the ground opens the valve of one still stuck: found again, closed again */
+/* Verifies: FSW-RCS-010, FSW-RCS-009 */
+void Test_Isol_OpenedWhileStillStuckClosedAgain(void)
+{
+    Jammed = 8;
+    QueueLoop(1, 30);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_UT_QueueIsolation(8, 0);
+    /* GNC would have held the body rate down: a frame without the IMU lets the loop start again from rest */
+    RCS_UT_QueueSimState(31, 0, 0, Zero3, Zero3);
+    QueueLoop(31, 30);
+    RCS_UT_QueueMsg(RCS_SEND_HK_MID, sizeof(CFE_MSG_CommandHeader_t));
+    RCS_Main();
+    Jammed = -1;
+
+    UtAssert_UINT32_EQ(NthHk(0)->IsolMask, 1u << 8);
+    UtAssert_UINT32_EQ(NthHk(0)->OpenMask, 0);
+    UtAssert_UINT32_EQ(NthCmd(30)->Cmd.IsolMask, 0); /* the first after the command */
+    UtAssert_UINT32_EQ(NthHk(1)->IsolMask, 1u << 8);
+    UtAssert_UINT32_EQ(NthHk(1)->OpenMask, 0);
+    UtAssert_UINT32_EQ(NthHk(1)->WeakMask, 0);
+    UtAssert_UINT32_EQ(PlantLate, 0);
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_ISOL_EID, CFE_EVS_EventType_ERROR), 2);
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_ISOL_EID, CFE_EVS_EventType_INFORMATION), 1);
+    UtAssert_UINT32_EQ(CountTyped(RCS_THR_OPEN_EID, CFE_EVS_EventType_ERROR), 2);
+}
+
 /* README Commands: a command of the wrong length is an error whatever its code, and does nothing */
 void Test_Cmd_WrongLengthRejected(void)
 {
@@ -867,6 +1215,16 @@ void UtTest_Setup(void)
     T(Weak_HealthyFlightQuiet);
     T(Weak_RestsWithoutMatchingReadings);
     T(Weak_NewFlightStartsAfresh);
+    T(Isol_StuckOpenClosedAtOnce);
+    T(Isol_ValveThatDoesNotStopItSaidOnce);
+    T(Isol_AutoIsolateOffOnlyReports);
+    T(Isol_OpenedWhileStillStuckClosedAgain);
+    T(Cmd_IsolationCloseAndOpen);
+    T(Cmd_IsolationRefusedWithoutControl);
+    T(Cmd_IsolationBadRequests);
+    T(Cmd_IsolationStuckOpenNotRefused);
+    T(Cmd_IsolationAndOutOfUseCountTogether);
+    T(Cmd_IsolationClearedByNewFlight);
     T(Main_UnknownMessageIgnored);
     T(Hk_ManagesTableAndPublishesCounters);
     T(Hk_EveryRequestPublishes);
