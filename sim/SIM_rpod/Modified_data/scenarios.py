@@ -79,9 +79,16 @@ SCENARIOS = {
     },
     "lidar_loss": {
         "title": "LIDAR lost for good",
-        "summary": "The LIDAR dies during the approach and stays dead.",
-        "expect": "abort",
+        "summary": "The LIDAR dies during the approach and stays dead. Dragon docks on its camera.",
+        "expect": "dock",
         "faults": [("hw.sensors.rps_fail", 300.0, None)],
+    },
+    "lidar_camera_loss": {
+        "title": "LIDAR and camera lost",
+        "summary": "Both relative sensors die during the approach. Dragon coasts for half a minute, "
+                   "then fault protection should abort.",
+        "expect": "abort",
+        "faults": [("hw.sensors.rps_fail", 300.0, None), ("hw.sensors.cam_fail", 300.0, None)],
     },
     "lidar_dropout": {
         "title": "LIDAR dropout",

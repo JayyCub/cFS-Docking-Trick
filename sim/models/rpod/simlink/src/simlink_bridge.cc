@@ -203,6 +203,12 @@ bool SimLinkBridge::send_state(double t, double cycle_dt, const ChaserSensors & 
     p.MechFlags = mech_flags;
     p.GpsTime_s = s.gps_time;
     p.IssTime_s = s.iss_time;
+    for(int f = 0; f < SIMLINK_CAM_FEATURES; ++f)
+    {
+        p.CamXY[f][0] = static_cast<float>(s.cam_xy[f][0]);
+        p.CamXY[f][1] = static_cast<float>(s.cam_xy[f][1]);
+    }
+    p.CamMask = s.cam_mask;
 
     uint8 buf[SIMLINK_SIM_STATE_FRAME_BYTES];
     const uint32 len = static_cast<uint32>(sizeof(buf));

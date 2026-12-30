@@ -19,6 +19,7 @@ import { paintIss } from './iss_materials.js';
 import { buildPlumes } from './plumes.js';
 import { buildThrusterMarks } from './thruster_marks.js';
 import { CAMERAS, routeKey } from './keys.js';
+import { startScore } from './score_panel.js';
 
 const params = new URLSearchParams(location.search);
 // A static replay page (tools/make_replay.py) names its recording here. It has
@@ -245,9 +246,12 @@ if (REPLAY) {
     show: (d) => { truth = d; hudDirty = true; },
   })).then(r => { replay = r; }).catch(e => banner('Could not load the replay: ' + e.message));
 } else {
+  const score = startScore();     // manual docking: live aid and scorecard
   const truthSrc = new EventSource('stream');
+  truthSrc.addEventListener('error', () => score.disconnected());
   truthSrc.addEventListener('truth', (e) => {
     const d = JSON.parse(e.data);
+    score.update(d);
     if (d.connected === false) { truth = null; return; }
     truth = d;
     lastTruthWall = performance.now();

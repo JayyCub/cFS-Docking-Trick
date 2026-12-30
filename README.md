@@ -127,7 +127,7 @@ cd cFS-Docking-Trick
 | World-model checks (`tools/check_world.py`) | Free drift matches closed-form Clohessy-Wiltshire to 0.37 m over 10 minutes; angular momentum changes only by the predicted gravity-gradient torque; every sensor's bias and noise matches its spec |
 | Compile gates and static analysis | `-std=c99 -pedantic -Wall -Werror`; size and offset asserts on every interface struct, with the sim compiling the flight-software ICD header itself; cppcheck and CodeQL in CI |
 | Flight/ground parity tests | The ground's mission database agrees with the flight-software headers and tables: message IDs, layouts, command codes, actionpoints |
-| SimLink smoke test (`tools/simlink_smoke.py`) | The real cFS executable against a Python world: 14 steps including link loss, dead thrusters, a failed IMU, a LIDAR jump, overspeed, leaving the corridor, and HOLD after an abort |
+| SimLink smoke test (`tools/simlink_smoke.py`) | The real cFS executable against a Python world: 19 steps including link loss, dead thrusters, a failed IMU, a LIDAR jump, overspeed, leaving the corridor, and HOLD after an abort |
 | Table integrity (`tools/table_integrity_check.py`) | A byte flipped in a live table with MM is caught by CS and raised by LC |
 | Closed loop and Monte Carlo (`tools/monte_carlo.sh`) | Full dockings against the Trick/JEOD world with dispersed start state, mass properties, orbit geometry and hardware errors; compared statistically against a baseline (`tools/mc_compare.py`) |
 

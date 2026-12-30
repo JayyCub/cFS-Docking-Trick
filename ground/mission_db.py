@@ -389,7 +389,7 @@ NAV_HK = TlmPacket(
 # NAV_SolutionMsg_t (nav_msg.h), one per cycle; recorded by DS, not downlinked
 NAV_SOLUTION = TlmPacket(
     "NAV_SOLUTION", NAV_SOLUTION_MID, "<dIfIHH4f3f3f3f3f3f3f3f3f2ff4ff",
-    ["sim_time", "seq", "cycle_dt", "status", "consec_rps_rejects", "spare", "q_x", "q_y", "q_z", "q_w",
+    ["sim_time", "seq", "cycle_dt", "status", "consec_rps_rejects", "consec_cam_rejects", "q_x", "q_y", "q_z", "q_w",
      "rate_x", "rate_y", "rate_z", "atterr_x_rad", "atterr_y_rad", "atterr_z_rad",
      "cm_pos_x", "cm_pos_y", "cm_pos_z", "cm_vel_x", "cm_vel_y", "cm_vel_z",
      "port_pos_x", "port_pos_y", "port_pos_z", "port_vel_x", "port_vel_y", "port_vel_z",
@@ -577,6 +577,8 @@ NAV_STATUS = {
     0x200: "ATT_REJ",
     0x400: "LVLH",
     0x800: "GPS",
+    0x1000: "CAMERA_USED",
+    0x2000: "CAMERA_REJ",
 }
 
 
@@ -645,7 +647,7 @@ LIMITS = {
     "nav_gate_sigma": 6.0,                                  # GateSigma
     "nav_max_pos_sigma_m": 0.5,                             # MaxPosSigma_m
     "nav_max_vel_sigma_ms": 0.005,                          # MaxVelSigma_ms
-    "nav_fix_max_age_s": 30.0,                              # RpsFixMaxAge_s
+    "nav_fix_max_age_s": 30.0,                              # PreciseFixMaxAge_s
     "nav_max_att_sigma_rad": 0.005,                         # MaxAttSigma_rad
 }
 

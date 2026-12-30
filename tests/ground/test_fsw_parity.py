@@ -379,7 +379,7 @@ class Limits(unittest.TestCase):
         t = table_values(APPS / "nav" / "fsw" / "tables" / "nav_cfg_tbl.c")
         for field, key in (("GateSigma", "nav_gate_sigma"), ("MaxPosSigma_m", "nav_max_pos_sigma_m"),
                            ("MaxVelSigma_ms", "nav_max_vel_sigma_ms"), ("MaxAttSigma_rad", "nav_max_att_sigma_rad"),
-                           ("RpsFixMaxAge_s", "nav_fix_max_age_s")):
+                           ("PreciseFixMaxAge_s", "nav_fix_max_age_s")):
             with self.subTest(field):
                 self.assertEqual(c_number(t[field]), db.LIMITS[key])
 

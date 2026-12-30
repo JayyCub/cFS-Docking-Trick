@@ -50,7 +50,7 @@ NAV_CfgTbl_t NAV_CfgTbl = {
     .MaxConsecRejects = 10,       /* 2 s of disagreement at 5 Hz -> re-initialise          */
     .MaxPosSigma_m    = 0.5f,
     .MaxVelSigma_ms   = 0.005f,   /* half GNC's LatEntryVelMax_ms                          */
-    .RpsFixMaxAge_s   = 30.0f,    /* rides out a dropout; 3 m of approach at 0.1 m/s       */
+    .PreciseFixMaxAge_s   = 30.0f,    /* rides out a dropout; 3 m of approach at 0.1 m/s       */
 
     /* Sensor errors estimated by the filters */
     .AccelBiasWalk_mss      = 1e-7f,   /* m/s² per sqrt(s)                                  */
@@ -73,6 +73,17 @@ NAV_CfgTbl_t NAV_CfgTbl = {
     .IssAttErrSigma_rad = 3.5e-4f,
     .IssAttErrTau_s     = 600.0f,
     .IssAttErrMax_rad   = 2.6e-3f, /* 0.15 deg */
+
+    /* Docking camera: behind the hatch window, 0.4 m inside the port */
+    .CamPos_B       = {0.05f, 0.0f, 3.53f},
+    .CamQuat_B      = {0.0f, 0.0f, 0.0f, 1.0f},
+    .CamNumFeatures = 8,
+    .CamFeature_TP  = {{+0.424f, +0.424f, 0.0f},   {-0.424f, +0.424f, 0.0f}, /* ring marks       */
+                       {-0.424f, -0.424f, 0.0f},   {+0.424f, -0.424f, 0.0f},
+                       {+0.100f, 0.0f, -0.10f},    {-0.050f, +0.087f, -0.10f}, /* hatch target  */
+                       {-0.050f, -0.087f, -0.10f}, {0.0f, 0.0f, 0.0f}},        /* raised centre */
+    .CamSigma         = 0.0003f,
+    .CamBiasSigma_rad = 0.0015f, /* 1.5 sigma or so of a 0.05 deg mount and 0.1 % of focal length */
 
     .NoGyroRateSigma_rads = 0.003,
 };

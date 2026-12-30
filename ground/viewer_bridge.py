@@ -28,6 +28,7 @@ import sse
 ROOT = Path(__file__).resolve().parent.parent      # repository root
 VIEWER_DIR = Path(__file__).resolve().parent / "viewer"
 GEOMETRY_PY = ROOT / "sim" / "SIM_rpod" / "Modified_data" / "geometry.py"
+MC_VERIFY_PY = ROOT / "tools" / "mc_verify.py"      # the contact limits
 
 TRICK_HOST = os.environ.get("RPOD_VS_HOST", "127.0.0.1")
 TRICK_PORT = int(os.environ.get("RPOD_VS_PORT", "7777"))
@@ -67,6 +68,13 @@ _SCALARS = {
     "extend": "docking.mech.extend_now_m",
     "iss_sat": "hw.iss_acs.saturated",
     "iss_desat": "hw.iss_acs.desat_active",
+    # latched by the mechanism at each docking event (-1 times until then)
+    "contact_t": "docking.mech.first_contact_t",
+    "contact_speed": "docking.mech.contact_speed_mps",
+    "contact_lateral": "docking.mech.contact_lateral_m",
+    "contact_angle": "docking.mech.contact_angle_rad",
+    "soft_capture_t": "docking.mech.soft_capture_t",
+    "hard_mate_t": "docking.mech.hard_mate_t",
 }
 _ARRAYS = {
     "dragon_p": ("hw.truth.chaser_origin_L", 3),
@@ -76,6 +84,8 @@ _ARRAYS = {
     "sun": ("hw.truth.sun_dir_L", 3),
     "cp_tp": ("hw.truth.cp_pos_tp", 3),
     "rate_cp": ("hw.truth.rel_rate_cp", 3),
+    "cp_vel": ("hw.truth.cp_vel_tp", 3),
+    "att_vec": ("hw.truth.att_err", 3),
     "ring_disp": ("docking.mech.ring_disp", 3),
     "ring_tilt": ("docking.mech.ring_tilt", 3),
     "latched": ("docking.mech.latched", 3),
@@ -282,6 +292,15 @@ def geometry():
     return g
 
 
+def contact_limits():
+    """The first-contact limits the manual docking score judges against, read
+    from tools/mc_verify.py LIMITS, so the page holds no copy of them."""
+    ns = {"__name__": "mc_verify", "__file__": str(MC_VERIFY_PY)}
+    exec(compile(MC_VERIFY_PY.read_text(), str(MC_VERIFY_PY), "exec"), ns)
+    return {field: {"low": low, "high": high, "unit": unit}
+            for _, _, field, low, high, unit in ns["LIMITS"] if field.startswith("contact_")}
+
+
 # ---------------------------------------------------------------------------
 # HTTP
 # ---------------------------------------------------------------------------
@@ -327,6 +346,11 @@ def handle_get(h):
         try:
             _json(h, geometry())
         except Exception as e:  # report, don't kill the console
+            _json(h, {"error": str(e)}, 500)
+    elif p == "/viewer/limits.json":
+        try:
+            _json(h, contact_limits())
+        except Exception as e:
             _json(h, {"error": str(e)}, 500)
     elif p.startswith("/viewer/"):
         _serve_file(h, p[len("/viewer/"):])

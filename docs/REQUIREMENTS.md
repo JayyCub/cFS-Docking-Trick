@@ -80,14 +80,15 @@ moment the guide petals first touch.
 | FSW-NAV-003 | NAV shall estimate inertial attitude and gyro bias from the gyro, star tracker and LIDAR pose, and shall flag attitude valid only while its 1σ is at most 0.005 rad. | Design | T |
 | FSW-NAV-004 | NAV shall estimate the chaser's position and velocity relative to the ISS in LVLH, with the accelerometer bias, and shall flag relative navigation valid only while position 1σ ≤ 0.5 m and velocity 1σ ≤ 5 mm/s (see also FSW-NAV-013). | Design | T |
 | FSW-NAV-005 | NAV shall reject any fix outside a 6σ chi-square gate, and shall re-initialise a filter after 10 consecutive rejections. | Design | T |
-| FSW-NAV-006 | NAV shall use relative GPS only on cycles where no LIDAR fix was used (none received, or rejected by the gate). | Design | T |
+| FSW-NAV-006 | NAV shall use relative GPS only on cycles where neither a LIDAR nor a camera fix was used (none received, or rejected by the gate). | Design | T |
 | FSW-NAV-007 | NAV shall discard non-finite or malformed sensor readings and shall never publish a non-finite estimate. | Design | T |
 | FSW-NAV-008 | NAV shall output, in the docking frame, the chaser-port position, the port point velocity (v + ω×r), range, closing speed, lateral offset and the attitude error to the docking attitude. | Design | T |
 | FSW-NAV-009 | In the closed loop, while NAV declares relative navigation and attitude valid and before first contact, NAV's docking-port position shall agree with truth to within 1 cm + 0.3 % of range on each docking-frame axis, and its attitude error to within 0.1°. | Design: a relative sensor's error grows with range; MSN-006 needs centimetres at contact | A |
 | FSW-NAV-010 | NAV shall report each validity transition (relative nav, attitude, LIDAR, filter initialisation) with one event. | Design | T |
 | FSW-NAV-011 | NAV shall reject a configuration table with any field out of range. | Design | T |
 | FSW-NAV-012 | NAV shall estimate the error of the broadcast ISS attitude from the LIDAR pose and the star tracker, shall correct the broadcast by it by no more than 0.15°, and shall report when that limit is reached. | Design: the broadcast drifts, and FSW-NAV-009 has no margin for it ([F-2](VV_REPORT.md#f-2-attitude-navigation-margin)) | T |
-| FSW-NAV-013 | NAV shall not flag relative navigation valid before the first LIDAR fix, nor when the last LIDAR fix it used is more than 30 s old. | Design: relative GPS is good to a metre, docking needs centimetres | T |
+| FSW-NAV-013 | NAV shall not flag relative navigation valid before the first LIDAR or camera fix, nor when the last such fix it used is more than 30 s old. | Design: relative GPS is good to a metre, docking needs centimetres | T |
+| FSW-NAV-014 | On cycles without a usable LIDAR fix, NAV shall estimate relative position from the docking camera's directions to at least 3 known features of the ISS port, and shall report when it changes between the two sensors. | Design: backup for the LIDAR | T |
 | FSW-NAV-015 | When the capture switch clears, NAV shall restart its translation filter and keep its attitude estimate. | Design: docked, NAV runs on relative GPS alone | T |
 
 ## Flight software: guidance and control, `gnc_app` (FSW-GNC)
@@ -172,7 +173,7 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 
 | ID | Requirement | Source | Method |
 |---|---|---|---|
-| IF-001 | The simulation and flight software shall exchange SimLink v7 frames as defined in [SIMLINK_ICD.md](SIMLINK_ICD.md), built from one shared C header. | ICD | T |
+| IF-001 | The simulation and flight software shall exchange SimLink v8 frames as defined in [SIMLINK_ICD.md](SIMLINK_ICD.md), built from one shared C header. | ICD | T |
 | IF-002 | The simulation shall hold its integration at each cycle until flight software answers; an answer later than 500 ms of real time shall close all valves, and the link shall re-engage by itself. | ICD | I |
 | IF-003 | Under dispersed conditions, the closed loop shall complete with no lock-step timeouts, corrupt frames or rejected commands. | Design | T |
 | IF-004 | The ground's message IDs, packet layouts, command codes, events and limits shall match the flight software's headers and tables. | Design | T |
@@ -189,6 +190,7 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 | GND-006 | The ground shall decode the flight recorder files into per-packet CSV files and an event log. | Design | T |
 | GND-007 | The viewer shall pass the operator's hand-controller deflections to the simulation, and centre a deflection that stops being refreshed. | Design | T |
 | GND-008 | The console shall set the health of one thruster (T04 to T15, 0 to 100 %) or restore all of them in the running simulation at the operator's request, refuse any other value, and show the health the simulation reports. | Design: failure injection | T |
+| GND-009 | When a flight the crew is flying by hand reaches first contact, the viewer shall score the contact against the initial contact limits, mark it failed if any is exceeded, name what it could not judge, and give no score for a contact the autopilot flew. | Design: crew training | T |
 
 ## Simulation: the world model (SIM)
 
@@ -205,3 +207,4 @@ Detection is LC's, response SC's; the flight apps only measure ([ARCHITECTURE.md
 | SIM-009 | A Draco thruster set stuck open shall fire at full thrust whatever is commanded, and one with a slow valve shall open and close late by its set delays (0 to 0.1 s); with neither set, its thrust shall be unchanged. | Design: failure injection | T |
 | SIM-010 | Each Monte Carlo seed shall build the docking ports, the LIDAR and its reflectors with position and alignment errors of their own, and with `RPOD_FAILURES=1` shall add one random hardware failure; flight software shall not be told of either. | Design: dispersions | T |
 | SIM-011 | On command, a hard-mated docking mechanism shall drive its hooks open, release Dragon and push it off with springs at 0.05 m/s ± 10 %, conserving momentum; a command withdrawn before the hooks are open shall close them again. | Design: undocking | T |
+| SIM-012 | The docking camera model shall report the direction to each port feature inside its 25° half field of view and 50 m range, with 0.2 mrad (1σ) noise plus fixed mounting and focal-length errors, and shall report none with the Sun within 30° of its axis unless eclipsed. | Design | T |

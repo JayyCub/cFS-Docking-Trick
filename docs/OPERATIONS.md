@@ -121,7 +121,8 @@ A scenario sets where Dragon starts and which hardware fails on the way in. Flig
 | `thruster_stuck_open` | One of the Dracos that brake Dragon jams open at 300 s, on the approach | RCS names it (event 12); Dragon hovers off the port, burning about 0.7 kg/s, until you send `abort` |
 | `thruster_slow` | One of the forward-pushing Dracos opens and closes 0.1 s late, from 60 s | Docks |
 | `lidar_dropout` | LIDAR blind for 15 s from 300 s, on the approach | Docks |
-| `lidar_loss` | The LIDAR dies for good at 300 s, on the approach | Aborts and retreats |
+| `lidar_loss` | The LIDAR dies for good at 300 s, on the approach | Docks on the camera |
+| `lidar_camera_loss` | LIDAR and docking camera both die for good at 300 s, on the approach | Aborts and retreats |
 | `gps_outage` | Dragon's GPS receiver off from 60 s | Docks |
 | `star_tracker_outage` | No star tracker from 250 s to 370 s, on the approach | Docks |
 | `imu_failure` | The inertial unit dies at 300 s, on the approach | Aborts and retreats |
@@ -237,6 +238,28 @@ The flight keys are the **crew hand controllers**. They don't fire thrusters dir
 
 The left HUD panel is simulation truth; the right is flight software's belief (from telemetry; the console's box leaves it out, and its **truth** button shows or hides the left one). The top bar shows sim time, GNC phase, mechanism state, lock-step round-trip time, and whether the station is in sunlight or eclipse.
 
+#### Manual docking score
+
+A flight the crew is flying at first contact is scored, on the ground only: the score and the sim's truth never go to flight software.
+
+While the GNC is in MANUAL and nothing has touched, a strip under the top bar (above the camera buttons on a narrow full page) shows closing rate, lateral offset, tilt (pitch/yaw) and roll against the limits at contact, each with `✓ OK`, `▲ HIGH`, `▼ LOW` or `▼ SLOW`. At first contact the scorecard opens. **close** or `Esc` closes it, and **score** in the top bar brings it back. A new flight clears it.
+
+| At first contact | Limit | Points | Taken from |
+|---|---|---|---|
+| closing rate | 0.05–0.10 m/s | 30 | latched by the sim |
+| lateral offset | 0.10 m | 25 | latched by the sim |
+| lateral rate | 0.04 m/s | 15 | last streamed frame before contact |
+| pitch/yaw angle | 4° | 10 | last frame |
+| roll angle | 4° | 5 | last frame |
+| pitch/yaw rate | 0.20°/s | 10 | last frame |
+| roll rate | 0.20°/s | 5 | last frame |
+
+The limits are `tools/mc_verify.py`'s. A criterion earns all its points at the ideal (zero, or 0.075 m/s for the closing rate), falling evenly to half at the limit, and none outside it. The score is the points earned as a share of 100. Outside any limit the flight is a **FAIL** (grade F), whatever the score; otherwise A from 90, B from 80, C from 70, else D. If the last frame is missing or more than 0.5 sim s old, its criteria are shown as not judged and the score is over the rest.
+
+Flying time and propellant since the takeover are shown but not scored, since they depend on where the crew took over. GO hands the vehicle back and restarts them. They read "not known" if the page was opened after the takeover.
+
+There is no score if the autopilot flew the contact, if the page was opened after contact, or in a replay. The five best passes with every criterion judged are kept in the browser (`localStorage`).
+
 ### Replaying a run as a web page
 
 `tools/make_replay.py` turns a truth recording into a static page that plays the docking in the 3D view, with no sim, console or other server code behind it:
@@ -270,7 +293,8 @@ The converter reads the geometry, docking settings and epoch from the checkout i
 
 ```bash
 tools/sim_set.py hw.sensors.imu_fail 1     # IMU stops reporting  -> NAV lost -> LC AP2 -> ABORT
-tools/sim_set.py hw.sensors.rps_fail 1     # LIDAR blind          -> NAV dead-reckons, then relative GPS
+tools/sim_set.py hw.sensors.rps_fail 1     # LIDAR blind          -> NAV uses the docking camera
+tools/sim_set.py hw.sensors.cam_fail 1     # camera off too       -> relative GPS; ABORT after 30 s
 tools/sim_set.py hw.sensors.st_fail 1      # star trackers off    -> attitude on the gyro alone
 tools/sim_set.py hw.sensors.iss_link_fail 1  # no ISS broadcast   -> LVLH lost after 30 s
 tools/sim_set.py "hw.rcs.health[5]" 0.7    # Draco T05 at 70 % (0 = dead, 1 = healthy), as the console's panel does
@@ -391,8 +415,9 @@ The cFS EVS log (printed to the terminal running `./core-cpu1`) is the primary d
 | `SC 73: RTS Number 001 Started` … `LC 28: Set LC state command: new state = 1` | — | Boot: fault protection armed. If these are missing, FDIR is off. |
 | `LC 1000: GNC sim link loss: ABORT : AP = 0 …` | LC 1000 | Fault protection saw ≥ 2 s of sim silence and started RTS 2 (GNC ABORT). |
 | `LC 1001: Axial under-delivery: HOLD : AP = 1 …` | LC 1001 | Axial burns delivered < 50 % of predicted Δv for 3 cycles on approach; RTS 3 (GNC HOLD). |
-| `LC 1002: Relative navigation lost: ABORT …` | LC 1002 | NAV's relative solution was good, then unusable for 2 s in APPROACH or 10 s in CORRECT or HOLD; RTS 2 (GNC ABORT). A LIDAR silent for 30 s has this effect. |
+| `LC 1002: Relative navigation lost: ABORT …` | LC 1002 | NAV's relative solution was good, then unusable for 2 s in APPROACH or 10 s in CORRECT or HOLD; RTS 2 (GNC ABORT). 30 s without a LIDAR or camera fix has this effect. |
 | `LC 1003: LIDAR fixes rejected: HOLD …` | LC 1003 | 5 LIDAR fixes in a row failed NAV's gate during APPROACH; RTS 3 (GNC HOLD). |
+| `NAV: no LIDAR fix — navigating on the docking camera …` / `NAV: back on the LIDAR` | NAV 20 | The LIDAR gave no usable fix, so the camera supplies the position; or the LIDAR is back. The console shows it as Position Source. |
 | `NAV: ISS attitude correction at its limit …` | NAV 18 | The LIDAR and the station's broadcast attitude disagree by more than the 0.15° NAV will correct. Should not happen in a nominal run; look for a misaligned LIDAR or a bad ISS broadcast. |
 | `NAV: attitude filter initialised from the star tracker` | NAV 16 | First attitude fix. The gyro bias estimate settles over the first minute or two. |
 | `LC 1004: Approach overspeed: HOLD …` | LC 1004 | Closing faster than the approach envelope for 5 cycles; RTS 3 (GNC HOLD). |
@@ -418,7 +443,7 @@ cFS watches for these faults on its own (LC decides, SC responds). The response 
 |-------|---------------|--------------------|
 | Sim link loss | No SIM_STATE for 2 s while not docked and not already aborted (fires about 4 s after the sim stops) | **ABORT** |
 | Axial thruster under-delivery | During APPROACH, 3 cycles in a row where the accelerometer measures less than half the Δv the axial burns should have given | **HOLD** |
-| Relative navigation lost | NAV's relative solution, once good, unusable for 10 cycles (2 s) in a row in APPROACH, or 50 (10 s) in CORRECT or HOLD. NAV also calls it unusable 30 s after the last LIDAR fix | **ABORT** |
+| Relative navigation lost | NAV's relative solution, once good, unusable for 10 cycles (2 s) in a row in APPROACH, or 50 (10 s) in CORRECT or HOLD. NAV also calls it unusable 30 s after the last LIDAR or camera fix | **ABORT** |
 | LIDAR disagreeing on approach | During APPROACH, 5 LIDAR fixes in a row rejected by NAV's innovation gate | **HOLD** |
 | Approach overspeed | During APPROACH or HOLD, closing faster than the approach envelope (0.36 m/s beyond 20 m, tapering to 0.15 m/s inside 10 m) for 5 cycles | **HOLD** |
 | Out of the approach corridor | Inside 20 m, outside the 15° approach cone for 5 cycles | **ABORT** |
@@ -476,7 +501,7 @@ python3 tools/fdr_decode.py run_logs/downlink/fdr_gnc00000001.dat
 | Flight vs sim table consistency | `python3 tools/check_consistency.py` | seconds |
 | World-model checks (no cFS): free drift vs closed-form CW, angular momentum vs predicted tidal torque, every sensor's bias and noise vs spec | `tools/check_world.py` | ~1 min |
 | Undocking model checks (no cFS): nothing jumps at release, momentum kept, separation speed, petal clearance, drift vs CW | `tools/check_undocking.py` | under a minute |
-| SimLink smoke test (cFS + Python world stand-in, 14 FDIR / mode steps) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
+| SimLink smoke test (cFS + Python world stand-in, 19 steps) | start cFS, then `python3 tools/simlink_smoke.py` | ~4 min |
 | Table integrity (CS → LC AP 6, with an MM poke into a live table) | start cFS, then `python3 tools/table_integrity_check.py` | ~1 min |
 | File downlink (FM listing, CF class 1 transfer, checksum) | start cFS, then `python3 tools/cfdp_get.py --close-ds --fdr` | seconds |
 | Closed-loop docking (cFS + full sim + stand-in operator) | `tools/closed_loop.sh [RUN_dir] [stop_s]` | 1–2 min |

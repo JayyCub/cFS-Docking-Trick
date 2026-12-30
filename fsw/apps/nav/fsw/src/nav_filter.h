@@ -39,8 +39,11 @@
 **                   reflector, turned into a CoM position fix through the
 **                   attitude and the table geometry; chi-square gate;
 **                   re-initialise after MaxConsecRejects rejections.
-**                   On cycles without a LIDAR fix: relative GPS (chaser GPS
-**                   minus the ISS broadcast), much coarser.
+**                   On cycles without a LIDAR fix: the docking camera's
+**                   directions to known features on the port, turned into a
+**                   position fix by least squares; without that either,
+**                   relative GPS (chaser GPS minus the ISS broadcast), much
+**                   coarser.
 **
 ** Then the docking-port quantities in the docking frame D: port position,
 ** port point velocity v_cm + ω×r, range, closing speed, lateral offset, and the
@@ -70,7 +73,8 @@ typedef struct
     double X[NAV_NX];         /* r_L (m), v_L (m/s): chaser CoM - ISS CoM; b_a (m/s², body)    */
     double P[NAV_NX][NAV_NX]; /* covariance */
     uint32 ConsecRejects;
-    double RpsAge_s;          /* since the last LIDAR fix used; HUGE_VAL before the first one  */
+    uint32 ConsecCamRejects;
+    double FixAge_s;          /* since the last LIDAR or camera fix used; HUGE_VAL before the first */
 } NAV_Filter_t;
 
 typedef struct
@@ -137,6 +141,7 @@ typedef struct
     float  InnovSigma;      /* Mahalanobis distance of this cycle's LIDAR fix (0 if none) */
     float  AttInnovSigma;   /* largest Mahalanobis distance of this cycle's attitude fixes */
     uint32 ConsecRpsRejects;
+    uint32 ConsecCamRejects;
     bool   RpsAvailable;
 } NAV_Output_t;
 

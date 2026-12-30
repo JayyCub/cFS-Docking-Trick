@@ -570,7 +570,7 @@ void Test_Send_FrameMatchesIcd(void)
 
     memcpy(&Hdr, S->Bytes, sizeof(Hdr));
     UtAssert_UINT32_EQ(Hdr.Sync, SIMLINK_SYNC_WORD);
-    UtAssert_UINT32_EQ(Hdr.Version, 7);
+    UtAssert_UINT32_EQ(Hdr.Version, 8);
     UtAssert_UINT32_EQ(Hdr.Type, SIMLINK_TYPE_THRUSTER_CMD);
     UtAssert_UINT32_EQ(Hdr.Seq, 42);
     UtAssert_UINT32_EQ(Hdr.Length, 104);

@@ -126,7 +126,10 @@ export const LAYOUT = [
   { title: 'Navigation', rows: [
     [
       { id: 'navrel', label: 'Relative Nav', wordy: true,
-        tip: { d: 'State of the relative navigation solution.', src: NAV, th: 'Green: valid. Yellow: converging, degraded or no LIDAR fix.' } },
+        tip: { d: 'State of the relative navigation solution.', src: NAV, th: 'Green: valid. Yellow: converging, degraded or no fix.' } },
+      { id: 'navsensor', label: 'Position Source', wordy: true,
+        tip: { d: 'Sensor behind the position fix on the latest cycle. The docking camera takes over when the LIDAR gives no usable fix; relative GPS alone is not enough to dock on.',
+               src: NAV, th: 'Green: LIDAR. Yellow: camera, relative GPS or none.' } },
       { id: 'navatt', label: 'Attitude Source', wordy: true,
         tip: { d: 'Sensors currently feeding the attitude solution.', src: NAV, th: 'Green: star tracker. Yellow: LIDAR pose or gyro only. Red: lost.' } },
       { id: 'navlvlh', label: 'LVLH Frame', wordy: true,
@@ -279,6 +282,7 @@ export const PLAIN = {
   ap5: 'Automatically aborts the docking if the spacecraft leaves the safe approach path.',
 
   navrel: 'Whether the spacecraft has a reliable estimate of its position relative to the target.',
+  navsensor: 'Which sensor is measuring where the spacecraft is relative to the station right now.',
   navatt: 'Which sensors the spacecraft is using to work out which way it is pointing.',
   sigatt: 'How unsure the spacecraft is about which way it is pointing, where smaller is better.',
   sigpos: 'How unsure the spacecraft is about its position, where smaller is better.',

@@ -3,6 +3,7 @@
 #define NAV_TBL_H
 
 #include "common_types.h"
+#include "simlink_icd.h" /* SIMLINK_CAM_FEATURES */
 
 #define NAV_CFG_TBL_NAME "CfgTbl"
 #define NAV_CFG_TBL_FILE "/cf/nav_cfg_tbl.tbl"
@@ -70,7 +71,8 @@ typedef struct
                              ** rejected fixes (divergence recovery)                     */
     float  MaxPosSigma_m;    /* relative nav VALID only while position sigma <= this     */
     float  MaxVelSigma_ms;   /*   ... and velocity sigma <= this                         */
-    float  RpsFixMaxAge_s;   /*   ... and a LIDAR fix was used no longer ago than this   */
+    float  PreciseFixMaxAge_s;   /*   ... and a LIDAR or camera fix was used no longer
+                             ** ago than this                                            */
 
     /* Sensor errors the filters estimate */
     float AccelBiasWalk_mss;      /* accelerometer bias random walk (m/s² per sqrt s)     */
@@ -91,6 +93,16 @@ typedef struct
     float IssAttErrTau_s;     /* its correlation time                                     */
     float IssAttErrMax_rad;   /* largest correction applied, so a misaligned LIDAR cannot
                               ** pull a good broadcast further off than this              */
+
+    /* Docking camera (SimLink v8), used on cycles without a LIDAR fix. 34 words:
+    ** the double below stays aligned. */
+    float  CamPos_B[3];              /* optical centre (m)                               */
+    float  CamQuat_B[4];             /* q_B_S: camera axes (optical axis +Z) in body     */
+    uint32 CamNumFeatures;           /* 0 = no camera navigation                         */
+    float  CamFeature_TP[SIMLINK_CAM_FEATURES][3]; /* what it recognises, target port axes (m) */
+    float  CamSigma;                 /* noise of each x/z and y/z                         */
+    float  CamBiasSigma_rad;         /* mounting and focal length: moves the whole fix by
+                                     ** this times the distance                          */
 
     double NoGyroRateSigma_rads; /* attitude sigma growth with no gyro (rad/s, an unseen
                                  ** slow tumble); double, as the covariance it feeds     */

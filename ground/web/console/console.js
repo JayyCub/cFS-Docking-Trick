@@ -470,8 +470,10 @@ function updateSubsystems(d) {
 }
 
 function updateNav(d) {
-  tile('navrel', d.nav_relnav ? 'VALID' : d.nav_filter ? 'CONVERGING / DEGRADED' : 'NO LIDAR FIX',
+  tile('navrel', d.nav_relnav ? 'VALID' : d.nav_filter ? 'CONVERGING / DEGRADED' : 'NO FIX',
        d.nav_relnav ? 'green' : 'yellow');
+  tile('navsensor', d.nav_lidar ? 'LIDAR' : d.nav_cam ? 'DOCKING CAMERA' : d.nav_gps ? 'RELATIVE GPS' : 'NONE',
+       d.nav_lidar ? 'green' : 'yellow');
   tile('navatt', !d.nav_att ? 'LOST' : d.nav_st ? (d.nav_pose ? 'STAR TRACKER + LIDAR POSE' : 'STAR TRACKER')
                  : d.nav_pose ? 'LIDAR POSE ONLY' : 'GYRO PROPAGATED',
        !d.nav_att ? 'red' : d.nav_st ? 'green' : 'yellow');

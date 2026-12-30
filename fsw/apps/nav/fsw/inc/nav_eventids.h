@@ -29,5 +29,6 @@
 #define NAV_ATT_FILTER_ERR_EID 17 /* attitude filter divergence recovery / reset    */
 #define NAV_ISS_ATT_LIM_EID   18 /* ISS attitude correction held at its limit        */
 #define NAV_RELEASE_INF_EID   19 /* capture switch cleared: translation filter restarted */
+#define NAV_CAM_INF_EID       20 /* relative nav went over to the docking camera, or back */
 
 #endif /* NAV_EVENTIDS_H */

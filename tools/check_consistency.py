@@ -288,18 +288,28 @@ def main():
                  "%+.0f %% (dry, max axis)" % max((100 * (fsw_I[i] - ns["DRAGON_DRY_INERTIA"][i]) /
                                                    ns["DRAGON_DRY_INERTIA"][i] for i in range(3)), key=abs)))
     for label, sim_p, fsw_name in (("chaser port position", ns["DRAGON_PORT_POS"], "ChaserPortPos_B"),
-                                   ("LIDAR position", ns["LIDAR_POS"], "RpsPos_B")):
+                                   ("LIDAR position", ns["LIDAR_POS"], "RpsPos_B"),
+                                   ("camera position", ns["CAMERA_POS"], "CamPos_B")):
         sp = sub(sim_p, dry_cm)
         fp = c_field(nav_c, fsw_name)
         rows.append((label + " (body)", fmt_vec(sp, "%.3f") + " m", fmt_vec(fp, "%.3f") + " m",
                      "%.1e m" % norm(sub(sp, fp))))
+    # The camera names each feature by its number, so both sides must list the same ones in the same order
+    m = re.search(r"\.CamFeature_TP\s*=\s*\{(.*?)\}\s*\}", nav_c, re.S)
+    feats = [[c_num(x) for x in t.split(",")] for t in re.findall(r"\{([^{}]*)\}?", m.group(1) + "}")] if m else []
+    sim_feats = ns["PORT_FEATURES_TP"]
+    if len(feats) != len(sim_feats) or c_field(nav_c, "CamNumFeatures") != len(sim_feats):
+        fails.append("NAV's table and the simulation list a different number of camera features")
+    elif max(norm(sub(a, b)) for a, b in zip(sim_feats, feats)) > 0.02:
+        fails.append("NAV's camera features are not the simulation's, in the same order")
     sp = sub(ns["ISS_PORT_POS"], ns["ISS_CM"])
     fp = c_field(nav_c, "TargetPortPos_T")
     rows.append(("ISS port rel. ISS CoM", fmt_vec(sp, "%.3f") + " m", fmt_vec(fp, "%.3f") + " m",
                  "%.1e m" % norm(sub(sp, fp))))
     for label, T, fsw_name in (("ISS port attitude q_T_TP", ns["ISS_PORT_T"], "TargetPortQuat_T"),
                                ("chaser port attitude q_B_CP", ns["DRAGON_PORT_T"], "ChaserPortQuat_B"),
-                               ("LIDAR mount q_B_S", ns["LIDAR_T"], "RpsQuat_B")):
+                               ("LIDAR mount q_B_S", ns["LIDAR_T"], "RpsQuat_B"),
+                               ("camera mount q_B_C", ns["CAMERA_T"], "CamQuat_B")):
         q = q_from_T(T)
         fq = c_field(nav_c, fsw_name)
         rows.append((label, fmt_vec(q, "%.3f"), fmt_vec(fq, "%.3f"), "%.2g deg" % q_angle_deg(q, fq)))
@@ -308,6 +318,7 @@ def main():
         ("LIDAR range sigma, fraction", rec["hw.sensors.rps_range_sigma_frac"], c_field(nav_c, "RpsRangeSigmaFrac"), ""),
         ("LIDAR az / el sigma", rec["hw.sensors.rps_angle_sigma"], c_field(nav_c, "RpsAngleSigma_rad"), "rad"),
         ("LIDAR pose sigma", rec["hw.sensors.rps_pose_sigma"], c_field(nav_c, "RpsPoseSigma_rad"), "rad"),
+        ("camera feature sigma", rec["hw.sensors.cam_sigma"], c_field(nav_c, "CamSigma"), ""),
         ("star tracker sigma (cross / roll)", (rec["hw.sensors.st_noise_cross"], rec["hw.sensors.st_noise_roll"]),
          c_field(nav_c, "AttSigma_rad"), "rad"),
         ("gyro noise per sample", rec["hw.sensors.gyro_noise"], c_field(nav_c, "GyroNoise_rads"), "rad/s"),

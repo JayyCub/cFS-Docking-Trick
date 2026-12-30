@@ -321,6 +321,7 @@ static void Test_NAV_Main_SolutionCarriesEveryEstimatorOutputField(void)
     O.AttSigma_rad     = 13.5f;
     O.MeanMotion_rads  = 14.5f;
     O.ConsecRpsRejects = 7;
+    O.ConsecCamRejects = 5;
     NAV_UT_ScriptStep(&O);
     NAV_UT_QueueSimState(9, 1.0, 0.2f);
 
@@ -340,6 +341,7 @@ static void Test_NAV_Main_SolutionCarriesEveryEstimatorOutputField(void)
     UtAssert_True(S->PosSigma_m == 11.5f && S->VelSigma_ms == 12.5f && S->AttSigma_rad == 13.5f, "sigmas");
     UtAssert_True(S->MeanMotion_rads == 14.5f, "mean motion");
     UtAssert_UINT32_EQ(S->ConsecRpsRejects, 7);
+    UtAssert_UINT32_EQ(S->ConsecCamRejects, 5);
     UtAssert_UINT32_EQ(S->Status, 0x5DF);
 }
 
@@ -361,6 +363,25 @@ static void Test_NAV_Main_ConsecRpsRejectsSaturatesAtSixteenBits(void)
     UtAssert_UINT32_EQ(NAV_UT_Txs[0].Sol.ConsecRpsRejects, 0xFFFF);
     UtAssert_UINT32_EQ(NAV_UT_Txs[1].Sol.ConsecRpsRejects, 0xFFFF);
     UtAssert_UINT32_EQ(NAV_UT_Txs[2].Sol.ConsecRpsRejects, 65534);
+}
+
+/* README "Events": one event when the camera takes over from the LIDAR and one when it is back, not one a cycle */
+/* Verifies: FSW-NAV-014 */
+static void Test_NAV_Main_CameraTakeoverAndReturnAreReportedOnce(void)
+{
+    const uint32 St[] = {NAV_STATUS_RPS_USED, NAV_STATUS_CAM_USED, NAV_STATUS_CAM_USED,
+                         0, /* neither: no change */
+                         NAV_STATUS_CAM_USED, NAV_STATUS_RPS_USED, NAV_STATUS_RPS_USED};
+    uint32       i;
+
+    for (i = 0; i < sizeof(St) / sizeof(St[0]); i++)
+        ScriptStatus(St[i], 0, true);
+    QueueCycles(sizeof(St) / sizeof(St[0]));
+    NAV_Main();
+
+    UtAssert_UINT32_EQ(NAV_UT_CountEvents(NAV_CAM_INF_EID), 2);
+    UtAssert_True(strstr(NAV_UT_FindEvent(NAV_CAM_INF_EID, 0)->Text, "docking camera") != NULL, "to the camera first");
+    UtAssert_True(strstr(NAV_UT_FindEvent(NAV_CAM_INF_EID, 1)->Text, "back on the LIDAR") != NULL, "then back");
 }
 
 /* README "Interfaces" / app: a SIM_STATE of the wrong length is dropped with an event; no solution */
@@ -919,6 +940,7 @@ void UtTest_Setup(void)
     ADD(Test_NAV_Main_PassesSensorFrameAndTableToEstimator);
     ADD(Test_NAV_Main_SolutionCarriesEveryEstimatorOutputField);
     ADD(Test_NAV_Main_ConsecRpsRejectsSaturatesAtSixteenBits);
+    ADD(Test_NAV_Main_CameraTakeoverAndReturnAreReportedOnce);
     ADD(Test_NAV_Main_WrongLengthSimStateIsRejectedWithEvent);
     ADD(Test_NAV_Main_BadCycleDtGivesInvalidSolutionAndEvent);
     ADD(Test_NAV_Main_CycleDtLimitsAreAccepted);

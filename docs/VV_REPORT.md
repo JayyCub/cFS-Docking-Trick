@@ -53,7 +53,7 @@ for independent review.
 |---|---|---|
 | Flight software | NASA cFS with four mission apps (`sim_io`, `nav`, `gnc_app`, `rcs`) and ten NASA apps configured for this mission (LC, SC, DS, HS, CS, HK, MD, MM, CF, FM) | `fsw/` |
 | World model | NASA Trick with JEOD: ISS and Dragon rigid bodies, GGM05C gravity, Sun and Moon, ISS drag and attitude control, Draco thrusters, sensors, a docking mechanism with contact, latches and retraction | `sim/` |
-| Interface | SimLink v7, lock-step UDP between the two | [SIMLINK_ICD.md](SIMLINK_ICD.md) |
+| Interface | SimLink v8, lock-step UDP between the two | [SIMLINK_ICD.md](SIMLINK_ICD.md) |
 | Ground system | Mission database, console, command and file tools | `ground/`, `tools/` |
 
 The world model and the flight software hold separate copies of the vehicle

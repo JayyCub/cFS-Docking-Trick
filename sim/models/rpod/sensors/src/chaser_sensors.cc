@@ -15,6 +15,8 @@ PURPOSE:
 ** rpod/simlink/shim): the valid bits are the SimLink SIMLINK_SENSOR_* bits. */
 #include "simlink_icd.h"
 
+static_assert(RPOD_CAM_FEATURES == SIMLINK_CAM_FEATURES, "camera features: model and SimLink differ");
+
 namespace rpod
 {
 
@@ -37,6 +39,13 @@ ChaserSensors::ChaserSensors()
       rps_angle_sigma(5.0e-4),
       rps_pose_sigma(3.0e-3),
       rps_fail(0),
+      cam_num_features(0),
+      cam_sigma(2.0e-4),
+      cam_focal_error(0.0),
+      cam_fov_half(0.4363), // 25 deg
+      cam_range_max(50.0),
+      cam_sun_excl(0.5236), // 30 deg
+      cam_fail(0),
       gps_common_sigma(3.0),
       gps_indep_sigma(0.5),
       gps_tau(300.0),
@@ -52,6 +61,8 @@ ChaserSensors::ChaserSensors()
       rps_range(0.0),
       rps_az(0.0),
       rps_el(0.0),
+      cam_mask(0),
+      cam_blind(0),
       gps_time(0.0),
       iss_time(0.0),
       true_range(0.0),
@@ -64,7 +75,8 @@ ChaserSensors::ChaserSensors()
       n_st(0.0, 1.0),
       n_rps(0.0, 1.0),
       n_gps(0.0, 1.0),
-      n_iss(0.0, 1.0)
+      n_iss(0.0, 1.0),
+      n_cam(0.0, 1.0)
 {
     for(int i = 0; i < 3; ++i)
     {
@@ -72,6 +84,7 @@ ChaserSensors::ChaserSensors()
         gyro_bias[i] = 0.0;
         accel_bias[i] = 0.0;
         rps_pos_struct[i] = 0.0;
+        cam_pos_struct[i] = 0.0;
         reflector_pos_iss[i] = 0.0;
         gyro_B[i] = dv_B[i] = true_dv_B[i] = 0.0;
         gps_pos_I[i] = gps_vel_I[i] = iss_pos_I[i] = iss_vel_I[i] = 0.0;
@@ -80,6 +93,12 @@ ChaserSensors::ChaserSensors()
         iss_att_err[i] = 0.0;
     }
     m_identity(rps_T_struct_sensor);
+    m_identity(cam_T_struct_sensor);
+    for(int f = 0; f < RPOD_CAM_FEATURES; ++f)
+    {
+        cam_feature_iss[f][0] = cam_feature_iss[f][1] = cam_feature_iss[f][2] = 0.0;
+        cam_xy[f][0] = cam_xy[f][1] = 0.0;
+    }
     m_identity(target_port_T_iss_port);
     for(int h = 0; h < RPOD_ST_HEADS; ++h)
     {
@@ -109,11 +128,14 @@ void ChaserSensors::initialize()
     rng_gps.seed(seed * 4u + 3u);
     std::seed_seq iss_seq{seed, 4u};
     rng_iss.seed(iss_seq);
+    std::seed_seq cam_seq{seed, 5u};
+    rng_cam.seed(cam_seq);
     n_imu.reset();
     n_st.reset();
     n_rps.reset();
     n_gps.reset();
     n_iss.reset();
+    n_cam.reset();
 
     /* Start the Gauss-Markov processes in steady state. */
     for(int i = 0; i < 3; ++i)
@@ -289,6 +311,54 @@ void ChaserSensors::sample(double tt, double cycle_dt, const jeod::DynBody & cha
                 q_from_T(T_meas, rps_q_S_TP);
                 valid |= SIMLINK_SENSOR_RPS_POSE;
             }
+        }
+    }
+
+    /* ---------------- Docking camera ---------------- */
+    {
+        double T_S_I[3][3], T_S_B[3][3], sensor_I[3], chaser_I[3], to_sun[3], sun_S[3], nadir[3];
+        m_transpose(cam_T_struct_sensor, T_S_B);
+        m_xm(T_S_B, T_B_I, T_S_I);
+        point_position(chaser, cam_pos_struct, sensor_I);
+
+        /* The Sun near the axis, unless the Earth hides it */
+        v_copy(chaser.composite_body.state.trans.position, chaser_I);
+        v_sub(sun_pos_I, chaser_I, to_sun);
+        v_unit(to_sun, to_sun);
+        v_unit(chaser_I, nadir);
+        v_scale(nadir, -1.0, nadir);
+        const double earth_radius = std::asin(std::min(1.0, RPOD_R_EARTH_EQ / v_mag(chaser_I)));
+        const bool eclipsed = std::acos(std::max(-1.0, std::min(1.0, v_dot(to_sun, nadir)))) < earth_radius;
+        m_xv(T_S_I, to_sun, sun_S);
+        cam_blind = (!eclipsed && sun_S[2] > std::cos(cam_sun_excl)) ? 1 : 0;
+
+        cam_mask = 0;
+        for(int f = 0; f < RPOD_CAM_FEATURES; ++f)
+        {
+            /* Drawn for every feature every cycle, seen or not, so what is in
+            ** view does not change the noise that follows */
+            const double nx = cam_sigma * n_cam(rng_cam);
+            const double ny = cam_sigma * n_cam(rng_cam);
+            cam_xy[f][0] = cam_xy[f][1] = 0.0;
+            if(f >= cam_num_features || cam_fail || cam_blind)
+            {
+                continue;
+            }
+            double feature_I[3], los_I[3], p[3];
+            point_position(iss, cam_feature_iss[f], feature_I);
+            v_sub(feature_I, sensor_I, los_I);
+            m_xv(T_S_I, los_I, p);
+            const double range = v_mag(p);
+            if(range > 0.0 && range <= cam_range_max && p[2] >= range * std::cos(cam_fov_half))
+            {
+                cam_xy[f][0] = (1.0 + cam_focal_error) * p[0] / p[2] + nx;
+                cam_xy[f][1] = (1.0 + cam_focal_error) * p[1] / p[2] + ny;
+                cam_mask |= 1u << f;
+            }
+        }
+        if(cam_mask != 0)
+        {
+            valid |= SIMLINK_SENSOR_CAM;
         }
     }
 

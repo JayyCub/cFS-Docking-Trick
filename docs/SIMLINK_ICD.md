@@ -1,4 +1,4 @@
-# SimLink ICD: simulation ⇄ cFS interface (v7)
+# SimLink ICD: simulation ⇄ cFS interface (v8)
 
 SimLink is the interface between the simulated world (NASA Trick + JEOD: orbital dynamics and the vehicle hardware) and cFS (the flight software). On the cFS side, only the **SIM_IO** app talks to it. Every other app sees ordinary Software Bus messages, the same way flight apps see device data that a hardware I/O app publishes.
 
@@ -64,14 +64,14 @@ Quaternions are `(x, y, z, w)`, Hamilton product, and `q_A_B` rotates B-frame ve
 
 v5 used Unity's left-handed world axes (+Y radial, −Z along-track) and a non-rotating LVLH. v6 is a real orbit: the star tracker reports inertial attitude, the gyro measures inertial rate (an LVLH-held vehicle reads orbit rate), and flight software works out where LVLH is from the ISS state vector.
 
-## SIM_STATE payload (232 B, frame 260 B)
+## SIM_STATE payload (304 B, frame 332 B)
 
 Raw sensor readings, sampled at the cycle boundary by `ChaserSensors`. Nothing computed from truth goes to flight software: the cFS **NAV** app turns these readings into the navigation solution GNC flies on.
 
 | Offset | Type | Field | Units / frame |
 |---|---|---|---|
 | 0 | f32 | CycleDt_s | Sim seconds one GNC cycle covers |
-| 4 | u32 | SensorValid | bit 0 IMU, bit 1 star tracker, bit 2 LIDAR, bit 3 LIDAR pose, bit 4 GPS, bit 5 ISS link (fresh broadcast this cycle) |
+| 4 | u32 | SensorValid | bit 0 IMU, bit 1 star tracker, bit 2 LIDAR, bit 3 LIDAR pose, bit 4 GPS, bit 5 ISS link (fresh broadcast this cycle), bit 6 docking camera (at least one feature seen) |
 | 8 | f32×3 | GyroRate_B | Body angular rate **relative to inertial space** (rad/s) |
 | 20 | f32×3 | DeltaV_B | Non-gravitational Δv at the IMU over the cycle that just ended (m/s): thrust, contact, drag, lever-arm terms; free fall reads ≈ 0 |
 | 32 | f32×4 | StQuat | Star tracker attitude **q_I_B** (x, y, z, w) |
@@ -89,6 +89,9 @@ Raw sensor readings, sampled at the cycle boundary by `ChaserSensors`. Nothing c
 | 168 | f64×3 | IssPos_I | ISS CoM position as the ISS navigates it, J2000 (m) |
 | 192 | f64×3 | IssVel_I | ISS CoM velocity, J2000 (m/s) |
 | 216 | f32×4 | IssQuat | ISS structural attitude q_I_T as the ISS knows it (x, y, z, w) |
+| 232 | f32×8×2 | CamXY (v8) | Docking camera: x/z and y/z of each known feature on the ISS port, camera frame (optical axis +Z); 0 if not seen |
+| 296 | u32 | CamMask (v8) | bit i = feature i seen |
+| 300 | u32 | CamSpare | 0 |
 
 The GPS and ISS blocks are double precision: a float can't hold an orbit radius to better than about half a metre.
 
@@ -101,12 +104,13 @@ The GPS and ISS blocks are double precision: a float can't hold an orbit radius 
 | Star tracker | two heads; 5e-5 rad across the boresight, 4e-4 rad about it | a head is blind with the Sun inside 26° or the Earth's limb inside 20° of its boresight |
 | LIDAR | range 5 mm + 0.1 % of range; az/el 0.5 mrad | 0.3–250 m, 35° half-angle field of view |
 | LIDAR pose | 3e-3 rad per axis | inside 30 m |
+| Docking camera | each feature 0.2 mrad in x/z and y/z; per Monte Carlo seed, fixed errors of its mounting (3 mm, 0.05°) and focal length (0.1 %) | 50 m, 25° half-angle, feature by feature; blind with the Sun within 30° of its axis |
 | GPS (chaser) | first-order Gauss-Markov, τ 300 s: 3 m shared with the ISS receiver + 0.5 m own; velocity 0.02 m/s white | none |
 | ISS broadcast | the ISS's own GPS error (same model); attitude 0.02° Gauss-Markov (τ 600 s) + 0.002° white | 1 Hz |
 
 The constant biases and the shared GPS error are unknown to flight software: NAV estimates the gyro and accelerometer biases, and the shared GPS error largely cancels in relative GPS.
 
-Noise comes from seeded generators, one per device, so lock-stepped runs repeat. `hw.sensors.imu_fail`, `st_fail`, `rps_fail`, `gps_fail` and `iss_link_fail` drop a device's valid bit for fault testing.
+Noise comes from seeded generators, one per device, so lock-stepped runs repeat. `hw.sensors.imu_fail`, `st_fail`, `rps_fail`, `cam_fail`, `gps_fail` and `iss_link_fail` drop a device's valid bit for fault testing.
 
 ## THRUSTER_CMD payload (76 B, frame 104 B)
 
@@ -174,3 +178,4 @@ NAV status bits (in `NAV_SOLUTION` and `NAV_HK`) gained `LVLH_VALID` (0x400: an 
 | v5 | LIDAR pose solution |
 | v6 | Trick/JEOD world: right-handed frames, inertial star tracker and gyro, GPS block, ISS proximity-link block, ring-contact and hard-mate mechanism flags |
 | v7 | `MechCmd` in THRUSTER_CMD: flight software can open the docking hooks |
+| v8 | Docking camera (`CamXY`, `CamMask`, sensor bit 6) at the end of SIM_STATE |
