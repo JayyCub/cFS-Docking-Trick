@@ -14,7 +14,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ALIGN } from './model_align.js';
 import { buildCrewDragon } from './crew_dragon.js';
-import { buildEarth } from './earth.js';
+import { buildEarth, loadEarthImage } from './earth.js';
 import { paintIss } from './iss_materials.js';
 import { buildPlumes } from './plumes.js';
 import { buildThrusterMarks } from './thruster_marks.js';
@@ -108,9 +108,14 @@ scene.add(stars);
   stars.add(points);
 }
 
-// Earth below (nadir = +Z), generated in code (earth.js).
+// Earth below (nadir = +Z), drawn in a shader (earth.js): generated land and
+// sea at first and with ?earth=generated, NASA's Blue Marble once it has loaded.
 const earth = buildEarth(EARTH_R);
 scene.add(earth.mesh);
+if (params.get('earth') !== 'generated') {
+  loadEarthImage(renderer).then(earth.setImage)
+    .catch(e => console.warn('no Earth image, keeping the generated one:', e));
+}
 
 // ---------------------------------------------------------------------------
 // Vehicles
@@ -328,7 +333,7 @@ function updateScene() {
     setText('sunlit', eclipsed ? 'eclipse' : 'sunlit', eclipsed ? 'warn' : 'ok');
   }
   // Earth: centre straight down (nadir) by radius + altitude.
-  earth.set(alt, sunNow, truth.n, truth.t);
+  earth.set(alt, sunNow, truth.ground_q, truth.n, truth.t);
 }
 
 // ---------------------------------------------------------------------------
@@ -584,4 +589,4 @@ renderer.setAnimationLoop((now) => {
 });
 
 // For calibration / tests
-window.rpod = { THREE, scene, camera, controls, dragon, iss, ring, setCam, setDebug, get truth() { return truth; } };
+window.rpod = { THREE, renderer, scene, earth, camera, controls, dragon, iss, ring, setCam, setDebug, get truth() { return truth; } };

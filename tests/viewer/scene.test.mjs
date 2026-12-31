@@ -27,7 +27,7 @@ export async function resolve(spec, context, next) {
 register(`data:text/javascript,${encodeURIComponent(hook)}`);
 
 const THREE = await import('three');
-const { groundAngle, noiseTile } = await import(`${viewer}earth.js`);
+const { groundAngle, nominalGround, noiseTile } = await import(`${viewer}earth.js`);
 const { buildPlumes, flicker, level01, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
 const { buildThrusterMarks, markFor, markPosition } = await import(`${viewer}thruster_marks.js`);
 const { ISS_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
@@ -87,6 +87,19 @@ describe('Earth', () => {
     const n = 0.00113, turn = 2 * Math.PI;
     assert.ok(Math.abs((groundAngle(n, 100) - groundAngle(n, 0) + turn) % turn - 0.113) < 1e-9);
     for (const t of [0, 5000, 1e7]) assert.ok(groundAngle(n, t) >= 0 && groundAngle(n, t) < turn);
+  });
+});
+
+describe('Earth without a ground_q', () => {
+  it('flies an ISS-like track, nadir down and moving ahead', () => {
+    const under = (a) => new THREE.Vector3(0, 0, -1).applyQuaternion(nominalGround(a));
+    let north = 0;
+    for (let a = 0; a < 6.28; a += 0.05) {
+      north = Math.max(north, Math.asin(under(a).z) * 180 / Math.PI);
+      const ahead = new THREE.Vector3(1, 0, 0).applyQuaternion(nominalGround(a));
+      assert.ok(under(a + 1e-4).sub(under(a)).normalize().distanceTo(ahead) < 1e-3);
+    }
+    assert.ok(Math.abs(north - 51.64) < 0.1, `${north}`);
   });
 });
 

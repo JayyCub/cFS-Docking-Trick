@@ -22,6 +22,7 @@ Derived from recorded values:
   capture latches     from the docking mode (not shown during first contact)
   Sun direction       low-precision solar ephemeris at the sim's epoch
                       (time_environment.py) in the recorded orbit frame
+  place over Earth    from the same orbit, precession and sidereal time
   thruster plumes     the valve on-times the flight software COMMANDED, from
                       the flight recorder; none without recorder files
 
@@ -60,7 +61,7 @@ FIELDS = {
     "axial": 4, "lateral": 4, "closing": 5, "att_err": 5, "rate_cp": 6, "alt": 0, "n": 9, "prop": 3,
     "phase": 0, "mech": 0, "engaged": 0, "rtt": 1, "st_head": 0, "ring_load": 1, "peak_load": 1,
     "extend": 4, "latched": 0, "rcs": 3, "rcs_health": 3, "cmg_h": 1, "iss_att_err": 6, "sun": 5,
-    "dragon_p": 4, "dragon_q": 6, "iss_p": 4, "iss_q": 6, "ring_disp": 4, "ring_tilt": 5,
+    "ground_q": 7, "dragon_p": 4, "dragon_q": 6, "iss_p": 4, "iss_q": 6, "ring_disp": 4, "ring_tilt": 5,
 }
 # Run facts taken from run_summary's verdict
 RUN_FACTS = ("docked", "seed", "contact_t", "contact_speed_mps", "contact_lateral_m", "contact_angle_deg",
@@ -103,20 +104,11 @@ def sun_inertial(when):
     return [math.cos(lam), math.cos(eps) * math.sin(lam), math.sin(eps) * math.sin(lam)]
 
 
-def _cross(a, b):
-    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-
-
-def _unit(a):
-    m = math.sqrt(sum(x * x for x in a))
-    return [x / m for x in a]
-
-
 def lvlh_from_inertial(r, v, vector):
     """`vector` (inertial) in the LVLH frame of a body at position r, velocity v."""
-    z = _unit([-x for x in r])
-    y = _unit([-x for x in _cross(r, v)])
-    x = _cross(y, z)
+    z = viewer_bridge._unit([-x for x in r])
+    y = viewer_bridge._unit([-x for x in viewer_bridge._cross(r, v)])
+    x = viewer_bridge._cross(y, z)
     return [sum(a * b for a, b in zip(axis, vector)) for axis in (x, y, z)]
 
 
@@ -131,13 +123,10 @@ def sim_settings():
     """The docking mechanism's retraction timing and the scenario's epoch, from
     the sim's own scripts."""
     number = r"\s*=\s*([\d.]+)"
-    y, mo, d, h, mi, s = _setting(SIM_DATA / "time_environment.py",
-                                  r"set_date_and_time\(\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)")
     return {
         "gain_ramp_s": float(_setting(SIM_DATA / "docking.py", r"^m\.gain_ramp_s" + number)[0]),
         "retract_rate_mps": float(_setting(SIM_DATA / "docking.py", r"^m\.retract_rate_mps" + number)[0]),
-        "epoch": datetime.datetime(int(y), int(mo), int(d), int(h), int(mi)) +
-                 datetime.timedelta(seconds=float(s)),
+        "epoch": viewer_bridge.sim_epoch(),
     }
 
 
@@ -233,6 +222,7 @@ def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
             a, b = max(k - 1, 0), min(k + 1, len(t) - 1)
             vel = [(q - p) / (t[b] - t[a]) for p, q in zip(vec(iss_r, a), vec(iss_r, b))]
             sun = sun_inertial(settings["epoch"] + datetime.timedelta(seconds=t[k]))
+            put("iss.dyn_body.composite_body.state.trans.velocity", vel)
             put("hw.truth.sun_dir_L", lvlh_from_inertial(vec(iss_r, k), vel, sun))
 
         if cmds:

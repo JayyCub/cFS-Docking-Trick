@@ -42,6 +42,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 
 ### Ground
 
+- **The real Earth in the 3D view.** Land and sea come from NASA's Blue Marble, and the station flies over the place its orbit puts it, Earth's rotation included. Clouds, sun glint, terminator, city lights and fine detail are still generated. `?earth=generated` brings back the invented continents.
 - **Manual docking score.** Flying by hand in the 3D view shows closing rate, offset, tilt and roll against the contact limits, and first contact opens a scorecard: each of the docking standard's limits with its measured value and points, a 0–100 score and grade (a fail outside any limit), propellant and flying time since takeover, and the best scores kept in the browser. Ground only: flight software is told nothing.
 - **Thruster failures panel** on the console page: set any of T04–T15 to 0–100 % while flying, or restore them all. It is locked on every page load, and shows what the simulation reports. The 3D view marks weak and dead thrusters at their nozzles, live and in replays, and a replay's plumes shrink with the recorded health.
 - **Viewer:** Dragon's petals, ring and latches are redrawn to match, and the ISS model moves 0.20 m forward so that its docking face, not the tips of its petals, is at the simulated port. The two vehicles used to be drawn 0.20 m apart when docked.
