@@ -15,7 +15,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ALIGN } from './model_align.js';
 import { buildCrewDragon } from './crew_dragon.js';
 import { buildEarth, loadEarthImage } from './earth.js';
-import { paintIss } from './iss_materials.js';
+import { paintIss, paintOuter } from './iss_materials.js';
 import { buildPlumes } from './plumes.js';
 import { buildThrusterMarks } from './thruster_marks.js';
 import { CAMERAS, routeKey } from './keys.js';
@@ -41,19 +41,29 @@ const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED',
 // ---------------------------------------------------------------------------
 // Renderer, scene, lights
 // ---------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+// No logarithmic depth buffer: it makes the GPU shade every hidden surface of
+// the station too (48 against 34 ms a frame). updateCamera() sets the near plane
+// to suit each camera instead, and nothing is drawn beyond the stars.
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+// Nearest first, whatever the material, so hidden surfaces are skipped
+renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Redrawn every third frame: near the station it takes a quarter of the frame
+// time, and nothing moves far in between.
+renderer.shadowMap.autoUpdate = false;
+const SHADOW_FRAMES = 3;
+let frame = 0;
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020306);
 
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 5e7);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 2e5);
 camera.up.copy(ZENITH);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -97,7 +107,7 @@ scene.add(stars);
 {
   const n = 3000, pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    const v = new THREE.Vector3().randomDirection().multiplyScalar(4e7);
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(1e5);
     pos.set([v.x, v.y, v.z], i * 3);
   }
   const g = new THREE.BufferGeometry();
@@ -236,6 +246,7 @@ fetch('geometry.json').then(r => r.json()).then(g => {
   craft.nozzles.forEach(([pos], i) => { plumes.setPosition(i, pos); marks.setPosition(i, pos); });
   ring.add(craft.ring);       // moves with the simulated ring
   loadModel(ALIGN.iss, iss, paintIss);
+  if (params.get('station') !== 'modules') loadModel({ ...ALIGN.iss, url: 'assets/iss_outer.glb' }, iss, paintOuter);
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
 
 // ---------------------------------------------------------------------------
@@ -383,12 +394,21 @@ function updateCamera() {
     camera.lookAt(local(iss, at([0, 0, 5])));
   } else if (camMode === 'wide') {
     const port = local(iss, G.ISS_PORT_POS), mid = dragon.position.clone().lerp(port, 0.5);
+    // ahead of the solar arrays, which reach 35 m forward (structural x) and lie
+    // 28 to 50 m out to each side
     const back = Math.max(1, dragon.position.distanceTo(port) / 45);      // keep both in the picture
-    camera.position.copy(mid).addScaledVector(new THREE.Vector3(10, 45, -18), back);
+    camera.position.copy(mid).addScaledVector(new THREE.Vector3(34, 30, -13), back);
     camera.up.copy(ZENITH);
     camera.lookAt(mid);
   } else {
     controls.update();
+  }
+  // As far out as each view allows: depth is finest that way
+  const near = camMode === 'dock' || camMode === 'iss' ? 0.05 : camMode === 'free'
+    ? Math.min(1, Math.max(0.05, 0.03 * camera.position.distanceTo(controls.target))) : 0.5;
+  if (Math.abs(near - camera.near) > 0.05 * camera.near) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
   }
 }
 
@@ -585,6 +605,7 @@ renderer.setAnimationLoop((now) => {
     hudDirty = false;
     hudAt = now;
   }
+  if (frame++ % SHADOW_FRAMES === 0) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
 });
 

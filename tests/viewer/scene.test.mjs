@@ -30,7 +30,7 @@ const THREE = await import('three');
 const { groundAngle, nominalGround, noiseTile } = await import(`${viewer}earth.js`);
 const { buildPlumes, flicker, level01, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
 const { buildThrusterMarks, markFor, markPosition } = await import(`${viewer}thruster_marks.js`);
-const { ISS_FINISH, ISS_MAPS, tintPanels } = await import(`${viewer}iss_materials.js`);
+const { ISS_FINISH, ISS_MAPS, OUTER_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
 
 describe('thruster marks', () => {
   it('tells weak from dead by more than colour, and leaves healthy ones alone', () => {
@@ -130,50 +130,70 @@ describe('Plumes', () => {
 });
 
 describe('ISS finishes', () => {
-  const glb = readFileSync(new URL(`${viewer}assets/iss.glb`));
-  const gltf = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+  const read = (file) => {
+    const glb = readFileSync(new URL(`${viewer}assets/${file}`));
+    return { glb, gltf: JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8')) };
+  };
+  const { glb, gltf } = read('iss.glb'), outer = read('iss_outer.glb');
 
   it('names exactly the materials of the model', () => {
     assert.deepEqual(Object.keys(ISS_FINISH).sort(), gltf.materials.map((m) => m.name).sort());
+    assert.deepEqual(Object.keys(OUTER_FINISH).sort(), outer.gltf.materials.map((m) => m.name).sort());
   });
 
   it('has a texture file for each textured material, which has coordinates for it', () => {
     const files = readdirSync(new URL(`${viewer}assets/iss/`)).filter((f) => f.endsWith('.webp'));
-    assert.deepEqual(files.sort(), Object.values(ISS_MAPS).map((f) => `${f}.webp`).sort());
-    for (const name of Object.keys(ISS_MAPS)) {
-      const prims = gltf.meshes.flatMap((m) => m.primitives).filter((p) => gltf.materials[p.material].name === name);
+    const worn = [...Object.entries(ISS_MAPS).map(([name, file]) => [gltf, name, file]),
+      ...Object.entries(OUTER_FINISH).filter(([, f]) => f[0]).map(([name, f]) => [outer.gltf, name, f[0]])];
+    assert.deepEqual(files.sort(), [...new Set(worn.map(([, , file]) => `${file}.webp`))].sort());
+    for (const [model, name] of worn) {
+      const prims = model.meshes.flatMap((m) => m.primitives).filter((p) => model.materials[p.material].name === name);
       assert.ok(prims.length && prims.every((p) => p.attributes.TEXCOORD_0 !== undefined), name);
     }
   });
 
-  // Vertices of the model near the forward port, as [ahead (model +X), port angle, radius]
-  // with the angle seen from ahead of the port, +Y up, as in the sim's port frame.
-  const portVertices = async () => {
+  it('keeps the frame affordable, and the approach clear of scenery', async () => {
+    const triangles = (g) => g.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + g.accessors[p.indices].count / 3, 0);
+    assert.ok(triangles(gltf) < 300000 && triangles(outer.gltf) < 280000, `${triangles(gltf)} + ${triangles(outer.gltf)}`);
+    // nothing within 5 m of the port's axis comes as far forward as the port (x = 0.686)
+    const ahead = (await vertices(outer)).filter((v) => v.x > 0.5 && Math.hypot(v.y, v.z) < 5);
+    assert.equal(ahead.length, 0);
+  });
+
+  // Every vertex of a model, in its scene's frame.
+  const vertices = async ({ glb, gltf }) => {
     const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
     await MeshoptDecoder.ready;
     const bin = glb.subarray(20 + glb.readUInt32LE(12) + 8), views = new Map(), out = [];
-    const node = gltf.nodes.find((n) => n.mesh !== undefined);
-    const m = new THREE.Matrix4().compose(new THREE.Vector3(...(node.translation ?? [0, 0, 0])),
-      new THREE.Quaternion(...(node.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(node.scale ?? [1, 1, 1])));
-    if (node.matrix) m.fromArray(node.matrix);
-    for (const prim of gltf.meshes[node.mesh].primitives) {
-      const acc = gltf.accessors[prim.attributes.POSITION], view = gltf.bufferViews[acc.bufferView];
-      const x = view.extensions.EXT_meshopt_compression;
-      if (!views.has(acc.bufferView)) {
-        const to = new Uint8Array(x.count * x.byteStride);
-        MeshoptDecoder.decodeGltfBuffer(to, x.count, x.byteStride, bin.subarray(x.byteOffset ?? 0, (x.byteOffset ?? 0) + x.byteLength), x.mode, x.filter);
-        views.set(acc.bufferView, to);
-      }
-      const [Type, unit] = { 5122: [Int16Array, 32767], 5123: [Uint16Array, 65535], 5126: [Float32Array, 1] }[acc.componentType];
-      const raw = new Type(views.get(acc.bufferView).buffer), step = x.byteStride / Type.BYTES_PER_ELEMENT;
-      const from = (acc.byteOffset ?? 0) / Type.BYTES_PER_ELEMENT, k = acc.normalized ? 1 / unit : 1;
-      for (let i = 0; i < acc.count; i++) {
-        const v = new THREE.Vector3().fromArray(raw, from + i * step).multiplyScalar(k).applyMatrix4(m);
-        const r = Math.hypot(v.y, v.z);
-        if (v.x > 0.6 && r < 0.9) out.push([v.x, (Math.atan2(v.y, -v.z) * 180 / Math.PI + 360) % 360, r]);
+    for (const node of gltf.nodes.filter((n) => n.mesh !== undefined)) {
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(...(node.translation ?? [0, 0, 0])),
+        new THREE.Quaternion(...(node.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(node.scale ?? [1, 1, 1])));
+      if (node.matrix) m.fromArray(node.matrix);
+      for (const prim of gltf.meshes[node.mesh].primitives) {
+        const acc = gltf.accessors[prim.attributes.POSITION], view = gltf.bufferViews[acc.bufferView];
+        const x = view.extensions.EXT_meshopt_compression;
+        if (!views.has(acc.bufferView)) {
+          const to = new Uint8Array(x.count * x.byteStride);
+          MeshoptDecoder.decodeGltfBuffer(to, x.count, x.byteStride, bin.subarray(x.byteOffset ?? 0, (x.byteOffset ?? 0) + x.byteLength), x.mode, x.filter);
+          views.set(acc.bufferView, to);
+        }
+        const [Type, unit] = { 5122: [Int16Array, 32767], 5123: [Uint16Array, 65535], 5126: [Float32Array, 1] }[acc.componentType];
+        const raw = new Type(views.get(acc.bufferView).buffer), step = x.byteStride / Type.BYTES_PER_ELEMENT;
+        const from = (acc.byteOffset ?? 0) / Type.BYTES_PER_ELEMENT, k = acc.normalized ? 1 / unit : 1;
+        for (let i = 0; i < acc.count; i++) {
+          const v = new THREE.Vector3().fromArray(raw, from + i * step).multiplyScalar(k).applyMatrix4(m);
+          out.push(v);
+        }
       }
     }
     return out;
+  };
+
+  // Vertices of the model near the forward port, as [ahead (model +X), port angle, radius]
+  // with the angle seen from ahead of the port, +Y up, as in the sim's port frame.
+  const portVertices = async () => {
+    const near = (await vertices({ glb, gltf })).filter((v) => v.x > 0.6 && Math.hypot(v.y, v.z) < 0.9);
+    return near.map((v) => [v.x, (Math.atan2(v.y, -v.z) * 180 / Math.PI + 360) % 360, Math.hypot(v.y, v.z)]);
   };
 
   it('has the station\'s petals where the sim has them, and its docking face on the sim\'s port', async (t) => {

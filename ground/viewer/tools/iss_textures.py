@@ -27,7 +27,14 @@ IMAGES = {
     "JEM_EF_Diffuse": "jem_ef", "JEM_PM_Diffuse": "jem_pm", "JEM_PS_Diffuse": "jem_ps", "Node1_Diffuse": "node1",
     "Node2_Node3_Diffuse": "node2_3", "PMA_Diffuse2": "pma", "PMM_Diffuse": "pmm", "Truss_Diffuse": "truss",
     "USLab_diffuse": "uslab", "Zarya_Diffuse": "zarya",
+    # worn only by the outer parts (assets/iss_outer.glb)
+    "Zvezda_Diffuse": "zvezda", "MLM_Diffuse": "mlm", "MRM1_Diffuse": "mrm1", "MRM2_Diffuse": "mrm2",
+    "Russian Docking Module_Diffuse": "docking_module", "IROSA_Diffuse": "irosa", "ELC_Base": "elc_base",
+    "ELC_Payloads_01_Diffuse": "elc_payloads_1", "ELC_Payloads_02_Diffuse": "elc_payloads_2",
+    "ELC_Payloads_03_Diffuse": "elc_payloads_3", "ELC_Payloads_04_Diffuse": "elc_payloads_4",
 }
+HALF = {"mrm1", "mrm2", "docking_module", "elc_payloads_1", "elc_payloads_2", "elc_payloads_3", "elc_payloads_4"}
+CUTOUT = {"elc_base"}       # its transparent areas are holes in lattice plates
 
 
 def png_images(glb):
@@ -58,8 +65,10 @@ def main():
         png = Path(tmp) / "image.png"
         for name, short in IMAGES.items():
             png.write_bytes(images[name])
-            # unused areas are transparent: grey there, so no dark edges bleed in
-            subprocess.run(["cwebp", "-quiet", "-q", "85", "-resize", "1024", "1024", "-blend_alpha", "0x999999",
+            width = "512" if short in HALF else "1024"
+            # elsewhere the transparent areas are unused: grey, so no dark edges bleed in
+            alpha = [] if short in CUTOUT else ["-blend_alpha", "0x999999"]
+            subprocess.run(["cwebp", "-quiet", "-q", "85", "-resize", width, width, *alpha,
                             str(png), "-o", str(OUT / (short + ".webp"))], check=True)
     print("%d textures, %d kB" % (len(IMAGES), sum(p.stat().st_size for p in OUT.glob("*.webp")) // 1000))
 

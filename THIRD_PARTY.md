@@ -11,7 +11,8 @@ This repository's own code is licensed under the Apache License 2.0 (see [LICENS
 | NASA table tools: elf2cfetbl, tblCRCTool | `fsw/tools/` (git submodules) | Apache-2.0 | Unmodified, used at build time |
 | cFS mission template (`sample_defs`) | `fsw/rpod_defs` | Apache-2.0 | Derived from nasa/cFS commit 7354bf0 and modified for this mission |
 | three.js r172 | `ground/viewer/vendor/three` | MIT | Vendored build files; the licence is alongside them |
-| ISS 3D model | `ground/viewer/assets/iss.glb` | NASA media usage guidelines | From NASA's 3D Resources collection (https://github.com/nasa/NASA-3D-Resources), converted to GLB. NASA does not endorse this project. |
+| ISS 3D model | `ground/viewer/assets/iss.glb` | NASA media usage guidelines | From NASA's 3D Resources collection (https://github.com/nasa/NASA-3D-Resources), converted to GLB and thinned. NASA does not endorse this project. |
+| ISS truss, solar arrays, Russian segment and payloads | `ground/viewer/assets/iss_outer.glb` | NASA media usage guidelines | From the same collection, "International Space Station (ISS) (D) (IGOAL)", cut down by `ground/viewer/tools/build_station.mjs`. NASA does not endorse this project. |
 | ISS colour textures | `ground/viewer/assets/iss/*.webp` | NASA media usage guidelines | From NASA's 3D Resources collection, "International Space Station (ISS) (D) (IGOAL)", extracted and reduced by `ground/viewer/tools/iss_textures.py`. They show the markings on the real modules, agency logos and flags included. NASA does not endorse this project. |
 | Earth map | `ground/viewer/assets/earth.jpg` | NASA media usage guidelines | Blue Marble Next Generation, July 2004 (NASA Earth Observatory, Reto Stöckli), reduced to 8192 × 4096 by `ground/viewer/tools/earth_image.sh`. NASA does not endorse this project. |
 

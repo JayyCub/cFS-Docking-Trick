@@ -42,6 +42,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 
 ### Ground
 
+- **The whole station in the 3D view.** The truss, solar arrays, radiators, Russian segment, robot arm and payloads join the modules, from NASA's full model. They are scenery: the sim has no hulls for them. The modules' small parts are thinned (755,000 to 267,000 triangles) except around the docking port, and hidden surfaces are no longer shaded. `?station=modules` shows the modules alone. The wide camera moved forward, clear of the arrays.
 - **The ISS in its own colours.** The station's modules wear NASA's colour textures (panels, hatches, docking targets, markings) in place of one flat near-grey each.
 - **The real Earth in the 3D view.** Land and sea come from NASA's Blue Marble, and the station flies over the place its orbit puts it, Earth's rotation included. Clouds, sun glint, terminator, city lights and fine detail are still generated. `?earth=generated` brings back the invented continents.
 - **Manual docking score.** Flying by hand in the 3D view shows closing rate, offset, tilt and roll against the contact limits, and first contact opens a scorecard: each of the docking standard's limits with its measured value and points, a 0–100 score and grade (a fail outside any limit), propellant and flying time since takeover, and the best scores kept in the browser. Ground only: flight software is told nothing.
