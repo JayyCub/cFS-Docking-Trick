@@ -131,10 +131,7 @@ describe('Plumes', () => {
     const flow = new THREE.Vector3(0, -1, 0).applyQuaternion(cone.quaternion);
     assert.ok(flow.distanceTo(new THREE.Vector3(0, 0, 1)) < 1e-9);
     plumes.setLevel(0, 0);
-    plumes.tick(0.1);                                  // fading
-    assert.ok(plumes.objects[0].visible && cone.scale.y < plumeLength(0.5));
-    plumes.tick(1);
-    assert.equal(plumes.objects[0].visible, false);
+    assert.equal(plumes.objects[0].visible, false);    // at once
   });
 });
 
