@@ -30,6 +30,7 @@ const THREE = await import('three');
 const { groundAngle, nominalGround, noiseTile } = await import(`${viewer}earth.js`);
 const { buildPlumes, flicker, level01, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
 const { buildThrusterMarks, markFor, markPosition } = await import(`${viewer}thruster_marks.js`);
+const { arrayAngles, buildArrays } = await import(`${viewer}solar_arrays.js`);
 const { ISS_FINISH, ISS_MAPS, OUTER_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
 
 describe('thruster marks', () => {
@@ -129,6 +130,40 @@ describe('Plumes', () => {
   });
 });
 
+describe('Solar arrays', () => {
+  it('points every wing\'s cells at the Sun, wherever it is', () => {
+    const model = new THREE.Group(), cells = [];
+    for (const [side, inboard, wings] of [['port', 1, ['2A', '4A', '2B', '4B']], ['starboard', -1, ['1A', '3A', '1B', '3B']]]) {
+      const alpha = new THREE.Group();
+      alpha.name = `alpha_${side}`;
+      model.add(alpha);
+      for (const wing of wings) {
+        const beta = new THREE.Group(), cell = new THREE.Object3D();
+        beta.name = `beta_${wing}`;
+        cell.position.set(0, 0, inboard);
+        alpha.add(beta.add(cell));
+        cells.push([beta, cell]);
+      }
+    }
+    const arrays = buildArrays(model);
+    for (let k = 0; k < 200; k++) {
+      const sun = new THREE.Vector3().setFromSphericalCoords(1, Math.acos(1 - (2 * k + 1) / 200), k * 2.4);
+      arrays.point(sun.toArray());
+      model.updateMatrixWorld(true);
+      for (const [beta, cell] of cells) {
+        const facing = cell.getWorldPosition(new THREE.Vector3()).sub(beta.getWorldPosition(new THREE.Vector3()));
+        assert.ok(facing.distanceTo(sun) < 1e-6, `${beta.name} at ${sun.toArray()}`);
+      }
+    }
+  });
+
+  it('rolls only the alpha joint as the station goes round', () => {
+    const at = (a) => arrayAngles([0.8 * Math.sin(a), 0.8 * Math.cos(a), 0.6]).port;
+    assert.ok(Math.abs(at(1).beta - at(2).beta) < 1e-9);
+    assert.ok(Math.abs(Math.abs(at(1).alpha - at(2).alpha) - 1) < 1e-9);
+  });
+});
+
 describe('ISS finishes', () => {
   const read = (file) => {
     const glb = readFileSync(new URL(`${viewer}assets/${file}`));
@@ -152,6 +187,17 @@ describe('ISS finishes', () => {
     }
   });
 
+  it('has the array joints on the truss, the wings clear of the approach at any angle', async () => {
+    const names = outer.gltf.nodes.map((n) => n.name).filter((n) => /^(alpha|beta)_/.test(n)).sort();
+    assert.deepEqual(names, ['alpha_port', 'alpha_starboard', ...['1A', '1B', '2A', '2B', '3A', '3B', '4A', '4B'].map((w) => `beta_${w}`)]);
+    for (const alpha of outer.gltf.nodes.filter((n) => /^alpha_/.test(n.name))) {
+      const wings = alpha.children.map((c) => outer.gltf.nodes[c]).filter((n) => /^beta_/.test(n.name));
+      assert.equal(wings.length, 4);
+      // a wing is 12 m wide, and turning about the truss does not bring it inboard
+      for (const w of wings) assert.ok(Math.abs(alpha.translation[2] + w.translation[2]) - 8 > 20, w.name);
+    }
+  });
+
   it('keeps the frame affordable, and the approach clear of scenery', async () => {
     const triangles = (g) => g.meshes.flatMap((m) => m.primitives).reduce((n, p) => n + g.accessors[p.indices].count / 3, 0);
     assert.ok(triangles(gltf) < 300000 && triangles(outer.gltf) < 280000, `${triangles(gltf)} + ${triangles(outer.gltf)}`);
@@ -160,15 +206,17 @@ describe('ISS finishes', () => {
     assert.equal(ahead.length, 0);
   });
 
-  // Every vertex of a model, in its scene's frame.
+  // Every vertex of a model, in its scene's frame, with the joints as built.
   const vertices = async ({ glb, gltf }) => {
     const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
     await MeshoptDecoder.ready;
     const bin = glb.subarray(20 + glb.readUInt32LE(12) + 8), views = new Map(), out = [];
+    const parent = new Map(gltf.nodes.flatMap((n) => (n.children ?? []).map((c) => [gltf.nodes[c], n])));
     for (const node of gltf.nodes.filter((n) => n.mesh !== undefined)) {
       const m = new THREE.Matrix4().compose(new THREE.Vector3(...(node.translation ?? [0, 0, 0])),
         new THREE.Quaternion(...(node.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(node.scale ?? [1, 1, 1])));
       if (node.matrix) m.fromArray(node.matrix);
+      for (let n = parent.get(node); n; n = parent.get(n)) m.premultiply(new THREE.Matrix4().makeTranslation(...(n.translation ?? [0, 0, 0])));
       for (const prim of gltf.meshes[node.mesh].primitives) {
         const acc = gltf.accessors[prim.attributes.POSITION], view = gltf.bufferViews[acc.bufferView];
         const x = view.extensions.EXT_meshopt_compression;

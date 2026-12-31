@@ -48,6 +48,10 @@ const LEFT_OUT = new Set(['Lettering_1']);          // a few decals
 const CELL = { core: 7, outer: 30 };                // m: split so that what is out of view, or casts no shadow on Dragon, is skipped
 const CREASE = Math.cos(35 * Math.PI / 180);
 
+// The full model's rotary joints -> their names here; solar_arrays.js turns them
+const jointName = (name) => name.replace(/^PORT_ALPHA_ROT$/, 'alpha_port').replace(/^STBD_ALPHA_ROT$/, 'alpha_starboard')
+  .replace(/^(?:PORT|STBD)_BETA_ROT_(\w+)$/, 'beta_$1');
+
 const args = parseArgs({ allowPositionals: true, options: { stats: { type: 'boolean' } } });
 const [corePath, fullPath] = args.positionals;
 if (!fullPath) {
@@ -66,6 +70,11 @@ function parts(doc, place) {
   const out = [];
   for (const node of doc.getRoot().listNodes()) {
     const W = node.getWorldMatrix();
+    const joints = [];                              // outermost first: [{ name, at }]
+    for (let n = node; n; n = n.getParentNode()) {
+      const name = jointName(n.getName());
+      if (place && name !== n.getName()) joints.unshift({ name, at: place(n.getWorldTranslation()) });
+    }
     for (const prim of node.getMesh()?.listPrimitives() ?? []) {
       const pos = prim.getAttribute('POSITION'), tex = prim.getAttribute('TEXCOORD_0'), n = pos.getCount(), e = [];
       const P = new Float32Array(3 * n), UV = tex && new Float32Array(2 * n), I = Uint32Array.from(prim.getIndices().getArray());
@@ -76,7 +85,7 @@ function parts(doc, place) {
         if (UV) UV.set(tex.getElement(i, e).slice(0, 2), 2 * i);
       }
       if (place) for (let i = 0; i < I.length; i += 3) [I[i], I[i + 1]] = [I[i + 1], I[i]];     // mirrored: turn the faces back out
-      out.push({ name: node.getName(), material: prim.getMaterial()?.getName() ?? 'MLI.Generic', P, UV, I });
+      out.push({ name: node.getName(), material: prim.getMaterial()?.getName() ?? 'MLI.Generic', joints, P, UV, I });
     }
   }
   return out;
@@ -181,8 +190,13 @@ function finish({ P, UV, I }) {
 // Join parts of one material, split them by place, and write a GLB.
 async function write(path, list, cell, original) {
   const doc = new Document().setLogger(new Logger(Logger.Verbosity.ERROR)), buffer = doc.createBuffer(), scene = doc.createScene('station'), groups = new Map();
-  const put = (key, part, tris) => (groups.get(key) ?? groups.set(key, { material: part.material, items: [] }).get(key)).items.push({ part, tris });
+  const put = (key, part, tris) => (groups.get(key) ?? groups.set(key, { material: part.material, joints: part.joints, items: [] }).get(key)).items.push({ part, tris });
   for (const part of list) {
+    const moving = part.joints.map((j) => j.name).join('/');
+    if (moving) {
+      put(`${part.material}|${moving}`, part, part.I);
+      continue;
+    }
     const cells = new Map();
     for (let i = 0; i < part.I.length; i += 3) {
       const key = [0, 1, 2].map((k) => Math.floor((part.P[3 * part.I[i] + k] + part.P[3 * part.I[i + 1] + k] + part.P[3 * part.I[i + 2] + k]) / 3 / cell)).join();
@@ -190,12 +204,25 @@ async function write(path, list, cell, original) {
     }
     for (const [key, tris] of cells) put(THIN.has(part.material) ? `${part.material}|${key}` : part.material, part, tris);
   }
-  const materials = new Map(), total = {};
-  for (const { material, items } of groups.values()) {
-    const p = [], n = [], uv = [], index = [], textured = items.every((x) => x.part.UV);
+  const materials = new Map(), total = {}, nodes = new Map();
+  // A joint's node sits at its pivot, so turning the node turns the joint.
+  const under = (joints) => {
+    let parent = scene, from = [0, 0, 0];
+    for (const { name, at } of joints) {
+      if (!nodes.has(name)) {
+        nodes.set(name, doc.createNode(name).setTranslation(at.map((v, k) => v - from[k])));
+        parent.addChild(nodes.get(name));
+      }
+      parent = nodes.get(name);
+      from = at;
+    }
+    return { parent, from };
+  };
+  for (const { material, joints, items } of groups.values()) {
+    const { parent, from } = under(joints), p = [], n = [], uv = [], index = [], textured = items.every((x) => x.part.UV);
     for (const { part, tris } of items) {
       const f = finish({ P: part.P, UV: textured && part.UV, I: tris }), base = p.length / 3;
-      for (const x of f.p) p.push(x);
+      for (let i = 0; i < f.p.length; i++) p.push(f.p[i] - from[i % 3]);
       for (const x of f.n) n.push(x);
       for (const x of f.uv) uv.push(x);
       for (const x of f.i) index.push(base + x);
@@ -212,7 +239,7 @@ async function write(path, list, cell, original) {
       .setIndices(doc.createAccessor().setType('SCALAR').setArray(Uint32Array.from(index)).setBuffer(buffer))
       .setAttribute('POSITION', attribute('VEC3', p)).setAttribute('NORMAL', attribute('VEC3', n));
     if (textured) prim.setAttribute('TEXCOORD_0', attribute('VEC2', uv));
-    scene.addChild(doc.createNode(material).setMesh(doc.createMesh(material).addPrimitive(prim)));
+    parent.addChild(doc.createNode(material).setMesh(doc.createMesh(material).addPrimitive(prim)));
     total[material] = (total[material] ?? 0) + index.length / 3;
   }
   await finishDoc(doc, path);

@@ -19,6 +19,7 @@ import { paintIss, paintOuter } from './iss_materials.js';
 import { buildPlumes } from './plumes.js';
 import { buildThrusterMarks } from './thruster_marks.js';
 import { CAMERAS, routeKey } from './keys.js';
+import { buildArrays } from './solar_arrays.js';
 import { startScore } from './score_panel.js';
 
 const params = new URLSearchParams(location.search);
@@ -144,6 +145,7 @@ let G = null;               // vehicle geometry from the sim (/viewer/geometry.j
 let plumes = null;          // one per Draco thruster (plumes.js)
 let marks = null;           // weak and dead thrusters (thruster_marks.js)
 let corridor = null;
+let arrays = null;          // the station's solar arrays (solar_arrays.js)
 let craft = null;           // the Dragon model (crew_dragon.js)
 
 function m4FromRT(R, t, s = 1) {
@@ -246,7 +248,11 @@ fetch('geometry.json').then(r => r.json()).then(g => {
   craft.nozzles.forEach(([pos], i) => { plumes.setPosition(i, pos); marks.setPosition(i, pos); });
   ring.add(craft.ring);       // moves with the simulated ring
   loadModel(ALIGN.iss, iss, paintIss);
-  if (params.get('station') !== 'modules') loadModel({ ...ALIGN.iss, url: 'assets/iss_outer.glb' }, iss, paintOuter);
+  if (params.get('station') !== 'modules') loadModel({ ...ALIGN.iss, url: 'assets/iss_outer.glb' }, iss, (model) => {
+    paintOuter(model);
+    arrays = buildArrays(model);
+    pointArrays();
+  });
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
 
 // ---------------------------------------------------------------------------
@@ -321,11 +327,22 @@ function updateRing(d) {
   }
 }
 
+// Towards the sim's Sun, or a made-up one for a recording without it. LVLH ->
+// ISS structural -> the model's axes (model_align.js).
+const sunIss = new THREE.Vector3();
+function pointArrays() {
+  if (truth?.sun && !truth.sun.includes(null)) sunIss.fromArray(truth.sun).normalize();
+  else sunIss.set(-0.3, -0.45, -0.84);
+  sunIss.applyQuaternion(tmpQ.copy(iss.quaternion).invert());
+  arrays?.point([sunIss.x, -sunIss.z, sunIss.y]);
+}
+
 function updateScene() {
   if (!truth) return;
   applyPose(dragon, truth.dragon_p, truth.dragon_q);
   applyPose(iss, truth.iss_p, truth.iss_q);
   updateRing(truth);
+  pointArrays();
   (truth.rcs || []).forEach((lvl, i) => plumes?.setLevel(i, lvl));
   // older recordings have neither: every thruster counts as healthy
   G?.DRACO.forEach((_, i) => marks.set(i, truth.rcs_health?.[i], truth.rcs_enabled?.[i]));
