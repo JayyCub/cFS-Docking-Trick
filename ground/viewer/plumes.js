@@ -8,8 +8,8 @@
 
 import * as THREE from 'three';
 
-const LENGTH = 3.5;                   // m at full thrust
-const EXIT_R = 0.07, END_R = 0.8;     // m
+const LENGTH = 3.0;                   // m at full thrust
+const EXIT_R = 0.06, END_R = 0.68;    // m
 
 export const level01 = (lvl) => Math.max(0, Math.min(1, lvl || 0));
 
@@ -99,7 +99,7 @@ export function buildPlumes(thrusters) {
       p.strength = k;
       p.group.visible = k > 0;
       p.cone.scale.set(width, plumeLength(k), width);
-      p.glow.scale.setScalar(0.25 + 0.25 * k);
+      p.glow.scale.setScalar(0.21 + 0.21 * k);
     },
     tick(s) {
       for (let i = 0; i < plumes.length; i++) {
