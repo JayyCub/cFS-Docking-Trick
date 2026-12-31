@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Checks the pure parts of the viewer's scenery: the Earth's noise tile and
-// ground track (earth.js), the plumes' response to thruster level (plumes.js)
+// ground track (earth.js), the plumes' response to the thrusters (plumes.js)
 // and the ISS finishes against the model's material names (iss_materials.js).
 // Needs Node 20+; nothing to install.
 //
@@ -28,7 +28,7 @@ register(`data:text/javascript,${encodeURIComponent(hook)}`);
 
 const THREE = await import('three');
 const { groundAngle, nominalGround, noiseTile } = await import(`${viewer}earth.js`);
-const { buildPlumes, flicker, level01, plumeGlow, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
+const { buildPlumes, flicker, plumeLength, plumeStrength, plumeWidth } = await import(`${viewer}plumes.js`);
 const { buildThrusterMarks, markFor, markPosition } = await import(`${viewer}thruster_marks.js`);
 const { arrayAngles, buildArrays } = await import(`${viewer}solar_arrays.js`);
 const { ISS_FINISH, ISS_MAPS, OUTER_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
@@ -105,14 +105,11 @@ describe('Earth without a ground_q', () => {
 });
 
 describe('Plumes', () => {
-  it('follows the thruster level as given, clamped to 0..1', () => {
-    assert.deepEqual([undefined, null, -1, 0, 0.4, 1, 7, NaN].map(level01), [0, 0, 0, 0, 0.4, 1, 1, 0]);
-    assert.ok(plumeLength(0.5) > plumeLength(0.1) && plumeWidth(1) === 1);
-  });
-
-  it('lifts short pulses, and keeps off dark and full on full', () => {
-    assert.deepEqual([0, 1].map(plumeGlow), [0, 1]);
-    assert.ok(plumeGlow(0.1) > 0.2 && plumeGlow(0.1) < plumeGlow(0.5));
+  it('is full size whenever the valve opens, and smaller only for a weakened thruster', () => {
+    assert.deepEqual([undefined, null, -1, 0, NaN].map((l) => plumeStrength(l)), [0, 0, 0, 0, 0]);
+    assert.deepEqual([0.02, 0.1, 0.5, 1].map((l) => plumeStrength(l)), [1, 1, 1, 1]);
+    assert.deepEqual([[0.1, 0.3], [1, 0.3], [1, 0], [0, 1]].map(([l, h]) => plumeStrength(l, h)), [0.3, 0.3, 0, 0]);
+    assert.ok(plumeLength(1) > plumeLength(0.3) && plumeWidth(1) === 1);
   });
 
   it('flickers only slightly', () => {

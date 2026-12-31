@@ -343,7 +343,7 @@ function updateScene() {
   applyPose(iss, truth.iss_p, truth.iss_q);
   updateRing(truth);
   pointArrays();
-  (truth.rcs || []).forEach((lvl, i) => plumes?.setLevel(i, lvl));
+  (truth.rcs || []).forEach((lvl, i) => plumes?.setLevel(i, lvl, truth.rcs_health?.[i]));
   // older recordings have neither: every thruster counts as healthy
   G?.DRACO.forEach((_, i) => marks.set(i, truth.rcs_health?.[i], truth.rcs_enabled?.[i]));
   if (Number.isFinite(truth.n) && Number.isFinite(truth.t)) stars.rotation.set(0, truth.n * truth.t, 0);
