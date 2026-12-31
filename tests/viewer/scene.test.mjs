@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,7 @@ const THREE = await import('three');
 const { groundAngle, nominalGround, noiseTile } = await import(`${viewer}earth.js`);
 const { buildPlumes, flicker, level01, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
 const { buildThrusterMarks, markFor, markPosition } = await import(`${viewer}thruster_marks.js`);
-const { ISS_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
+const { ISS_FINISH, ISS_MAPS, tintPanels } = await import(`${viewer}iss_materials.js`);
 
 describe('thruster marks', () => {
   it('tells weak from dead by more than colour, and leaves healthy ones alone', () => {
@@ -135,6 +135,15 @@ describe('ISS finishes', () => {
 
   it('names exactly the materials of the model', () => {
     assert.deepEqual(Object.keys(ISS_FINISH).sort(), gltf.materials.map((m) => m.name).sort());
+  });
+
+  it('has a texture file for each textured material, which has coordinates for it', () => {
+    const files = readdirSync(new URL(`${viewer}assets/iss/`)).filter((f) => f.endsWith('.webp'));
+    assert.deepEqual(files.sort(), Object.values(ISS_MAPS).map((f) => `${f}.webp`).sort());
+    for (const name of Object.keys(ISS_MAPS)) {
+      const prims = gltf.meshes.flatMap((m) => m.primitives).filter((p) => gltf.materials[p.material].name === name);
+      assert.ok(prims.length && prims.every((p) => p.attributes.TEXCOORD_0 !== undefined), name);
+    }
   });
 
   // Vertices of the model near the forward port, as [ahead (model +X), port angle, radius]

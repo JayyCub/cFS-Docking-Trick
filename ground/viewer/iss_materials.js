@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Colours for the ISS model. The GLB gives all its materials the same grey
 // (only the normal maps differ), but it has one material per module or kind of
-// part, so each gets a finish here by name. The modules' shielding also gets a
-// faint panel-to-panel tint, worked out from position in the shader. The
-// geometry is untouched. The model has no solar arrays, radiators or main
-// truss to colour.
+// part, so each gets a finish here by name, and NASA's own colour texture where
+// there is one (assets/iss, made by tools/iss_textures.py). Without a texture,
+// or until it has loaded, the finish's flat colour shows, with a faint
+// panel-to-panel tint worked out from position in the shader. The geometry is
+// untouched. The model has no solar arrays, radiators or main truss to colour.
+
+import * as THREE from 'three';
 
 // name: [sRGB colour, roughness, metalness, panel tint amount]
 export const ISS_FINISH = {
@@ -31,6 +34,17 @@ export const ISS_FINISH = {
   'STP-H11': [0x5d626b, 0.50, 0.50, 0.25],
 };
 
+// name: texture in assets/iss. The rest have none that fits: NASA's model has no
+// ArgUS or STP-H11, its blankets are plain, and the GLB's ELC_Base has no
+// texture coordinates.
+export const ISS_MAPS = {
+  'USLab': 'uslab', 'Node 1': 'node1', 'Node 2_3': 'node2_3', 'Airlock': 'airlock', 'Columbus': 'columbus',
+  'JEM_PM': 'jem_pm', 'JEM_PS': 'jem_ps', 'PMM': 'pmm', 'PMA.002': 'pma', 'Node.Cupola': 'cupola',
+  'BEAM.001': 'beam', 'BishopMaterial': 'bishop', 'Truss': 'truss', 'ColKa': 'colka', 'JEM_EF_Diffuse': 'jem_ef',
+  'Zarya': 'zarya', 'Columbus.Payloads_01': 'columbus_payloads',
+};
+const MAP_GAIN = 1.35;     // the textures are painted darker than sunlit shielding
+
 const CELL = 0.85;    // m, shielding panel size
 
 // Multiply the base colour by a per-panel tint. Position is taken in the
@@ -51,8 +65,9 @@ export function tintPanels(shader, scale, amount) {
       }`);
 }
 
-export function paintIss(model) {
+export function paintIss(model, base = 'assets/iss/') {
   model.updateMatrixWorld(true);
+  const loader = new THREE.TextureLoader();
   model.traverse((o) => {
     if (!o.isMesh) return;
     const m = o.material, finish = ISS_FINISH[m.name];
@@ -68,5 +83,16 @@ export function paintIss(model) {
       m.customProgramCacheKey = () => 'iss-panels';
     }
     m.needsUpdate = true;
+    if (ISS_MAPS[m.name]) {
+      loader.load(`${base}${ISS_MAPS[m.name]}.webp`, (map) => {
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.flipY = false;                          // glTF texture coordinates
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.anisotropy = 8;
+        m.map = map;
+        m.color.setScalar(MAP_GAIN);
+        m.needsUpdate = true;
+      }, undefined, () => console.warn('no ISS texture, keeping the flat colour:', m.name));
+    }
   });
 }
