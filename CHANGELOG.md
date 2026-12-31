@@ -42,6 +42,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 
 ### Ground
 
+- **Dragon's flags match the real capsule.** There are two, over opposite SuperDraco pods, now with their stripes round the hull and their tops toward the nose; they lay on their sides before.
 - **Thruster plumes are easier to see.** They are brighter, about twice as large, and one size whenever a valve opens: they used to shrink with the length of the pulse, as if the thrusters throttled. Only a weakened thruster's is smaller.
 - **Replays of older flights show their thruster plumes again.** `tools/make_replay.py` skipped `THRUSTER_CMD` packets recorded before SimLink v9, because the packet has grown since; it now reads the part that every version shares.
 - **Solar arrays that follow the Sun.** The station's eight wings turn on their real joints to face the sim's Sun, once round the truss each orbit.

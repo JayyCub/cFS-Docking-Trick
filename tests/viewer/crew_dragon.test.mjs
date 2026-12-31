@@ -286,4 +286,22 @@ describe('Crew Dragon model', () => {
     t.diagnostic(`${ahead.length} vertices forward of the port plane, nearest at radius ${clear.toFixed(3)} m`);
     assert.ok(clear >= 0.9, `open nose reaches radius ${clear.toFixed(3)} m`);
   });
+
+  // The hull's colour at an azimuth (deg) and z, moved right and up (toward the nose) as seen from outside
+  const { data, width, height } = meshes(buildCrewDragon(g).body).map(m => m.material.map?.image).find(m => m?.width === 4096 && m.height === 1024);
+  const hull = (az, z, right = 0, up = 0) => {
+    const col = Math.round((az * Math.PI / 180 + right / skinRadius(az * Math.PI / 180, z)) / (2 * Math.PI) * width);
+    const row = Math.round((z + up * 0.9 - DIM.shoulderZ) / (DIM.rimZ - DIM.shoulderZ) * (height - 1));
+    const i = 4 * (row * width + ((col % width) + width) % width);
+    return [data[i], data[i + 1], data[i + 2]];
+  };
+  const isRed = ([r, , b]) => r > 1.8 * b, isBlue = ([r, , b]) => b > 1.4 * r;
+
+  it('wears a flag on two opposite pods, stripes round the hull and top to the nose', () => {
+    for (const az of [27, 207]) {
+      assert.ok(isBlue(hull(az, -1.75, -0.205, 0.108)), `no canton at the top left at ${az} deg`);
+      for (const x of [-0.2, 0, 0.2]) assert.ok(isRed(hull(az, -1.75, x, -0.112)), `no bottom stripe at ${az} deg`);
+      assert.ok(isRed(hull(az, -1.75, 0.2, 0.112)), `no top stripe at ${az} deg`);
+    }
+  });
 });
