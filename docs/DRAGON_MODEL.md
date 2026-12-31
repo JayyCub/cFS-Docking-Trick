@@ -1,6 +1,6 @@
 # Dragon model: reference images
 
-The capsule, trunk and docking mechanism drawn by the 3D viewer. The model is built in code, from formulas and the dimensions in [crew_dragon.js](../ground/viewer/crew_dragon.js); no mesh or texture file is imported. The Draco nozzles, docking port and soft-capture ring come from the simulation's geometry.
+The capsule, trunk and docking mechanism drawn by the 3D viewer. The model is built in code, from formulas and the dimensions in [crew_dragon.js](../ground/viewer/crew_dragon.js); no mesh or texture file is imported, except the artwork of the NASA insignia. The flags and insignia are placed from NASA photographs; the SpaceX and Dragon logos of the real capsule are left out. The Draco nozzles, docking port and soft-capture ring come from the simulation's geometry.
 
 Directions are in the Dragon structural frame: +Z out of the docking port, +Y crew up, +X crew left.
 

@@ -20,6 +20,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as INSIGNIA from './nasa_insignia.js';
 import { Paint, clamp01, dataTexture, hash, noise, sdEllipse, sdRoundRect, smoothMin } from './surface_paint.js';
 
 const RAD = Math.PI / 180;
@@ -40,7 +41,8 @@ export const DIM = {
 };
 const POD_AZ = [27, 153, 207, 333];      // SuperDraco pods
 // Markings on the pods, placed from NASA photographs of Demo-1 and Demo-2 from ahead
-const FLAG_AZ = [POD_AZ[0], POD_AZ[2]], MARKING_Z = -1.75, FLAG = { w: 0.46, h: 0.242 };   // m
+const FLAG_AZ = [POD_AZ[0], POD_AZ[2]], INSIGNIA_AZ = [POD_AZ[1], POD_AZ[3]], INSIGNIA_H = 0.30;
+const MARKING_Z = -1.75, FLAG = { w: 0.46, h: 0.242 };   // m
 const DRACO_AZ = [59, 121, 239, 301];    // side Draco clusters
 // One cluster's three openings, forward to aft: half length and half width on the skin
 const SIDE_DRACO = [
@@ -249,6 +251,21 @@ function flagPixel(u, v) {              // u, v in 0..1, v up
   return row % 2 === 0 ? [158, 44, 50] : [226, 226, 226];
 }
 
+// The NASA insignia, averaged from its 0..1 square: u, v as flagPixel's
+const insigniaPixel = (() => {
+  const { WIDTH: w, HEIGHT: h, RUNS } = INSIGNIA, ink = { b: [11, 61, 145], w: [226, 226, 226], r: [200, 56, 40] };
+  const art = [...RUNS.matchAll(/([bwr.])(\d+)/g)].flatMap(([, k, n]) => Array(Number(n)).fill(ink[k]));
+  return (u, v) => {
+    const sum = [0, 0, 0], x = Math.floor(u * w) - 1, y = Math.floor((1 - v) * h) - 1;
+    let n = 0;
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      const c = x + i >= 0 && x + i < w && y + j >= 0 && y + j < h && art[(y + j) * w + x + i];
+      if (c) { n++; for (let k = 0; k < 3; k++) sum[k] += c[k]; }
+    }
+    return n ? [...sum.map((s) => s / n), n / 9] : null;
+  };
+})();
+
 function paintSkin(ports) {
   const W = 4096, H = 1024, D = DIM, len = D.rimZ - D.shoulderZ;
   const zAt = (row) => D.shoulderZ + row / (H - 1) * len;
@@ -395,6 +412,7 @@ function paintSkin(ports) {
     });
   };
   for (const az of FLAG_AZ) marking(az * RAD, MARKING_Z, FLAG.w, FLAG.h, flagPixel);
+  for (const az of INSIGNIA_AZ) marking(az * RAD, MARKING_Z, INSIGNIA_H * INSIGNIA.WIDTH / INSIGNIA.HEIGHT, INSIGNIA_H, insigniaPixel);
   const wrap = { wrapS: THREE.RepeatWrapping };
   return { map: t.colorMap(wrap), normalMap: t.normalMap(wrap) };
 }

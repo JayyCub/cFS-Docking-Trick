@@ -297,6 +297,12 @@ describe('Crew Dragon model', () => {
   };
   const isRed = ([r, , b]) => r > 1.8 * b, isBlue = ([r, , b]) => b > 1.4 * r;
 
+  it('wears the NASA insignia on the other two pods', () => {
+    for (const az of [153, 333]) for (const [x, y] of [[-0.03, 0.12], [-0.06, -0.12]]) {
+      assert.ok(isBlue(hull(az, -1.75, x, y)), `no blue disc at ${az} deg`);
+    }
+  });
+
   it('wears a flag on two opposite pods, stripes round the hull and top to the nose', () => {
     for (const az of [27, 207]) {
       assert.ok(isBlue(hull(az, -1.75, -0.205, 0.108)), `no canton at the top left at ${az} deg`);
