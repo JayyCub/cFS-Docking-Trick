@@ -192,6 +192,20 @@ class Files(unittest.TestCase):
         self.assertEqual(doc["fields"]["rcs"][0], [1.0] * db.N_THRUSTERS)
         self.assertNotIn("rcs", make_replay.make_replay(self.trk, fdr=[])["fields"])
 
+    def test_thruster_commands_read_from_every_packet_version(self):
+        on = [0.01 * i for i in range(db.N_THRUSTERS)]
+        start = struct.pack("<IIIi%df" % db.N_THRUSTERS, 9, 0, len(on), 2, *on)
+        for name, rest in (("SimLink v6", 24), ("v7, mech_cmd", 28), ("v9, isol_mask", 32)):
+            with self.subTest(name):
+                size = db.TLM_HDR_LEN + len(start) + rest
+                head = struct.pack(">HHH", db.SIM_IO_THRUSTER_CMD_MID, 0xC000, size - 7).ljust(db.TLM_HDR_LEN, b"\0")
+                path = self.dir / "fdr_gnc.dat"
+                path.write_bytes(b"cFE1".ljust(64, b"\0") + head + start + bytes(rest))
+                cmds = make_replay.commanded_levels([path])
+                self.assertEqual(list(cmds), [9])
+                for got, want in zip(cmds[9], on):
+                    self.assertAlmostEqual(got, want, places=6)
+
     def test_site_is_self_contained(self):
         site = self.dir / "site"
         self.assertEqual(run_tool([str(self.trk), "--site", str(site)]), 0)

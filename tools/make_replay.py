@@ -41,6 +41,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import sys
 from pathlib import Path
 
@@ -67,6 +68,9 @@ FIELDS = {
 RUN_FACTS = ("docked", "seed", "contact_t", "contact_speed_mps", "contact_lateral_m", "contact_angle_deg",
              "soft_capture_t", "hard_mate_t", "mate_lateral_m", "mate_angle_deg", "prop_used_kg",
              "peak_ring_load_N", "aborted")
+# The start of a THRUSTER_CMD packet: seq, spare, num_thrusters, gnc_phase, on-times.
+# Later versions only added fields after these, so older recordings still read.
+ON_TIMES = struct.Struct("<IIIi%df" % db.N_THRUSTERS)
 MODE_COMPLIANT, MODE_SOFT, MODE_RETRACTING, MODE_MATED = 1, 2, 3, 4      # past MATED: undocking
 REQUIRED = ["sys.exec.out.time", "docking.mech.mode", "dragon.dyn_body.mass.composite_properties.position[2]"] + [
     "hw.truth.%s[%d]" % (name, i) for name, n in (("chaser_cm_L", 3), ("cp_pos_tp", 3), ("q_L_B", 4), ("q_L_T", 4))
@@ -140,9 +144,9 @@ def commanded_levels(fdr_files):
         if start is None:
             raise ValueError("%s: not a flight recorder file" % path)
         for mid, pkt in fdr_decode.packets(buf, start):
-            if mid == db.SIM_IO_THRUSTER_CMD_MID and len(pkt) - db.TLM_HDR_LEN >= db.THRUSTER_CMD.struct.size:
-                row = db.THRUSTER_CMD.struct.unpack_from(pkt, db.TLM_HDR_LEN)
-                cmds[row[0]] = row[4:4 + db.N_THRUSTERS]
+            if mid == db.SIM_IO_THRUSTER_CMD_MID and len(pkt) - db.TLM_HDR_LEN >= ON_TIMES.size:
+                row = ON_TIMES.unpack_from(pkt, db.TLM_HDR_LEN)
+                cmds[row[0]] = row[4:]
     return cmds
 
 
