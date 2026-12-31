@@ -28,7 +28,7 @@ register(`data:text/javascript,${encodeURIComponent(hook)}`);
 
 const THREE = await import('three');
 const { groundAngle, nominalGround, noiseTile } = await import(`${viewer}earth.js`);
-const { buildPlumes, flicker, level01, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
+const { buildPlumes, flicker, level01, plumeGlow, plumeLength, plumeWidth } = await import(`${viewer}plumes.js`);
 const { buildThrusterMarks, markFor, markPosition } = await import(`${viewer}thruster_marks.js`);
 const { arrayAngles, buildArrays } = await import(`${viewer}solar_arrays.js`);
 const { ISS_FINISH, ISS_MAPS, OUTER_FINISH, tintPanels } = await import(`${viewer}iss_materials.js`);
@@ -110,6 +110,11 @@ describe('Plumes', () => {
     assert.ok(plumeLength(0.5) > plumeLength(0.1) && plumeWidth(1) === 1);
   });
 
+  it('lifts short pulses, and keeps off dark and full on full', () => {
+    assert.deepEqual([0, 1].map(plumeGlow), [0, 1]);
+    assert.ok(plumeGlow(0.1) > 0.2 && plumeGlow(0.1) < plumeGlow(0.5));
+  });
+
   it('flickers only slightly', () => {
     for (let s = 0; s < 2; s += 0.001) assert.ok(Math.abs(flicker(s, 3) - 1) <= 0.13 + 1e-9);
   });
@@ -126,6 +131,9 @@ describe('Plumes', () => {
     const flow = new THREE.Vector3(0, -1, 0).applyQuaternion(cone.quaternion);
     assert.ok(flow.distanceTo(new THREE.Vector3(0, 0, 1)) < 1e-9);
     plumes.setLevel(0, 0);
+    plumes.tick(0.1);                                  // fading
+    assert.ok(plumes.objects[0].visible && cone.scale.y < plumeLength(0.5));
+    plumes.tick(1);
     assert.equal(plumes.objects[0].visible, false);
   });
 });

@@ -42,6 +42,7 @@ Notable changes to the project. The format follows [Keep a Changelog](https://ke
 
 ### Ground
 
+- **Thruster plumes are easier to see.** They are brighter and a little longer, short pulses most of all, and fade out over a moment instead of vanishing.
 - **Replays of older flights show their thruster plumes again.** `tools/make_replay.py` skipped `THRUSTER_CMD` packets recorded before SimLink v9, because the packet has grown since; it now reads the part that every version shares.
 - **Solar arrays that follow the Sun.** The station's eight wings turn on their real joints to face the sim's Sun, once round the truss each orbit.
 - **The whole station in the 3D view.** The truss, solar arrays, radiators, Russian segment, robot arm and payloads join the modules, from NASA's full model. They are scenery: the sim has no hulls for them. The modules' small parts are thinned (755,000 to 267,000 triangles) except around the docking port, and hidden surfaces are no longer shaded. `?station=modules` shows the modules alone. The wide camera moved forward, clear of the arrays.
