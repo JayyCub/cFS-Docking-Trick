@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Earth as seen from the station, generated in code: land, ocean, clouds,
-// sun glint, the day/night terminator, night-side city lights and the blue
-// limb. No image files; the only texture is a tiling noise made at start-up.
+// The Earth as seen from the station. Land and sea colours come from NASA's Blue
+// Marble (assets/earth.jpg, made by tools/earth_image.sh); finer detail, clouds,
+// sun glint, the day/night terminator, night-side city lights and the blue limb
+// are generated from a tiling noise made at start-up. Until the image has
+// loaded, or without it, the land and sea are generated too.
 //
 // It is drawn as one screen-filling triangle whose fragment shader intersects
 // each view ray with the sphere, so the horizon is exact and there is no
 // tessellation or depth-range problem. World frame = ISS LVLH (+Z nadir).
 //
-// The surface is mapped about the orbit normal (the Y axis): u runs along the
-// ground track and v across it. The visible cap is only 20 degrees wide, so
-// the map is nearly undistorted and its poles are never in view. The ground
-// scrolls aft at the orbit rate; Earth's own rotation is ignored. It is
-// scenery, not geography.
+// The surface is mapped by longitude and latitude. The visible cap reaches 20
+// degrees from the ground track, so the poles are never in view. The sim's orbit
+// and clock place the station over the right spot (ground_q, viewer_bridge.py).
+// The clouds and city lights are scenery, not weather or geography.
 
 import * as THREE from 'three';
 
@@ -23,6 +24,33 @@ const START_ANGLE = 2.2;            // along-track angle at sim time 0, rad
 export function groundAngle(n, t) {
   const turn = 2 * Math.PI;
   return ((START_ANGLE + n * t) % turn + turn) % turn;
+}
+
+// The LVLH-to-Earth-fixed rotation for a message without ground_q (an old
+// recording): a made-up ISS-like orbit over an Earth that does not turn.
+const INCLINATION = 51.64 * Math.PI / 180;
+export function nominalGround(angle, out = new THREE.Quaternion()) {
+  const c = Math.cos(angle), s = Math.sin(angle), ci = Math.cos(INCLINATION), si = Math.sin(INCLINATION);
+  const ahead = new THREE.Vector3(-s, c * ci, c * si), down = new THREE.Vector3(-c, -s * ci, -s * si);
+  return out.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ahead, down.clone().cross(ahead), down));
+}
+
+// Decoded off the main thread; the upload to the GPU happens here, not in the
+// middle of a later frame. Row 0 is the north edge (no flip).
+export async function loadEarthImage(renderer, url = 'assets/earth.jpg') {
+  const reply = await fetch(url);
+  if (!reply.ok) throw new Error(`${url}: ${reply.status}`);
+  let image = await createImageBitmap(await reply.blob());
+  const most = renderer.capabilities.maxTextureSize;
+  if (image.width > most) image = await createImageBitmap(image, { resizeWidth: most, resizeHeight: most / 2 });
+  const map = new THREE.Texture(image);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.flipY = false;
+  map.wrapS = THREE.RepeatWrapping;
+  map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());     // the horizon is seen edge-on
+  map.needsUpdate = true;
+  renderer.initTexture(map);
+  return map;
 }
 
 // size x size RGBA bytes: four independent fractal noise fields that tile in
@@ -76,15 +104,21 @@ void main() {
 }`;
 
 const fragmentShader = /* glsl */`
-uniform sampler2D uNoise;
-uniform float uRadius, uAlt, uSpin;
+uniform sampler2D uNoise, uMap;
+uniform bool uHasMap;
+uniform float uRadius, uAlt, uLon;
+uniform mat3 uGround;       // LVLH to Earth-fixed axes turned to the station's longitude
 uniform vec3 uSun;
 varying vec3 vRay;
 
 const float TURN = 6.28318531;
 
-// (along track, across track) as fractions of a turn
-vec2 mapOf(vec3 n) { return vec2((atan(n.x, -n.z) + uSpin) / TURN, asin(clamp(n.y, -1.0, 1.0)) / TURN); }
+// (longitude, latitude) as fractions of a turn. Longitude is measured from the
+// station's, so it has no jump in view, which would show as a seam.
+vec2 mapOf(vec3 n) {
+  vec3 e = uGround * n;
+  return vec2((atan(e.y, e.x) + uLon) / TURN, asin(clamp(e.z, -1.0, 1.0)) / TURN);
+}
 
 void main() {
   vec3 d = normalize(vRay);
@@ -101,7 +135,7 @@ void main() {
     vec2 m = mapOf(n);
 
     // Land and ocean: continents, broken up by two finer scales for coasts.
-    // Whole multiples of u keep the map seamless round the orbit.
+    // Whole multiples of u keep the map seamless round the globe.
     vec4 big = texture2D(uNoise, m * 2.0);
     vec4 mid = texture2D(uNoise, m * 11.0 + 0.37);
     vec4 fine = texture2D(uNoise, m * 67.0 + big.ba * 0.4);
@@ -118,6 +152,20 @@ void main() {
     ground *= (0.75 + 0.5 * fine.b) * (0.6 + 0.8 * grain.g) * (1.0 - 0.35 * ridge);
     ground = mix(ground, vec3(0.55, 0.57, 0.6), smoothstep(0.80, 0.90, h + (fine.b - 0.5) * 0.2));
     vec3 albedo = mix(sea, ground, land);
+    if (uHasMap) {
+      // The map is in geodetic latitude, up to 0.2 degrees from geocentric
+      float lat = m.y * TURN;
+      lat += 0.003358 * sin(2.0 * lat);
+      vec3 photo = texture2D(uMap, vec2(m.x + 0.5, 0.5 - 2.0 * lat / TURN)).rgb;
+      // Water is where blue leads red by a wide ratio
+      land = 1.0 - smoothstep(1.7, 2.6, (photo.b + 0.002) / (photo.r + 0.002));
+      // A map texel is about 5 km, so the noise supplies what is finer
+      float detail = (0.80 + 0.4 * fine.b) * (0.70 + 0.6 * grain.g) * (1.0 - 0.15 * ridge);
+      // The map paints the sea floor; from orbit only the shallows show
+      vec3 water = mix(vec3(0.006, 0.030, 0.095) * (0.9 + 0.2 * mid.a), photo, smoothstep(0.08, 0.30, photo.g));
+      albedo = mix(water, photo * detail * 0.8, land);
+      h = 0.6;                                        // towns anywhere on land
+    }
 
     // The cloud deck stands above the surface, so it shifts against it
     float cr = uRadius + ${CLOUD_HEIGHT.toFixed(1)};
@@ -175,11 +223,13 @@ void main() {
   gl_FragColor.a = alpha;
 }`;
 
-// { mesh, set(alt, sunUnitVector, n, t) }. The mesh is opaque-list geometry
+// { mesh, set(alt, sunUnitVector, ground_q, n, t), setImage(texture) }. n and t
+// matter only without ground_q. The mesh is opaque-list geometry
 // drawn after the vehicles (renderOrder 1), so hidden pixels cost nothing;
 // anything behind the Earth (the stars) must be drawn first without writing
 // depth.
 export function buildEarth(radius) {
+  const ground = new THREE.Quaternion(), axes = new THREE.Matrix4(), up = new THREE.Vector3();
   const noise = new THREE.DataTexture(noiseTile(256), 256, 256);
   noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
   noise.magFilter = THREE.LinearFilter;
@@ -190,7 +240,7 @@ export function buildEarth(radius) {
 
   const uniforms = {
     uNoise: { value: noise }, uRadius: { value: radius }, uAlt: { value: 418000 },
-    uSpin: { value: groundAngle(0, 0) }, uSun: { value: new THREE.Vector3(-0.3, -0.45, -0.84).normalize() },
+    uMap: { value: null }, uHasMap: { value: false }, uLon: { value: 0 }, uGround: { value: new THREE.Matrix3() }, uSun: { value: new THREE.Vector3(-0.3, -0.45, -0.84).normalize() },
   };
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
@@ -203,12 +253,25 @@ export function buildEarth(radius) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 1;
 
+  const place = (q) => {
+    const lon = up.set(0, 0, -1).applyQuaternion(q);
+    uniforms.uLon.value = Math.atan2(lon.y, lon.x);
+    axes.makeRotationZ(-uniforms.uLon.value).multiply(new THREE.Matrix4().makeRotationFromQuaternion(q));
+    uniforms.uGround.value.setFromMatrix4(axes);
+  };
+  place(nominalGround(groundAngle(0, 0), ground));
+
   return {
     mesh,
-    set(alt, sun, n, t) {
+    setImage(map) {
+      uniforms.uMap.value = map;
+      uniforms.uHasMap.value = !!map;
+    },
+    set(alt, sun, groundQ, n, t) {
       uniforms.uAlt.value = alt;
       if (sun) uniforms.uSun.value.copy(sun);
-      if (Number.isFinite(n) && Number.isFinite(t)) uniforms.uSpin.value = groundAngle(n, t);
+      if (groundQ && !groundQ.includes(null)) place(ground.fromArray(groundQ));
+      else if (Number.isFinite(n) && Number.isFinite(t)) place(nominalGround(groundAngle(n, t), ground));
     },
   };
 }

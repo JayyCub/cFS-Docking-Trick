@@ -4,6 +4,7 @@ against a socket pair standing in for the Trick variable server."""
 
 import io
 import json
+import math
 import os
 import re
 import socket
@@ -201,6 +202,44 @@ class ViewerPaths(unittest.TestCase):
     def test_not_ours(self):
         self.assertFalse(vb.handle_get(FakeHandler("/state")))
         self.assertFalse(vb.handle_post(FakeHandler("/cmd"), b"{}"))
+
+
+class EarthPlacement(unittest.TestCase):
+    # The sim's own ISS state (J2000) at sim times 0 and 30 s, and the point
+    # below it by JEOD's Earth rotation (earth.planet.pfix), recorded 2026-12-30
+    R = "iss.dyn_body.composite_body.state.trans.position[%d]"
+    V = "iss.dyn_body.composite_body.state.trans.velocity[%d]"
+    CASES = [
+        (0.0, [-4444566.229, 1158484.808, 5005918.930], [-3941.647, -6240.062, -2053.467], 47.317, -174.828),
+        (30.0, [-4560257.137, 970657.529, 4941462.203], [-3770.344, -6280.566, -2243.241], 46.517, -172.368),
+    ]
+
+    def snap(self, t, r, v):
+        values = {"trick_sys.sched.time_tics": t, "trick_sys.sched.time_tic_value": 1.0}
+        for i in range(3):
+            values[self.R % i], values[self.V % i] = r[i], v[i]
+        return vb.snapshot_from_vars(values)
+
+    def test_the_station_is_over_the_place_jeod_says(self):
+        for t, r, v, lat, lon in self.CASES:
+            x, y, z, w = self.snap(t, r, v)["ground_q"]
+            up = [-2 * (x * z + w * y), -2 * (y * z - w * x), 2 * (x * x + y * y) - 1]    # LVLH -Z
+            self.assertAlmostEqual(math.degrees(math.asin(up[2])), lat, delta=0.01)
+            self.assertAlmostEqual(math.degrees(math.atan2(up[1], up[0])), lon, delta=0.01)
+
+    def test_quaternion_is_a_rotation_all_round_the_orbit(self):
+        for deg in range(0, 360, 15):
+            a = math.radians(deg)
+            r = [7e6 * math.cos(a), 4e6 * math.sin(a), 5.7e6 * math.sin(a)]
+            v = [-7e3 * math.sin(a), 4e3 * math.cos(a), 5.7e3 * math.cos(a)]
+            x, y, z, w = vb.ground_quaternion(r, v, vb.sim_epoch())
+            up = [-2 * (x * z + w * y), -2 * (y * z - w * x), 2 * (x * x + y * y) - 1]
+            want = vb.earth_fixed(vb._unit(r), vb.sim_epoch())
+            for got, expected in zip(up, want):
+                self.assertAlmostEqual(got, expected, places=9)
+
+    def test_no_orbit_no_placement(self):
+        self.assertNotIn("ground_q", vb.snapshot_from_vars({}))
 
 
 if __name__ == "__main__":

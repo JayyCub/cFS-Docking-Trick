@@ -7,7 +7,7 @@
 export const SPEEDS = [1, 5, 20];
 // Keys interpolated as quaternions; keys that are states, not quantities, and
 // so hold their last sample. Everything else is interpolated linearly.
-const QUATERNIONS = new Set(['dragon_q', 'iss_q']);
+const QUATERNIONS = new Set(['dragon_q', 'iss_q', 'ground_q']);
 const HELD = new Set(['phase', 'mech', 'engaged', 'st_head', 'latched', 'rcs', 'rcs_health']);
 
 // Index of the last sample at or before t (0 if t is before the first).
@@ -167,7 +167,7 @@ function buildControls(run) {
   const bar = element('div', { id: 'replay', class: 'panel', role: 'group', 'aria-label': 'Replay controls' },
     element('div', { class: 'row' }, play, scrub, time, ...speeds, data), status,
     element('p', { id: 'replay-run' }, summaryLine(run)),
-    element('p', { id: 'replay-credit' }, 'ISS model: NASA. Not affiliated with or endorsed by NASA or SpaceX.'));
+    element('p', { id: 'replay-credit' }, 'ISS model and Earth map: NASA. Not affiliated with or endorsed by NASA or SpaceX.'));
   document.body.append(bar);
   data.addEventListener('click', () => {
     data.setAttribute('aria-pressed', String(document.body.classList.toggle('show-data')));

@@ -14,9 +14,12 @@ Used by console_server.py:
     viewer_bridge.handle_post(handler, body)   # True if the path was ours
 """
 
+import datetime
+import functools
 import json
 import math
 import os
+import re
 import socket
 import threading
 import time
@@ -28,6 +31,7 @@ import sse
 ROOT = Path(__file__).resolve().parent.parent      # repository root
 VIEWER_DIR = Path(__file__).resolve().parent / "viewer"
 GEOMETRY_PY = ROOT / "sim" / "SIM_rpod" / "Modified_data" / "geometry.py"
+EPOCH_PY = ROOT / "sim" / "SIM_rpod" / "Modified_data" / "time_environment.py"
 MC_VERIFY_PY = ROOT / "tools" / "mc_verify.py"      # the contact limits
 
 TRICK_HOST = os.environ.get("RPOD_VS_HOST", "127.0.0.1")
@@ -82,6 +86,8 @@ _ARRAYS = {
     "iss_p": ("hw.truth.iss_origin_L", 3),
     "iss_q": ("hw.truth.q_L_T", 4),
     "sun": ("hw.truth.sun_dir_L", 3),
+    "iss_r_I": ("iss.dyn_body.composite_body.state.trans.position", 3),
+    "iss_v_I": ("iss.dyn_body.composite_body.state.trans.velocity", 3),
     "cp_tp": ("hw.truth.cp_pos_tp", 3),
     "rate_cp": ("hw.truth.rel_rate_cp", 3),
     "cp_vel": ("hw.truth.cp_vel_tp", 3),
@@ -181,7 +187,77 @@ def _snapshot_from_values(values):
     # visible to the variable server)
     if snap.get("tics") is not None and snap.get("tic_value"):
         snap["t"] = snap["tics"] / snap["tic_value"]
+    # only the Earth in the picture needs the orbit: send its attitude instead
+    r, v = snap.pop("iss_r_I"), snap.pop("iss_v_I")
+    if None not in r + v and "t" in snap:
+        snap["ground_q"] = ground_quaternion(r, v, sim_epoch() + datetime.timedelta(seconds=snap["t"]))
     return snap
+
+
+# ---------------------------------------------------------------------------
+# Where on Earth the station is
+# ---------------------------------------------------------------------------
+
+@functools.lru_cache(maxsize=1)
+def sim_epoch():
+    """UTC at sim time 0, from the sim's own script."""
+    m = re.search(r"set_date_and_time\(\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)",
+                  EPOCH_PY.read_text())
+    if not m:
+        raise ValueError("%s: could not find the epoch" % EPOCH_PY)
+    return (datetime.datetime(*(int(x) for x in m.groups()[:5])) +
+            datetime.timedelta(seconds=float(m.group(6))))
+
+
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _unit(a):
+    m = math.sqrt(sum(x * x for x in a))
+    return [x / m for x in a]
+
+
+def _turn(v, angle, axis):
+    """v in axes turned by angle about axis 1 (y) or 2 (z)."""
+    c, s = math.cos(angle), math.sin(angle)
+    if axis == 2:
+        return [c * v[0] + s * v[1], c * v[1] - s * v[0], v[2]]
+    return [c * v[0] - s * v[2], v[1], c * v[2] + s * v[0]]
+
+
+def earth_fixed(vector, when):
+    """`vector` (J2000) in Earth-fixed axes at UTC datetime `when`: IAU 1976
+    precession and mean sidereal time. Without nutation and UT1 - UTC it is
+    within about 1 km on the ground of the sim's own Earth."""
+    days = (when - datetime.datetime(2000, 1, 1, 12)).total_seconds() / 86400.0
+    c = days / 36525.0
+    arcsec = math.radians(1 / 3600.0)
+    zeta = (2306.2181 * c + 0.30188 * c * c) * arcsec
+    z = (2306.2181 * c + 1.09468 * c * c) * arcsec
+    theta = (2004.3109 * c - 0.42665 * c * c) * arcsec
+    gmst = math.radians((280.46061837 + 360.98564736629 * days + 0.000387933 * c * c) % 360.0)
+    return _turn(_turn(_turn(vector, -zeta, 2), theta, 1), gmst - z, 2)
+
+
+def ground_quaternion(r, v, when):
+    """[x, y, z, w] turning LVLH vectors into Earth-fixed ones, for a station
+    at position r with velocity v (J2000)."""
+    down = _unit([-x for x in r])
+    right = _unit([-x for x in _cross(r, v)])
+    X, Y, Z = (earth_fixed(a, when) for a in (_cross(right, down), right, down))    # columns of the matrix
+    # the largest component first keeps it well conditioned
+    w4, x4, y4, z4 = (1 + X[0] + Y[1] + Z[2], 1 + X[0] - Y[1] - Z[2], 1 - X[0] + Y[1] - Z[2], 1 - X[0] - Y[1] + Z[2])
+    best = max(w4, x4, y4, z4)
+    if best == w4:
+        q = [Y[2] - Z[1], Z[0] - X[2], X[1] - Y[0], w4]
+    elif best == x4:
+        q = [x4, Y[0] + X[1], Z[0] + X[2], Y[2] - Z[1]]
+    elif best == y4:
+        q = [Y[0] + X[1], y4, Z[1] + Y[2], Z[0] - X[2]]
+    else:
+        q = [Z[0] + X[2], Z[1] + Y[2], z4, X[1] - Y[0]]
+    return _unit(q)
 
 
 def _run():

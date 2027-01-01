@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Colours for the ISS model. The GLB gives all its materials the same grey
 // (only the normal maps differ), but it has one material per module or kind of
-// part, so each gets a finish here by name. The modules' shielding also gets a
-// faint panel-to-panel tint, worked out from position in the shader. The
-// geometry is untouched. The model has no solar arrays, radiators or main
-// truss to colour.
+// part, so each gets a finish here by name, and NASA's own colour texture where
+// there is one (assets/iss, made by tools/iss_textures.py). Without a texture,
+// or until it has loaded, the finish's flat colour shows, with a faint
+// panel-to-panel tint worked out from position in the shader.
+//
+// The station comes in two models (tools/build_station.mjs): iss.glb, the US
+// segment's modules, and iss_outer.glb, the truss, solar arrays, radiators,
+// Russian segment, robot arm and payloads. The second is scenery: the sim has
+// no hulls for it.
+
+import * as THREE from 'three';
 
 // name: [sRGB colour, roughness, metalness, panel tint amount]
 export const ISS_FINISH = {
@@ -31,6 +38,29 @@ export const ISS_FINISH = {
   'STP-H11': [0x5d626b, 0.50, 0.50, 0.25],
 };
 
+// name: texture in assets/iss. The rest have none that fits: NASA's model has no
+// ArgUS or STP-H11, its blankets are plain, and the GLB's ELC_Base has no
+// texture coordinates.
+export const ISS_MAPS = {
+  'USLab': 'uslab', 'Node 1': 'node1', 'Node 2_3': 'node2_3', 'Airlock': 'airlock', 'Columbus': 'columbus',
+  'JEM_PM': 'jem_pm', 'JEM_PS': 'jem_ps', 'PMM': 'pmm', 'PMA.002': 'pma', 'Node.Cupola': 'cupola',
+  'BEAM.001': 'beam', 'BishopMaterial': 'bishop', 'Truss': 'truss', 'ColKa': 'colka', 'JEM_EF_Diffuse': 'jem_ef',
+  'Zarya': 'zarya', 'Columbus.Payloads_01': 'columbus_payloads',
+};
+// iss_outer.glb: name: [texture or null, colour gain or sRGB colour, roughness, metalness]
+export const OUTER_FINISH = {
+  'Truss': ['truss', 1.35, 0.55, 0.2], 'IROSA': ['irosa', 1.35, 0.40, 0.2], 'ELC_Base': ['elc_base', 1.35, 0.55, 0.3],
+  'Zvezda.SM': ['zvezda', 1.35, 0.65, 0.1], 'Zarya': ['zarya', 1.35, 0.60, 0.1], 'MLM': ['mlm', 1.35, 0.65, 0.1],
+  'Node.MRM1': ['mrm1', 1.35, 0.65, 0.1], 'Node.MRM2': ['mrm2', 1.35, 0.65, 0.1],
+  'Russian Docking Module': ['docking_module', 1.35, 0.65, 0.1],
+  'ELC_Payloads_01': ['elc_payloads_1', 1.35, 0.55, 0.2], 'ELC_Payloads_02': ['elc_payloads_2', 1.35, 0.55, 0.2],
+  'ELC_Payloads_03': ['elc_payloads_3', 1.35, 0.55, 0.2], 'ELC_Payloads_04': ['elc_payloads_4', 1.35, 0.55, 0.2],
+  'JEM_EF_Diffuse': ['jem_ef', 1.2, 0.55, 0.2], 'Columbus.Payloads_01': ['columbus_payloads', 1.35, 0.45, 0.4],
+  'Node 1': ['node1', 1.35, 0.55, 0.3], 'Node 2_3': ['node2_3', 1.35, 0.55, 0.25],
+  'MLI.Generic': [null, 0xd8d6cf, 0.60, 0.15], 'Radiator': [null, 0xf0f0ec, 0.45, 0.05], 'Plain': [null, 0xcfcdc6, 0.55, 0.2],
+};
+const MAP_GAIN = 1.35;     // the textures are painted darker than sunlit shielding
+
 const CELL = 0.85;    // m, shielding panel size
 
 // Multiply the base colour by a per-panel tint. Position is taken in the
@@ -51,13 +81,40 @@ export function tintPanels(shader, scale, amount) {
       }`);
 }
 
-export function paintIss(model) {
+const loader = new THREE.TextureLoader(), textures = new Map();
+// Each file once, however many materials and models wear it.
+function texture(name, base) {
+  if (!textures.has(name)) {
+    textures.set(name, loader.loadAsync(`${base}${name}.webp`).then((map) => {
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.flipY = false;                            // glTF texture coordinates
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.anisotropy = 8;
+      return map;
+    }));
+  }
+  return textures.get(name);
+}
+
+function wear(material, name, gain, base) {
+  texture(name, base).then((map) => {
+    material.map = map;
+    material.color.setScalar(gain);
+    material.needsUpdate = true;
+  }).catch(() => console.warn('no ISS texture, keeping the flat colour:', material.name));
+}
+
+// Meshes that share a material name share one material, unless it is tinted
+// (the tint depends on the mesh's own scale).
+export function paintIss(model, base = 'assets/iss/') {
   model.updateMatrixWorld(true);
   model.traverse((o) => {
     if (!o.isMesh) return;
-    const m = o.material, finish = ISS_FINISH[m.name];
+    const finish = ISS_FINISH[o.material.name];
     if (!finish) return;
+    if (o.material.name === 'ELC_Base') o.castShadow = false;       // handrails and fittings: many, and too thin to see
     const [color, roughness, metalness, tint] = finish;
+    const m = tint ? (o.material = o.material.clone()) : o.material;
     m.color.setHex(color);
     m.roughness = roughness;
     m.metalness = metalness;
@@ -68,5 +125,19 @@ export function paintIss(model) {
       m.customProgramCacheKey = () => 'iss-panels';
     }
     m.needsUpdate = true;
+    if (ISS_MAPS[m.name]) wear(m, ISS_MAPS[m.name], MAP_GAIN, base);
+  });
+}
+
+export function paintOuter(model, base = 'assets/iss/') {
+  model.traverse((o) => {
+    if (!o.isMesh || !OUTER_FINISH[o.material.name]) return;
+    const m = o.material, [map, color, roughness, metalness] = OUTER_FINISH[m.name];
+    m.roughness = roughness;
+    m.metalness = metalness;
+    m.side = THREE.DoubleSide;                      // blankets and panels are single sheets
+    if (!map) m.color.setHex(color);
+    else if (!m.map) wear(m, map, color, base);
+    if (map === 'elc_base') m.alphaTest = 0.5;
   });
 }

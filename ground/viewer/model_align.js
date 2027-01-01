@@ -7,8 +7,8 @@
 // R is given as rows. The structural frames are defined in
 // sim/SIM_rpod/Modified_data/geometry.py.
 //
-// The ISS model is the US pressurized segment only (no truss, arrays or
-// Russian segment): model +X forward, +Y zenith, +Z starboard, origin near the
+// The ISS comes in two files in this one frame, iss.glb (the US pressurized
+// segment) and iss_outer.glb (the rest): model +X forward, +Y zenith, +Z starboard, origin near the
 // IDA-2 face. It is placed so its docking ring's face (the flat ring at model
 // x = 0.686) sits exactly on the sim's ISS port. The guide petals reach 0.2 m
 // further, to x = 0.887. tests/viewer/scene.test.mjs checks both.

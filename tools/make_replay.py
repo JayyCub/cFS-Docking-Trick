@@ -22,6 +22,7 @@ Derived from recorded values:
   capture latches     from the docking mode (not shown during first contact)
   Sun direction       low-precision solar ephemeris at the sim's epoch
                       (time_environment.py) in the recorded orbit frame
+  place over Earth    from the same orbit, precession and sidereal time
   thruster plumes     the valve on-times the flight software COMMANDED, from
                       the flight recorder; none without recorder files
 
@@ -40,6 +41,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import sys
 from pathlib import Path
 
@@ -60,12 +62,15 @@ FIELDS = {
     "axial": 4, "lateral": 4, "closing": 5, "att_err": 5, "rate_cp": 6, "alt": 0, "n": 9, "prop": 3,
     "phase": 0, "mech": 0, "engaged": 0, "rtt": 1, "st_head": 0, "ring_load": 1, "peak_load": 1,
     "extend": 4, "latched": 0, "rcs": 3, "rcs_health": 3, "cmg_h": 1, "iss_att_err": 6, "sun": 5,
-    "dragon_p": 4, "dragon_q": 6, "iss_p": 4, "iss_q": 6, "ring_disp": 4, "ring_tilt": 5,
+    "ground_q": 7, "dragon_p": 4, "dragon_q": 6, "iss_p": 4, "iss_q": 6, "ring_disp": 4, "ring_tilt": 5,
 }
 # Run facts taken from run_summary's verdict
 RUN_FACTS = ("docked", "seed", "contact_t", "contact_speed_mps", "contact_lateral_m", "contact_angle_deg",
              "soft_capture_t", "hard_mate_t", "mate_lateral_m", "mate_angle_deg", "prop_used_kg",
              "peak_ring_load_N", "aborted")
+# The start of a THRUSTER_CMD packet: seq, spare, num_thrusters, gnc_phase, on-times.
+# Later versions only added fields after these, so older recordings still read.
+ON_TIMES = struct.Struct("<IIIi%df" % db.N_THRUSTERS)
 MODE_COMPLIANT, MODE_SOFT, MODE_RETRACTING, MODE_MATED = 1, 2, 3, 4      # past MATED: undocking
 REQUIRED = ["sys.exec.out.time", "docking.mech.mode", "dragon.dyn_body.mass.composite_properties.position[2]"] + [
     "hw.truth.%s[%d]" % (name, i) for name, n in (("chaser_cm_L", 3), ("cp_pos_tp", 3), ("q_L_B", 4), ("q_L_T", 4))
@@ -103,20 +108,11 @@ def sun_inertial(when):
     return [math.cos(lam), math.cos(eps) * math.sin(lam), math.sin(eps) * math.sin(lam)]
 
 
-def _cross(a, b):
-    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-
-
-def _unit(a):
-    m = math.sqrt(sum(x * x for x in a))
-    return [x / m for x in a]
-
-
 def lvlh_from_inertial(r, v, vector):
     """`vector` (inertial) in the LVLH frame of a body at position r, velocity v."""
-    z = _unit([-x for x in r])
-    y = _unit([-x for x in _cross(r, v)])
-    x = _cross(y, z)
+    z = viewer_bridge._unit([-x for x in r])
+    y = viewer_bridge._unit([-x for x in viewer_bridge._cross(r, v)])
+    x = viewer_bridge._cross(y, z)
     return [sum(a * b for a, b in zip(axis, vector)) for axis in (x, y, z)]
 
 
@@ -131,13 +127,10 @@ def sim_settings():
     """The docking mechanism's retraction timing and the scenario's epoch, from
     the sim's own scripts."""
     number = r"\s*=\s*([\d.]+)"
-    y, mo, d, h, mi, s = _setting(SIM_DATA / "time_environment.py",
-                                  r"set_date_and_time\(\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)")
     return {
         "gain_ramp_s": float(_setting(SIM_DATA / "docking.py", r"^m\.gain_ramp_s" + number)[0]),
         "retract_rate_mps": float(_setting(SIM_DATA / "docking.py", r"^m\.retract_rate_mps" + number)[0]),
-        "epoch": datetime.datetime(int(y), int(mo), int(d), int(h), int(mi)) +
-                 datetime.timedelta(seconds=float(s)),
+        "epoch": viewer_bridge.sim_epoch(),
     }
 
 
@@ -151,9 +144,9 @@ def commanded_levels(fdr_files):
         if start is None:
             raise ValueError("%s: not a flight recorder file" % path)
         for mid, pkt in fdr_decode.packets(buf, start):
-            if mid == db.SIM_IO_THRUSTER_CMD_MID and len(pkt) - db.TLM_HDR_LEN >= db.THRUSTER_CMD.struct.size:
-                row = db.THRUSTER_CMD.struct.unpack_from(pkt, db.TLM_HDR_LEN)
-                cmds[row[0]] = row[4:4 + db.N_THRUSTERS]
+            if mid == db.SIM_IO_THRUSTER_CMD_MID and len(pkt) - db.TLM_HDR_LEN >= ON_TIMES.size:
+                row = ON_TIMES.unpack_from(pkt, db.TLM_HDR_LEN)
+                cmds[row[0]] = row[4:]
     return cmds
 
 
@@ -233,6 +226,7 @@ def build_replay(data, g, settings, rate_hz=5.0, tail_s=60.0, cmds=None):
             a, b = max(k - 1, 0), min(k + 1, len(t) - 1)
             vel = [(q - p) / (t[b] - t[a]) for p, q in zip(vec(iss_r, a), vec(iss_r, b))]
             sun = sun_inertial(settings["epoch"] + datetime.timedelta(seconds=t[k]))
+            put("iss.dyn_body.composite_body.state.trans.velocity", vel)
             put("hw.truth.sun_dir_L", lvlh_from_inertial(vec(iss_r, k), vel, sun))
 
         if cmds:
