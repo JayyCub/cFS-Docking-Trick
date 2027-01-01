@@ -14,10 +14,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ALIGN } from './model_align.js';
 import { buildCrewDragon } from './crew_dragon.js';
-import { buildEarth } from './earth.js';
-import { paintIss } from './iss_materials.js';
+import { buildEarth, loadEarthImage } from './earth.js';
+import { paintIss, paintOuter } from './iss_materials.js';
 import { buildPlumes } from './plumes.js';
+import { buildThrusterMarks } from './thruster_marks.js';
 import { CAMERAS, routeKey } from './keys.js';
+import { buildArrays } from './solar_arrays.js';
+import { startScore } from './score_panel.js';
 
 const params = new URLSearchParams(location.search);
 // A static replay page (tools/make_replay.py) names its recording here. It has
@@ -33,24 +36,35 @@ const ZENITH = new THREE.Vector3(0, 0, -1);
 // served by the console as /defs.json), so they match the flight software.
 let PHASES = {};
 if (!REPLAY) fetch('/defs.json').then(r => r.json()).then(d => { PHASES = d.phases; }).catch(() => {});
-const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED'];
+const MECH = ['STOWED', 'CONTACT', 'SOFT CAPTURE', 'RETRACTING', 'HARD MATED',
+  'UNLATCHING', 'SEPARATING', 'SEPARATED'];
 
 // ---------------------------------------------------------------------------
 // Renderer, scene, lights
 // ---------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+// No logarithmic depth buffer: it makes the GPU shade every hidden surface of
+// the station too (48 against 34 ms a frame). updateCamera() sets the near plane
+// to suit each camera instead, and nothing is drawn beyond the stars.
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+// Nearest first, whatever the material, so hidden surfaces are skipped
+renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || a.z - b.z || a.id - b.id);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Redrawn every third frame: near the station it takes a quarter of the frame
+// time, and nothing moves far in between.
+renderer.shadowMap.autoUpdate = false;
+const SHADOW_FRAMES = 3;
+let frame = 0;
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x020306);
 
-const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 5e7);
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 2e5);
 camera.up.copy(ZENITH);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -94,7 +108,7 @@ scene.add(stars);
 {
   const n = 3000, pos = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) {
-    const v = new THREE.Vector3().randomDirection().multiplyScalar(4e7);
+    const v = new THREE.Vector3().randomDirection().multiplyScalar(1e5);
     pos.set([v.x, v.y, v.z], i * 3);
   }
   const g = new THREE.BufferGeometry();
@@ -105,9 +119,14 @@ scene.add(stars);
   stars.add(points);
 }
 
-// Earth below (nadir = +Z), generated in code (earth.js).
+// Earth below (nadir = +Z), drawn in a shader (earth.js): generated land and
+// sea at first and with ?earth=generated, NASA's Blue Marble once it has loaded.
 const earth = buildEarth(EARTH_R);
 scene.add(earth.mesh);
+if (params.get('earth') !== 'generated') {
+  loadEarthImage(renderer).then(earth.setImage)
+    .catch(e => console.warn('no Earth image, keeping the generated one:', e));
+}
 
 // ---------------------------------------------------------------------------
 // Vehicles
@@ -124,7 +143,9 @@ scene.add(debugGroup);
 
 let G = null;               // vehicle geometry from the sim (/viewer/geometry.json)
 let plumes = null;          // one per Draco thruster (plumes.js)
+let marks = null;           // weak and dead thrusters (thruster_marks.js)
 let corridor = null;
+let arrays = null;          // the station's solar arrays (solar_arrays.js)
 let craft = null;           // the Dragon model (crew_dragon.js)
 
 function m4FromRT(R, t, s = 1) {
@@ -153,8 +174,10 @@ function buildFromGeometry(g) {
   // Plumes: one at each nozzle, opposite to its force.
   plumes = buildPlumes(g.DRACO);
   dragon.add(...plumes.objects);
+  marks = buildThrusterMarks(g.DRACO);
+  dragon.add(...marks.objects);
 
-  // Approach corridor: 15 deg cone out of the ISS port, 30 m long.
+  // Approach corridor: 15 deg cone out of the ISS port, 30 m long; updateCamera() grows it for a longer approach.
   {
     const len = 30, half = THREE.MathUtils.degToRad(15);
     const geo = new THREE.ConeGeometry(len * Math.tan(half), len, 48, 1, true);
@@ -222,9 +245,14 @@ fetch('geometry.json').then(r => r.json()).then(g => {
   buildFromGeometry(g);
   craft = buildCrewDragon(g);
   dragon.add(craft.body);
-  craft.nozzles.forEach(([pos], i) => plumes.setPosition(i, pos));
+  craft.nozzles.forEach(([pos], i) => { plumes.setPosition(i, pos); marks.setPosition(i, pos); });
   ring.add(craft.ring);       // moves with the simulated ring
   loadModel(ALIGN.iss, iss, paintIss);
+  if (params.get('station') !== 'modules') loadModel({ ...ALIGN.iss, url: 'assets/iss_outer.glb' }, iss, (model) => {
+    paintOuter(model);
+    arrays = buildArrays(model);
+    pointArrays();
+  });
 }).catch(e => banner('Could not load vehicle geometry: ' + e.message));
 
 // ---------------------------------------------------------------------------
@@ -240,9 +268,12 @@ if (REPLAY) {
     show: (d) => { truth = d; hudDirty = true; },
   })).then(r => { replay = r; }).catch(e => banner('Could not load the replay: ' + e.message));
 } else {
+  const score = startScore();     // manual docking: live aid and scorecard
   const truthSrc = new EventSource('stream');
+  truthSrc.addEventListener('error', () => score.disconnected());
   truthSrc.addEventListener('truth', (e) => {
     const d = JSON.parse(e.data);
+    score.update(d);
     if (d.connected === false) { truth = null; return; }
     truth = d;
     lastTruthWall = performance.now();
@@ -296,12 +327,25 @@ function updateRing(d) {
   }
 }
 
+// Towards the sim's Sun, or a made-up one for a recording without it. LVLH ->
+// ISS structural -> the model's axes (model_align.js).
+const sunIss = new THREE.Vector3();
+function pointArrays() {
+  if (truth?.sun && !truth.sun.includes(null)) sunIss.fromArray(truth.sun).normalize();
+  else sunIss.set(-0.3, -0.45, -0.84);
+  sunIss.applyQuaternion(tmpQ.copy(iss.quaternion).invert());
+  arrays?.point([sunIss.x, -sunIss.z, sunIss.y]);
+}
+
 function updateScene() {
   if (!truth) return;
   applyPose(dragon, truth.dragon_p, truth.dragon_q);
   applyPose(iss, truth.iss_p, truth.iss_q);
   updateRing(truth);
-  (truth.rcs || []).forEach((lvl, i) => plumes?.setLevel(i, lvl));
+  pointArrays();
+  (truth.rcs || []).forEach((lvl, i) => plumes?.setLevel(i, lvl, truth.rcs_health?.[i]));
+  // older recordings have neither: every thruster counts as healthy
+  G?.DRACO.forEach((_, i) => marks.set(i, truth.rcs_health?.[i], truth.rcs_enabled?.[i]));
   if (Number.isFinite(truth.n) && Number.isFinite(truth.t)) stars.rotation.set(0, truth.n * truth.t, 0);
   const alt = truth.alt ?? 418000;
   let sunNow = null;
@@ -317,7 +361,7 @@ function updateScene() {
     setText('sunlit', eclipsed ? 'eclipse' : 'sunlit', eclipsed ? 'warn' : 'ok');
   }
   // Earth: centre straight down (nadir) by radius + altitude.
-  earth.set(alt, sunNow, truth.n, truth.t);
+  earth.set(alt, sunNow, truth.ground_q, truth.n, truth.t);
 }
 
 // ---------------------------------------------------------------------------
@@ -343,6 +387,10 @@ document.querySelectorAll('#cams button').forEach(b => b.addEventListener('click
 const local = (obj, p) => v3(p).applyMatrix4(obj.matrixWorld);
 const localDir = (obj, d) => v3(d).transformDirection(obj.matrixWorld);
 function updateCamera() {
+  if (corridor) {
+    const range = dragon.position.distanceTo(local(iss, G.ISS_PORT_POS));
+    corridor.scale.setScalar(Math.max(corridor.scale.x, range / 30));
+  }
   dragon.updateMatrixWorld(); iss.updateMatrixWorld();
   if (!G) return;
   const port = G.DRAGON_PORT_POS;
@@ -362,12 +410,22 @@ function updateCamera() {
     camera.up.copy(localDir(iss, [T[0][1], T[1][1], T[2][1]]));
     camera.lookAt(local(iss, at([0, 0, 5])));
   } else if (camMode === 'wide') {
-    const mid = dragon.position.clone().lerp(local(iss, G.ISS_PORT_POS), 0.5);
-    camera.position.copy(mid).add(new THREE.Vector3(10, 45, -18));
+    const port = local(iss, G.ISS_PORT_POS), mid = dragon.position.clone().lerp(port, 0.5);
+    // ahead of the solar arrays, which reach 35 m forward (structural x) and lie
+    // 28 to 50 m out to each side
+    const back = Math.max(1, dragon.position.distanceTo(port) / 45);      // keep both in the picture
+    camera.position.copy(mid).addScaledVector(new THREE.Vector3(34, 30, -13), back);
     camera.up.copy(ZENITH);
     camera.lookAt(mid);
   } else {
     controls.update();
+  }
+  // As far out as each view allows: depth is finest that way
+  const near = camMode === 'dock' || camMode === 'iss' ? 0.05 : camMode === 'free'
+    ? Math.min(1, Math.max(0.05, 0.03 * camera.position.distanceTo(controls.target))) : 0.5;
+  if (Math.abs(near - camera.near) > 0.05 * camera.near) {
+    camera.near = near;
+    camera.updateProjectionMatrix();
   }
 }
 
@@ -410,7 +468,7 @@ function updateHud() {
   const d = truth;
   setText('simt', f(d.t, 1, ' s'));
   setText('phase', PHASES[d.phase] ?? '?', d.phase === 6 ? 'bad' : d.phase === 3 ? 'ok' : '');
-  setText('mech', MECH[d.mech] ?? '?', d.mech >= 2 ? 'ok' : d.mech === 1 ? 'warn' : '');
+  setText('mech', MECH[d.mech] ?? '?', d.mech >= 2 && d.mech <= 4 ? 'ok' : d.mech === 1 || d.mech === 5 ? 'warn' : '');
   setText('link', d.engaged ? `lock-step ${f(d.rtt, 1)} ms` : 'free-running', d.engaged ? 'ok' : 'warn');
   setText('t_axial', f(d.axial, 3, ' m'));
   setText('t_lat', f(d.lateral, 3, ' m'));
@@ -564,8 +622,9 @@ renderer.setAnimationLoop((now) => {
     hudDirty = false;
     hudAt = now;
   }
+  if (frame++ % SHADOW_FRAMES === 0) renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera);
 });
 
 // For calibration / tests
-window.rpod = { THREE, scene, camera, controls, dragon, iss, ring, setCam, setDebug, get truth() { return truth; } };
+window.rpod = { THREE, renderer, scene, earth, camera, controls, dragon, iss, ring, setCam, setDebug, get truth() { return truth; } };

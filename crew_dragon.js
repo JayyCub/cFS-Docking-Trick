@@ -20,6 +20,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as INSIGNIA from './nasa_insignia.js';
 import { Paint, clamp01, dataTexture, hash, noise, sdEllipse, sdRoundRect, smoothMin } from './surface_paint.js';
 
 const RAD = Math.PI / 180;
@@ -39,6 +40,9 @@ export const DIM = {
   hatchZ: -0.72,                    // forward hatch, down the tunnel
 };
 const POD_AZ = [27, 153, 207, 333];      // SuperDraco pods
+// Markings on the pods, placed from NASA photographs of Demo-1 and Demo-2 from ahead
+const FLAG_AZ = [POD_AZ[0], POD_AZ[2]], INSIGNIA_AZ = [POD_AZ[1], POD_AZ[3]], INSIGNIA_H = 0.30;
+const MARKING_Z = -1.75, FLAG = { w: 0.46, h: 0.242 };   // m
 const DRACO_AZ = [59, 121, 239, 301];    // side Draco clusters
 // One cluster's three openings, forward to aft: half length and half width on the skin
 const SIDE_DRACO = [
@@ -247,6 +251,21 @@ function flagPixel(u, v) {              // u, v in 0..1, v up
   return row % 2 === 0 ? [158, 44, 50] : [226, 226, 226];
 }
 
+// The NASA insignia, averaged from its 0..1 square: u, v as flagPixel's
+const insigniaPixel = (() => {
+  const { WIDTH: w, HEIGHT: h, RUNS } = INSIGNIA, ink = { b: [11, 61, 145], w: [226, 226, 226], r: [200, 56, 40] };
+  const art = [...RUNS.matchAll(/([bwr.])(\d+)/g)].flatMap(([, k, n]) => Array(Number(n)).fill(ink[k]));
+  return (u, v) => {
+    const sum = [0, 0, 0], x = Math.floor(u * w) - 1, y = Math.floor((1 - v) * h) - 1;
+    let n = 0;
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      const c = x + i >= 0 && x + i < w && y + j >= 0 && y + j < h && art[(y + j) * w + x + i];
+      if (c) { n++; for (let k = 0; k < 3; k++) sum[k] += c[k]; }
+    }
+    return n ? [...sum.map((s) => s / n), n / 9] : null;
+  };
+})();
+
 function paintSkin(ports) {
   const W = 4096, H = 1024, D = DIM, len = D.rimZ - D.shoulderZ;
   const zAt = (row) => D.shoulderZ + row / (H - 1) * len;
@@ -379,9 +398,21 @@ function paintSkin(ports) {
     t.tint(p, [26, 27, 30], clamp01(0.5 - d / 0.004));
     t.groove(p, d - 0.012, 0.007);
   });
-  for (const az of [27, 207]) win(az * RAD, -1.55, 0.125, 0.24, (x, y, p) => {      // canton toward the nose
-    if (Math.abs(y) < 0.23 && Math.abs(x) < 0.121) t.tint(p, flagPixel(0.5 - y / 0.46, x / 0.242 + 0.5), 0.92);
-  });
+  // Markings, w x h metres on the skin, top to the nose: pixel(u, v) with u to
+  // the right and v up, both 0..1. The pods stand out from the cone the texture
+  // is laid on, so a texel is larger there.
+  const marking = (az, z, w, h, pixel) => {
+    const kx = skinRadius(az, z) / coneRadius(z);
+    const ky = skinPoint(az, z + 0.05).distanceTo(skinPoint(az, z - 0.05)) / 0.1 * slope;
+    win(az, z, w / 2 / kx, h / 2 / ky, (x, y, p) => {
+      const u = x * kx / w + 0.5, v = y * ky / h + 0.5;
+      if (u < 0 || u >= 1 || v < 0 || v >= 1) return;
+      const rgb = pixel(u, v);
+      if (rgb) t.tint(p, rgb, 0.92 * (rgb[3] ?? 1));
+    });
+  };
+  for (const az of FLAG_AZ) marking(az * RAD, MARKING_Z, FLAG.w, FLAG.h, flagPixel);
+  for (const az of INSIGNIA_AZ) marking(az * RAD, MARKING_Z, INSIGNIA_H * INSIGNIA.WIDTH / INSIGNIA.HEIGHT, INSIGNIA_H, insigniaPixel);
   const wrap = { wrapS: THREE.RepeatWrapping };
   return { map: t.colorMap(wrap), normalMap: t.normalMap(wrap) };
 }

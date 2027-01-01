@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// Draco exhaust in vacuum: a faint, short, widening glow, brightest at the
+// Draco exhaust in vacuum: a soft, short, widening glow, brightest at the
 // nozzle and fading along the flow and toward its edges, with a slight
-// flicker. Size and brightness follow the thruster's on-time level (0..1).
+// flicker. A Draco valve is open or shut, so a plume is there at full size or
+// not at all: the level the sim reports (0..1) is the share of the time the
+// valve was open, not a throttle. Only a weakened thruster's is smaller. Drawn
+// brighter than the real thing, to be seen.
 
 import * as THREE from 'three';
 
-const LENGTH = 1.5;                   // m at full level
-const EXIT_R = 0.055, END_R = 0.36;   // m
+const LENGTH = 3.0;                   // m at full thrust
+const EXIT_R = 0.06, END_R = 0.68;    // m
 
 export const level01 = (lvl) => Math.max(0, Math.min(1, lvl || 0));
 
@@ -14,9 +17,13 @@ export const level01 = (lvl) => Math.max(0, Math.min(1, lvl || 0));
 // incommensurate sines, so no two thrusters or moments quite repeat.
 export const flicker = (s, i) => 1 + 0.08 * Math.sin(s * 47 + i * 2.4) + 0.05 * Math.sin(s * 113 + i * 5.1);
 
-// Across and along scale factors for a level
-export const plumeWidth = (l) => 0.6 + 0.4 * l;
-export const plumeLength = (l) => 0.001 + LENGTH * l;
+// The share of full thrust a thruster shows: its health while the valve opens
+// at all, however briefly. health may be missing (then it is sound).
+export const plumeStrength = (lvl, health) => (level01(lvl) > 0 ? level01(health ?? 1) : 0);
+
+// Across and along scale factors for a strength
+export const plumeWidth = (k) => 0.6 + 0.4 * k;
+export const plumeLength = (k) => 0.001 + LENGTH * k;
 
 const vertexShader = /* glsl */`
 #include <common>
@@ -40,7 +47,7 @@ varying vec3 vNormalV, vViewV;
 void main() {
   #include <logdepthbuf_fragment>
   float facing = abs(dot(normalize(vNormalV), normalize(vViewV)));
-  float a = uGlow * pow(facing, 2.2) * exp(-3.2 * vAlong) * (1.0 - vAlong);
+  float a = uGlow * pow(facing, 2.2) * exp(-2.6 * vAlong) * (1.0 - vAlong);
   gl_FragColor = vec4(mix(vec3(0.82, 0.86, 1.0), vec3(0.32, 0.46, 0.85), vAlong), a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -59,7 +66,7 @@ function glowTexture() {
 }
 
 // One plume per [position, force direction] in thrusters. Returns
-// { objects, setPosition(i, p), setLevel(i, lvl), tick(seconds) }; a thruster
+// { objects, setPosition(i, p), setLevel(i, lvl, health), tick(seconds) }; a thruster
 // that is off draws nothing.
 export function buildPlumes(thrusters) {
   const geo = new THREE.CylinderGeometry(EXIT_R, END_R, 1, 20, 8, true);
@@ -79,28 +86,28 @@ export function buildPlumes(thrusters) {
     group.add(cone, glow);
     group.position.set(...pos);
     group.visible = false;
-    return { group, cone, glow, level: 0 };
+    return { group, cone, glow, strength: 0 };
   });
 
   return {
     objects: plumes.map((p) => p.group),
     setPosition(i, p) { plumes[i].group.position.copy(p); },
-    setLevel(i, lvl) {
+    setLevel(i, lvl, health) {
       const p = plumes[i];
       if (!p) return;
-      const l = level01(lvl), width = plumeWidth(l);
-      p.level = l;
-      p.group.visible = l > 0;
-      p.cone.scale.set(width, plumeLength(l), width);
-      p.glow.scale.setScalar(0.16 + 0.14 * l);
+      const k = plumeStrength(lvl, health), width = plumeWidth(k);
+      p.strength = k;
+      p.group.visible = k > 0;
+      p.cone.scale.set(width, plumeLength(k), width);
+      p.glow.scale.setScalar(0.21 + 0.21 * k);
     },
     tick(s) {
       for (let i = 0; i < plumes.length; i++) {
         const p = plumes[i];
-        if (!p.level) continue;
-        const k = p.level * flicker(s, i);
-        p.cone.material.uniforms.uGlow.value = 0.55 * k;
-        p.glow.material.opacity = 0.65 * k;
+        if (!p.strength) continue;
+        const k = p.strength * flicker(s, i);
+        p.cone.material.uniforms.uGlow.value = 0.95 * k;
+        p.glow.material.opacity = 0.8 * k;
       }
     },
   };
